@@ -4,7 +4,9 @@ import org.junit.Rule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import android.content.ContextWrapper
 import android.content.Intent
@@ -142,13 +144,15 @@ class ProductionRedactionBehaviorTest {
     @Test
     fun downloadsAndLibraryUnavailableDiagnosticsAreRedactedInRenderedUi() {
         val secret = "RMD1802_PRIVATE_UI_CREDENTIAL"
-        compose.setContent {
+        // A compose rule accepts setContent only once per test; swap screens through state.
+        val screen = mutableStateOf<@Composable () -> Unit>({
             DownloadsScreen(state = DownloadsScreenState.Failed("Authorization: Bearer $secret"))
-        }
+        })
+        compose.setContent { screen.value() }
         compose.onNodeWithText("Downloads repository failed: Authorization: [REDACTED]").assertIsDisplayed()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
 
-        compose.setContent {
+        compose.runOnIdle { screen.value = {
             DownloadsScreen(state = DownloadsScreenState.Ready(listOf(
                 DownloadRowModel(
                     id = "failed",
@@ -159,11 +163,11 @@ class ProductionRedactionBehaviorTest {
                     error = "Authorization: Bearer $secret",
                 ),
             )))
-        }
+        } }
         compose.onNodeWithText("Error: Authorization: [REDACTED]").assertIsDisplayed()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
 
-        compose.setContent {
+        compose.runOnIdle { screen.value = {
             LibraryScreen(
                 onAdd = {},
                 onPlay = {},
@@ -171,7 +175,7 @@ class ProductionRedactionBehaviorTest {
                 onUpdateSettings = {},
                 onQueryChanged = {},
             )
-        }
+        } }
         compose.onNodeWithText("Authorization: [REDACTED]").assertIsDisplayed()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
     }
@@ -205,7 +209,8 @@ class ProductionRedactionBehaviorTest {
         val signedUrl = "https://cdn.example/media?sig=$marker"
         val sanitizedUrl = "https://cdn.example/media?REDACTED"
 
-        compose.setContent {
+        // A compose rule accepts setContent only once per test; swap screens through state.
+        val screen = mutableStateOf<@Composable () -> Unit>({
             LibraryScreen(
                 onAdd = {},
                 onPlay = {},
@@ -215,7 +220,8 @@ class ProductionRedactionBehaviorTest {
                 onUpdateSettings = {},
                 onQueryChanged = {},
             )
-        }
+        })
+        compose.setContent { screen.value() }
         compose.onNodeWithText("Library $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText("Details $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
@@ -223,7 +229,7 @@ class ProductionRedactionBehaviorTest {
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
 
         val controls = FakeDownloadControlGateway()
-        compose.setContent {
+        compose.runOnIdle { screen.value = {
             DownloadsScreen(
                 state = DownloadsScreenState.Ready(
                     listOf(
@@ -241,7 +247,7 @@ class ProductionRedactionBehaviorTest {
                 ),
                 controlGateway = controls,
             )
-        }
+        } }
         compose.onNodeWithText("Download $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
         compose.onNodeWithText("Pause").performClick()

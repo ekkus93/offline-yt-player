@@ -203,9 +203,6 @@ internal fun LibraryScreen(
         }
         Text("Filter: All · ${layout.name}")
         message?.let { Text(it) }
-        selectedDetails?.takeIf { isReady && it.itemId in readyIds }?.let { details ->
-            LibraryDetailsPanel(details) { selectedDetails = null }
-        }
         renameRow?.takeIf { isReady && it.id in readyIds }?.let { row ->
             OutlinedTextField(
                 value = renameTitle,
@@ -295,6 +292,12 @@ internal fun LibraryScreen(
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 ) { Text("Confirm remove") }
             }
+        }
+        // ADR 0005: rename/remove confirmation actions come before the bounded
+        // Details panel so an open panel can never push them below the fold
+        // on the compact portrait profile.
+        selectedDetails?.takeIf { isReady && it.itemId in readyIds }?.let { details ->
+            LibraryDetailsPanel(details) { selectedDetails = null }
         }
         when (state) {
             LibraryScreenState.Loading -> RepositoryStatus("Loading library repository state…")

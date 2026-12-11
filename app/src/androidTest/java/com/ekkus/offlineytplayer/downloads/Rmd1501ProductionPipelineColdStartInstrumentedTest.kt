@@ -181,7 +181,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
         }
         compose.onNodeWithText("Select Fixture default").performScrollTo().performClick()
         compose.onNodeWithText("Select Fixture WAV").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").performScrollTo().performClick()
+        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
         compose.waitUntil(15_000) {
             runCatching { compose.onNodeWithText("Download setup").assertIsDisplayed() }.isSuccess
         }

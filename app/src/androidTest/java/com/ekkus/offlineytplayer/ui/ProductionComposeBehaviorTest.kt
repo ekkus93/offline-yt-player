@@ -12,6 +12,11 @@ import android.os.Looper
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.MimeTypes
@@ -109,12 +114,14 @@ class ProductionComposeBehaviorTest {
 
     @Test
     fun library_empty_and_populated_states_are_behavioral() {
+        // A compose rule accepts setContent only once per test; drive the
+        // empty -> populated transition through state instead.
+        val state = mutableStateOf<LibraryScreenState>(LibraryScreenState.Ready(emptyList()))
         compose.setContent {
             LibraryScreen(
                 onAdd = {},
                 onPlay = {},
-                state = LibraryScreenState.Ready(emptyList()),
-            
+                state = state.value,
                 onUpdateSettings = {},
                 onQueryChanged = {},
             )
@@ -122,16 +129,9 @@ class ProductionComposeBehaviorTest {
         compose.onNodeWithText("No offline videos yet").assertIsDisplayed()
         compose.onNodeWithText("Add video").assertIsDisplayed()
 
-        compose.setContent {
-            LibraryScreen(
-                onAdd = {},
-                onPlay = {},
-                state = LibraryScreenState.Ready(
-                    listOf(LibraryRowModel("item-1", "Fixture video", "720p · 0:42")),
-                ),
-            
-                onUpdateSettings = {},
-                onQueryChanged = {},
+        compose.runOnIdle {
+            state.value = LibraryScreenState.Ready(
+                listOf(LibraryRowModel("item-1", "Fixture video", "720p · 0:42")),
             )
         }
         compose.onNodeWithText("Fixture video").assertIsDisplayed()
@@ -301,17 +301,17 @@ class ProductionComposeBehaviorTest {
         }
 
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Downloads").performClick()
+        settingsButton("Downloads").performClick()
         compose.onNodeWithText("Default quality: Best compatible").performClick()
         compose.onNodeWithText("Default quality: Audio only").assertIsDisplayed()
         compose.onNodeWithText("Concurrent downloads: 2").performClick()
         compose.onNodeWithText("Concurrent downloads: 3").assertIsDisplayed()
         compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Playback").performClick()
+        settingsButton("Playback").performClick()
         compose.onNodeWithText("Default speed: 1.0×").performClick()
         compose.onNodeWithText("Default speed: 1.25×").assertIsDisplayed()
         compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Appearance").performClick()
+        settingsButton("Appearance").performClick()
         compose.onNodeWithText("Theme: System").performClick()
         compose.onNodeWithText("Theme: Light").assertIsDisplayed()
         compose.onNodeWithText("Library layout: List").performClick()
@@ -326,10 +326,15 @@ class ProductionComposeBehaviorTest {
             ) }
 
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Downloads").performClick()
+        settingsButton("Downloads").performClick()
         compose.onNodeWithText("Default quality: Best compatible").assertIsDisplayed()
         compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Playback").performClick()
+        settingsButton("Playback").performClick()
         compose.onNodeWithText("Remember position").assertIsDisplayed()
     }
+
+    // Settings hub entries are buttons whose labels can also appear in the
+    // bottom navigation ("Downloads"), so match the button role explicitly.
+    private fun settingsButton(label: String): SemanticsNodeInteraction =
+        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
 }

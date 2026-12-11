@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
@@ -48,21 +49,24 @@ class ProductionDownloadSetupBehaviorTest {
             }.isSuccess
         }
 
+        // SupportedUrlPolicy canonicalizes share/short links before analysis.
         compose.runOnIdle {
-            assertEquals(listOf("https://youtu.be/dQw4w9WgXcQ"), source.analyzedUrls)
+            assertEquals(listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), source.analyzedUrls)
         }
         compose.onNodeWithText("Download setup").assertIsDisplayed()
         compose.onNodeWithText("Fixture source").assertIsDisplayed()
-        compose.onNodeWithText("0:42 · 720p · 12.0 MB").assertIsDisplayed()
+        compose.onNodeWithText("0:42 · 720p · 12.0 MB").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Quality choices").assertIsDisplayed()
-        compose.onNodeWithText("720p · Audio only").assertIsDisplayed()
-        compose.onNodeWithText("Subtitle tracks").assertIsDisplayed()
-        compose.onNodeWithText("English").assertIsDisplayed()
-        compose.onNodeWithText("Select English").performClick()
-        compose.onNodeWithText("Select Audio only").performClick()
-        compose.onNodeWithText("Apply options").performClick()
-        compose.onNodeWithText("0:42 · Audio only · 2.0 MB").assertIsDisplayed()
+        // Choices scroll in the bounded options list (ADR 0005 allows long
+        // collections to scroll); Back and Apply options stay fixed.
+        compose.onNodeWithText("Quality choices").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("720p · Audio only").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Subtitle tracks").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("English").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Select English").performScrollTo().performClick()
+        compose.onNodeWithText("Select Audio only").performScrollTo().performClick()
+        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("0:42 · Audio only · 2.0 MB").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { controls.enqueuedJobIds.isNotEmpty() }
         compose.runOnIdle {
@@ -101,8 +105,13 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Sensitive source").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Canonical URL: https://youtu.be/dQw4w9WgXcQ?REDACTED").assertIsDisplayed()
-        compose.onNodeWithText("Source: fixture / https://example.test/id?REDACTED").assertIsDisplayed()
+        // Setup details live in the bounded, scrollable detail region above the
+        // fixed Options/Download actions; on the compact CI profile they can sit
+        // below that region's fold.
+        compose.onNodeWithText("Canonical URL: https://youtu.be/dQw4w9WgXcQ?REDACTED")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Source: fixture / https://example.test/id?REDACTED")
+            .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
     }
 
@@ -169,8 +178,9 @@ class ProductionDownloadSetupBehaviorTest {
         compose.onNodeWithText("mp4 https://example.test/container?REDACTED")
             .assertExists()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Apply options").performClick()
-        compose.onNodeWithText("Download").performClick()
+        // Apply options is a fixed primary action: reachable without scrolling.
+        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Download").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { controls.enqueuedChoiceIds.isNotEmpty() }
         compose.runOnIdle {
             assertEquals(listOf("private-quality-id"), controls.enqueuedChoiceIds)

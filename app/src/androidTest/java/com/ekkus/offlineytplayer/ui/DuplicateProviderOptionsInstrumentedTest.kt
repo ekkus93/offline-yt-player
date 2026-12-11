@@ -74,7 +74,7 @@ class DuplicateProviderOptionsInstrumentedTest {
         compose.onNodeWithText("Options").performClick()
         compose.onNodeWithText("Select 128 kbps (3)").performScrollTo().performClick()
         compose.onNodeWithText("Select English (3)").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").performScrollTo().performClick()
+        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(10_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {
@@ -123,7 +123,7 @@ class DuplicateProviderOptionsInstrumentedTest {
         }
         compose.onNodeWithText("Options").performClick()
         compose.onNodeWithText("Select 720p (3)").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").performScrollTo().performClick()
+        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(10_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {

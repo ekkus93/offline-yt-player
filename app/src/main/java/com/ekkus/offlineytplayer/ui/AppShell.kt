@@ -588,9 +588,11 @@ private fun AdvancedDownloadOptions(
 ) {
     var edited by remember(setup) { mutableStateOf(setup) }
     val requiresSeparateAudio = edited.qualitySeparateAudioByLabel[edited.qualityLabel] == true
+    // ADR 0005: the header (Back) and the primary Apply action stay fixed;
+    // only the provider-reported choice list, which can be arbitrarily long,
+    // scrolls in the bounded region between them.
     Column(
-        Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing)
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
         Row(
@@ -604,71 +606,76 @@ private fun AdvancedDownloadOptions(
                 modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
             ) { Text("Back") }
         }
-        SettingValue("Quality choices", AddWorkflowPolicy.displaySummary(edited.qualityOptions, edited.qualityLabel))
-        edited.qualityOptions.forEach { quality ->
-            OutlinedButton(
-                onClick = {
-                    edited = setupWithQuality(edited, quality).copy(
-                        selectedAudioFormatId = if (edited.qualitySeparateAudioByLabel[quality] == true) {
-                            edited.selectedAudioFormatId
-                        } else {
-                            null
-                        },
-                    )
-                },
-                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Select ${AddWorkflowPolicy.displayLabel(quality)}") }
-        }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+        ) {
+            SettingValue("Quality choices", AddWorkflowPolicy.displaySummary(edited.qualityOptions, edited.qualityLabel))
+            edited.qualityOptions.forEach { quality ->
+                OutlinedButton(
+                    onClick = {
+                        edited = setupWithQuality(edited, quality).copy(
+                            selectedAudioFormatId = if (edited.qualitySeparateAudioByLabel[quality] == true) {
+                                edited.selectedAudioFormatId
+                            } else {
+                                null
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                ) { Text("Select ${AddWorkflowPolicy.displayLabel(quality)}") }
+            }
 
-        SettingValue(
-            "Audio choices",
-            if (requiresSeparateAudio) {
-                AddWorkflowPolicy.displaySummary(edited.audioOptions, "Automatic compatible audio")
-            } else {
-                "Embedded in selected format"
-            },
-        )
-        if (requiresSeparateAudio && edited.audioOptions.size > 1) {
+            SettingValue(
+                "Audio choices",
+                if (requiresSeparateAudio) {
+                    AddWorkflowPolicy.displaySummary(edited.audioOptions, "Automatic compatible audio")
+                } else {
+                    "Embedded in selected format"
+                },
+            )
+            if (requiresSeparateAudio && edited.audioOptions.size > 1) {
+                OutlinedButton(
+                    onClick = { edited = edited.copy(selectedAudioFormatId = null) },
+                    modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                ) { Text("Select automatic audio") }
+                edited.audioOptions.forEach { label ->
+                    OutlinedButton(
+                        onClick = {
+                            edited = edited.copy(
+                                selectedAudioFormatId = edited.audioFormatIdsByLabel[label],
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    ) { Text("Select ${AddWorkflowPolicy.displayLabel(label)}") }
+                }
+            }
+
+            SettingValue(
+                "Subtitle tracks",
+                AddWorkflowPolicy.displaySummary(edited.subtitleOptions, "None reported by source"),
+            )
             OutlinedButton(
-                onClick = { edited = edited.copy(selectedAudioFormatId = null) },
+                onClick = { edited = edited.copy(selectedSubtitleTrackId = null) },
                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Select automatic audio") }
-            edited.audioOptions.forEach { label ->
+            ) { Text("Select no subtitles") }
+            edited.subtitleOptions.forEach { label ->
                 OutlinedButton(
                     onClick = {
                         edited = edited.copy(
-                            selectedAudioFormatId = edited.audioFormatIdsByLabel[label],
+                            selectedSubtitleTrackId = edited.subtitleTrackIdsByLabel[label],
                         )
                     },
                     modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 ) { Text("Select ${AddWorkflowPolicy.displayLabel(label)}") }
             }
-        }
 
-        SettingValue(
-            "Subtitle tracks",
-            AddWorkflowPolicy.displaySummary(edited.subtitleOptions, "None reported by source"),
-        )
-        OutlinedButton(
-            onClick = { edited = edited.copy(selectedSubtitleTrackId = null) },
-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-        ) { Text("Select no subtitles") }
-        edited.subtitleOptions.forEach { label ->
-            OutlinedButton(
-                onClick = {
-                    edited = edited.copy(
-                        selectedSubtitleTrackId = edited.subtitleTrackIdsByLabel[label],
-                    )
-                },
-                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Select ${AddWorkflowPolicy.displayLabel(label)}") }
+            SettingValue(
+                "Container paths",
+                AddWorkflowPolicy.displaySummary(edited.containerOptions, "No compatible container"),
+            )
+            Text("Container follows the selected source quality; conversion and mux-only paths are not offered.")
         }
-
-        SettingValue(
-            "Container paths",
-            AddWorkflowPolicy.displaySummary(edited.containerOptions, "No compatible container"),
-        )
-        Text("Container follows the selected source quality; conversion and mux-only paths are not offered.")
         Button(
             onClick = { onApply(edited) },
             modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
