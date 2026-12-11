@@ -56,8 +56,9 @@ class NotificationPermissionStateInstrumentationTest {
         }
         val database = File(context.filesDir, "cov403-notification-permission.sqlite3")
         val jobId = "cov403-durable-notification"
-        // Denied and granted phases open the same on-disk queue in isolated
-        // instrumentation processes; a permission change must not discard it.
+        // Denied, granted and revoked phases open the same on-disk queue in
+        // isolated instrumentation processes; a permission change (including a
+        // host-side revoke, which kills the app process) must not discard it.
         System.loadLibrary("offline_yt_core")
         if (phase == "denied") {
             // Start from an isolated fixture. The next phase must see this
@@ -66,12 +67,12 @@ class NotificationPermissionStateInstrumentationTest {
                 File(database.absolutePath + suffix).delete()
             }
         }
-        if (phase == "granted") {
+        if (phase == "granted" || phase == "revoked") {
             GeneratedUniffiCoreGateway.open(database.absolutePath).use { core ->
                 val oldQueue = core.listDownloadQueue()
                 assertEquals(null, oldQueue.error)
                 assertEquals(
-                    "previous denied phase must leave a queued job on disk",
+                    "previous permission phase must leave the same queued job on disk",
                     jobId,
                     requireNotNull(oldQueue.value).single().jobId,
                 )
@@ -97,7 +98,7 @@ class NotificationPermissionStateInstrumentationTest {
             permissionGranted,
             DownloadNotificationPermissionStateStore.recordedGrantState(context),
         )
-        if (phase == "granted") {
+        if (phase == "revoked") {
             assertTrue(database.exists())
             listOf("", "-wal", "-shm").forEach { suffix ->
                 File(database.absolutePath + suffix).delete()

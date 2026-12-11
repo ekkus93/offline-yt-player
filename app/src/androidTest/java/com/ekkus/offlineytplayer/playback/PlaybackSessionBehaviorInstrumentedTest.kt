@@ -755,13 +755,29 @@ class PlaybackSessionBehaviorInstrumentedTest {
     }
 
     @Test
-    fun missingAndTruncatedLocalVttShowSafeRecoveryWarning() {
-        val video = createLocalWaveFixture()
+    fun truncatedLocalVttShowsSafeRecoveryWarning() {
         val subtitle = File(context.cacheDir, "cov604-truncated-subtitles.vtt")
+        try {
+            subtitle.writeText("WEBV", Charsets.UTF_8)
+            assertLocalSubtitleRecoveryWarningIsVisible(subtitle)
+        } finally {
+            subtitle.delete()
+        }
+    }
+
+    @Test
+    fun missingLocalVttShowsSafeRecoveryWarning() {
+        val subtitle = File(context.cacheDir, "cov604-missing-subtitles.vtt")
+        subtitle.delete()
+        assertFalse(subtitle.exists())
+        assertLocalSubtitleRecoveryWarningIsVisible(subtitle)
+    }
+
+    private fun assertLocalSubtitleRecoveryWarningIsVisible(subtitle: File) {
+        val video = createLocalWaveFixture()
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
         val observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
         try {
-            subtitle.writeText("WEBV", Charsets.UTF_8)
             val asset = LocalPlaybackAsset(
                 videoPath = video.absolutePath,
                 title = "Offline subtitle recovery",
@@ -817,21 +833,25 @@ class PlaybackSessionBehaviorInstrumentedTest {
     }
 
     private fun assertLocalPlaybackFailureIsVisible(file: File) {
+        val saves = RecordingPositionGateway()
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
         val observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
+        val showPlayer = mutableStateOf(true)
         try {
             compose.setContent {
-                PortraitPlayerScreen(
-                    asset = LocalPlaybackAsset(
-                        videoPath = file.absolutePath,
-                        title = "Offline error fixture",
-                        itemId = "cov604-local-library",
-                    ),
-                    settings = AppSettingsSnapshot(),
-                    onUpdateSettings = {},
-                    onBack = {},
-                    positionGatewayFactory = { RecordingPositionGateway() },
-                )
+                if (showPlayer.value) {
+                    PortraitPlayerScreen(
+                        asset = LocalPlaybackAsset(
+                            videoPath = file.absolutePath,
+                            title = "Offline error fixture",
+                            itemId = "cov604-local-library",
+                        ),
+                        settings = AppSettingsSnapshot(rememberPlaybackPosition = true),
+                        onUpdateSettings = {},
+                        onBack = {},
+                        positionGatewayFactory = { saves },
+                    )
+                }
             }
             compose.waitUntil(15_000) {
                 runCatching {
@@ -850,9 +870,30 @@ class PlaybackSessionBehaviorInstrumentedTest {
                     observer.currentMediaItem?.localConfiguration?.uri?.scheme,
                 )
                 assertFalse(observer.playbackState == androidx.media3.common.Player.STATE_READY)
+                assertFalse(
+                    "a failed local file must never reach the ended (completed) state",
+                    observer.playbackState == androidx.media3.common.Player.STATE_ENDED,
+                )
             }
             compose.onNodeWithText("PRIVATE_LOCAL_FILE_DETAILS", substring = true)
                 .assertDoesNotExist()
+
+            // Leaving the failed player runs the final position save. It must
+            // not persist a completed position for media that never played.
+            compose.runOnIdle { showPlayer.value = false }
+            compose.waitForIdle()
+            val deadline = SystemClock.elapsedRealtime() + 5_000
+            while (saves.calls.isEmpty() && SystemClock.elapsedRealtime() < deadline) {
+                SystemClock.sleep(50)
+            }
+            saves.calls.forEach { call ->
+                assertEquals("cov604-local-library", call.itemId)
+                val durationMs = call.durationMs
+                assertFalse(
+                    "failed local media must not be saved as completed: $call",
+                    durationMs != null && LocalPlaybackPolicy.completedByPosition(call.positionMs, durationMs),
+                )
+            }
         } finally {
             instrumentation.runOnMainSync { observer.release() }
         }

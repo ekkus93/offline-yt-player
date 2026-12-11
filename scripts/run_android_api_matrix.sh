@@ -25,7 +25,10 @@ for klass in "${classes[@]}"; do
   # Android 13+ permission revocation can kill the app process. Change it
   # between separate instrumentation invocations, never from the test thread.
   if (( actual_api >= 33 )) && [[ "$name" == NotificationPermissionStateInstrumentationTest ]]; then
-    modes=(denied granted)
+    # denied -> granted -> revoked: the last phase revokes a previously
+    # granted permission, which kills the app process; the durable queue
+    # written in the first phase must survive both transitions.
+    modes=(denied granted revoked)
   fi
   for mode in "${modes[@]}"; do
     echo "API_COMPATIBILITY_RUNNING api=$actual_api class=$klass permission=$mode"
@@ -75,7 +78,7 @@ for klass in "${classes[@]}"; do
         echo "API_COMPATIBILITY_INSTRUMENTATION_MISSING api=$actual_api" >&2
         exit 1
       fi
-      if [[ "$mode" == denied ]]; then
+      if [[ "$mode" == denied || "$mode" == revoked ]]; then
         adb shell pm revoke com.ekkus.offlineytplayer android.permission.POST_NOTIFICATIONS
       else
         adb shell pm grant com.ekkus.offlineytplayer android.permission.POST_NOTIFICATIONS

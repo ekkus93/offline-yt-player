@@ -98,6 +98,7 @@ jobs:
           if (( ${{ matrix.api }} >= 33 )); then
             grep -Fx "class=NotificationPermissionStateInstrumentationTest permission=denied" app/build/reports/apiCompatibility/executed.txt
             grep -Fx "class=NotificationPermissionStateInstrumentationTest permission=granted" app/build/reports/apiCompatibility/executed.txt
+            grep -Fx "class=NotificationPermissionStateInstrumentationTest permission=revoked" app/build/reports/apiCompatibility/executed.txt
           else
             grep -Fx "class=NotificationPermissionStateInstrumentationTest permission=standard" app/build/reports/apiCompatibility/executed.txt
           fi
