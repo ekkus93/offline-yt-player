@@ -10,4 +10,4 @@ disable-model-invocation: true
 4. Afterwards run `python3 scripts/assert_android_smoke_execution.py` and, on failures, `python3 scripts/summarize_android_test_failures.py`. Check each script's usage first if arguments are unclear.
 5. Report per class: passed / failed / skipped. A skipped class counts as a failure.
 
-Never edit pinned golden hashes in `ProductionComposeGoldenTest.kt` to make a run pass. If evidence export fails, see `docs/RALPH_BRIDGE_WRITE_DIAGNOSTIC_2026-10-15.md`. $ARGUMENTS
+Never edit pinned golden hashes in `ProductionComposeGoldenTest.kt` to make a run pass. If golden evidence export fails, do what `.github/workflows/android-smoke.yml` does: `adb pull` both `/sdcard/Download/offline-yt-player-goldens/.` and `/sdcard/Android/data/com.ekkus.offlineytplayer/files/goldens/.` into `app/build/reports/androidGoldens/`, then run `python3 scripts/verify_android_golden_exports.py app/build/reports/androidGoldens` to see which of the 12 PNGs or SHA sidecars are missing. MediaStore may save sidecars as `.sha256.txt`, which the verifier accepts. $ARGUMENTS
