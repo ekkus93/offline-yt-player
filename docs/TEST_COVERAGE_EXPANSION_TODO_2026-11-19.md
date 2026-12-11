@@ -99,7 +99,7 @@
 
 - [x] **COV-401** Audit existing API 29/35 tests, and establish feasible API 26/33/34 emulator profiles and bounded execution strategy.
 - [x] **COV-402** Add API 26-33 foreground fallback and API 34+ UIDT scheduling behavior tests; assert actual scheduling inputs and failure/restriction cases.
-- [ ] **COV-403** Add notification-permission granted/denied/revoked and repeated pause/resume/cancel notification-action tests backed by durable queue state.
+- [x] **COV-403** Add notification-permission granted/denied/revoked and repeated pause/resume/cancel notification-action tests backed by durable queue state.
 - [x] **COV-404** Add process/service recreation and timeout callback tests ensuring legal teardown, noncancel platform stop, no duplicate worker and recovery ordering.
 - [x] **COV-405** Extend host-controlled network E2E for quick offline/online and metered/unmetered transitions; verify Wi-Fi-only classification and exactly-once resume behavior.
 - [x] **COV-406** Cover reboot-before-unlock restrictions and no direct boot-time dataSync FGS launch on applicable APIs, with an executable behavioral test.
@@ -138,7 +138,7 @@
 - [x] **COV-601** Inventory existing playback unit/instrumented tests and prepare small deterministic combined A/V, split A/V and subtitle assets.
 - [x] **COV-602** Add real Media3 `PlaybackSessionService` instrumentation for bind/unbind and destruction/recreation, ensuring one canonical playback session and no leaks.
 - [x] **COV-603** Exercise audio-focus loss/gain, controller disconnect, rapid play/pause/seek and saved-position restoration after lifecycle/process restart.
-- [ ] **COV-604** Test missing, truncated and corrupt local media/subtitles: user-visible error, no unintended network access or false completed state.
+- [x] **COV-604** Test missing, truncated and corrupt local media/subtitles: user-visible error, no unintended network access or false completed state.
 - [x] **COV-605** Test selected local audio/subtitle track switching and representative media-button/notification behavior without relying on external providers.
 - [x] **COV-606** Run exact-head playback instrumented smoke, golden/layout tests if impacted, and standard CI; record limitations of emulator audio routing.
 
@@ -202,6 +202,21 @@
 
 ---
 
+### Coverage qualification addendum — 2026-12-11 (COV-403/604; re-recorded COV-205/601/602/603/605/606)
+
+**Exact SHA:** `965fadb1c63ee67dc76ee0daaa853063d341783c`. All **11/11** workflows passed on this SHA, each job verifying `git rev-parse HEAD == $GITHUB_SHA`: Android smoke `48882592593`, API 26/33/34 matrix `48882592668`, main CI `48882592533`, API29 JaCoCo `48882592536`, Rust LCOV `48882592560`, real network `48882592558`, cold start `48882592529`, FGS `48882592613`, supply `48882592738`, deterministic fixture `48882592580`, CI evidence `48882592508`.
+
+**Correction to earlier evidence.** Until `220f4eb`, `android-smoke.yml` passed 20 base classes to one `connectedDebugAndroidTest` invocation as a comma-separated `class=` list; AGP ran **only the first class** and still reported success. `PlaybackSessionBehaviorInstrumentedTest`, `ProductionRedactionBehaviorTest` and the other non-first base classes therefore never executed in any earlier Android smoke run. Evidence for COV-601/602/603/605/606 (and the `ProductionRedactionBehaviorTest` part of COV-205) that cited Android smoke `44752387182`, `44760843141` or `44943433866` did not show those tests passing. `scripts/run_base_android_smoke.sh` now runs one class per invocation and fails any class without executed, non-skipped JUnit XML (`scripts/assert_android_smoke_execution.py`); `tests/test_run_base_android_smoke.py` forbids comma class lists in workflows. When first actually executed, 16 tests in 6 classes failed and were fixed in `51ac34b`/`795c096` (stale tests, two ADR 0005 layout bugs, Media3 seek increments 5 s/15 s vs. the "-10s"/"+10s" controls, and a process-wide `PlaybackSessionService` leaking between tests). Smoke `48882592593` reports `ANDROID_BASE_SMOKE_OK` with every base class executed.
+
+- **COV-403** — `NotificationPermissionStateInstrumentationTest` phases denied → granted → **revoked** (host `pm revoke`, which kills the process) on API 33 and 34, each later phase requiring the same durable queued row from the native repository; matrix `48882592668` requires `class=NotificationPermissionStateInstrumentationTest permission=revoked` in executed XML (API 26 runs the single standard phase: no runtime notification permission). Repeated actions: `Rmd1507NotificationControlInstrumentedTest::notificationActionsDriveDurableQueueAndProductionDownloadsUi` sends Pause→Resume twice then Cancel through the real notification `PendingIntent`s and asserts exactly one durable queue row ending `CANCELED`; executed as a required smoke class in `48882592593`.
+- **COV-604** — `PlaybackSessionBehaviorInstrumentedTest::{missingOfflineMediaReportsSafePlayerErrorAndNeverSwitchesToRemoteUri,truncatedOfflineMp4ReportsSafeErrorWithoutRemoteFallback,corruptOfflineMediaReportsSafePlayerErrorAndNeverClaimsReady,truncatedLocalVttShowsSafeRecoveryWarning,missingLocalVttShowsSafeRecoveryWarning}`: user-visible safe error/recovery warning, local `file` URI only (no remote fallback), never `STATE_ENDED`, and after disposal no saved position that `LocalPlaybackPolicy.completedByPosition` would treat as completed. Executed in base smoke `48882592593` (class passed 24/24 locally on API 35 and API 29 emulators as well).
+- **Re-recorded COV-601/602/603/605/606** — the methods cited above for these items (`packagedOfflineAvFixtureCanBeDemuxedIntoRealVideoAudioAndSubtitles`, `releasedControllerAndStoppedServiceRecreateOneFreshCanonicalPlaybackSession`, `transientAudioFocusCompetitionPausesAndRestoresLocalMedia3Playback`, `rapidPausePlaySeekCommandsConvergeToOneOfflineSessionState`, `enabledResumeStartsAtStoredPositionAndDisposalPersistsTheControllerPosition`, `subtitleControlCyclesTracksThenOffOnTheSessionTrackSelection`, `audioControlCyclesPersistedTracksAndWrapsOnTheSessionTrackSelection`, `systemMediaButtonsPauseResumeAndSeekTheCanonicalSession`) first executed in CI in `48882592593` on this SHA and passed. Emulator audio routing is still not physical A54 audio-focus qualification.
+- **Re-recorded COV-205** — `AddResolverAvailabilityInstrumentedTest` already ran correctly (required smoke list and JaCoCo lane); its `ProductionRedactionBehaviorTest` Compose redaction part first executed in CI in `48882592593` and passed.
+
+**Still open:** COV-408 (physical A54), COV-705 (arm64 runtime), COV-807 (initiative closure).
+
+---
+
 ## Recommended implementation order
 
 COV-000 → COV-100 → COV-200 → COV-300 → COV-500 → COV-400 → COV-600 → COV-700 → COV-800.
@@ -211,6 +226,6 @@ This is a priority recommendation, not permission to skip independent work or ma
 ## Completion record
 
 - **Current baseline SHA at document creation:** `e946a24b9939c03a7f77f667705a1f888ae44771`.
-- **Completed (evidence-backed) subtasks at this checkpoint:** 57/62; 5 remain open. See 2026-11-21 evidence addendum and dated closeout; no hardware/API qualification inferred.
+- **Completed (evidence-backed) subtasks at this checkpoint:** 59/62; 3 remain open (COV-408, COV-705, COV-807). See the 2026-12-11 evidence addendum (exact `965fadb`) and dated closeout; no hardware/API qualification inferred.
 - **Latest evidence-backed coverage:** implementation `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd` Rust core **8,878/9,721 (91.33%)** lines; Kotlin/JVM **1,436/3,815 (37.64%)** lines and **906/2,966 (30.55%)** branches; separate API29 JaCoCo. Rust branches unmeasured.
 - **Latest full-green historical implementation SHA:** `89b633397df31125055c71a7fd8bc582cb013181` (11/11). Newer implementation `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd` has 10/11 passing while Android smoke `44943433866` remains in progress at documentation checkpoint. See dated closeout.
