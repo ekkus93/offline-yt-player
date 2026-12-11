@@ -338,7 +338,10 @@ private fun AddScreen(
         Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        Text("Download a supported video for offline playback.")
+        // ADR 0005: the intro and help lines only guide an empty Add screen. Once a
+        // video is analyzed they would starve the setup details (and their fixed
+        // Options/Download actions) of height on the compact portrait profile.
+        if (setup == null) Text("Download a supported video for offline playback.")
         Text("Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}")
         if (sourceGateway == null && sourceGatewayStartupError != null) {
             Text(sourceGatewayStartupError)
@@ -474,7 +477,7 @@ private fun AddScreen(
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
             ) { Text(if (analyzing) "Analyzing…" else "Analyze") }
         }
-        Text("Supports recognized YouTube video URLs. Playlists and channel pages are not supported.")
+        if (setup == null) Text("Supports recognized YouTube video URLs. Playlists and channel pages are not supported.")
         status?.let { Text(it) }
         setup?.let { setupState ->
             DownloadSetupPreview(setupState, { advanced = true }, scheduling) {

@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.playback
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.media.AudioManager
@@ -38,15 +39,55 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackSessionBehaviorInstrumentedTest {
-    @get:Rule
-    val compose = createComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
+
+    // Outer rule (lower order): runs after the compose rule has disposed the
+    // test's content and released its controllers. PlaybackSessionService is
+    // process-wide, so a session left playing by one test (its media item,
+    // position and already-created player) would otherwise leak into the next
+    // test, which then never observes a fresh service creation.
+    @get:Rule(order = 0)
+    val freshPlaybackService = object : ExternalResource() {
+        override fun before() = stopPlaybackServiceIfRunning()
+        override fun after() = stopPlaybackServiceIfRunning()
+    }
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    @Suppress("DEPRECATION") // getRunningServices still reports the caller's own services.
+    private fun playbackServiceRunning(): Boolean =
+        context.getSystemService(ActivityManager::class.java)
+            .getRunningServices(Int.MAX_VALUE)
+            .any { it.service.className == PlaybackSessionService::class.java.name }
+
+    private fun stopPlaybackServiceIfRunning() {
+        PlaybackSessionService.playerCreationObserver = null
+        if (!playbackServiceRunning()) {
+            PlaybackSessionService.teardownObserver = null
+            return
+        }
+        val released = CountDownLatch(1)
+        PlaybackSessionService.teardownObserver = PlaybackSessionTeardownObserver { step ->
+            if (step == PlaybackSessionTeardownStep.SESSION_RELEASED) released.countDown()
+        }
+        try {
+            context.stopService(android.content.Intent(context, PlaybackSessionService::class.java))
+            assertTrue(
+                "PlaybackSessionService left running by a previous test did not stop",
+                released.await(15, TimeUnit.SECONDS),
+            )
+        } finally {
+            PlaybackSessionService.teardownObserver = null
+        }
+    }
 
     @Test
     fun media3ItemSanitizesProviderTitleAndSubtitleLabelsBeforeSessionExposure() {
@@ -1040,6 +1081,9 @@ class PlaybackSessionBehaviorInstrumentedTest {
         controller: MediaController,
         predicate: MediaController.() -> Boolean,
     ) {
+        // The timeout assertion runs inside runOnMainSync, which drops the
+        // caller's frame; record it so a failure names the waiting line.
+        val caller = Throwable().stackTrace.getOrNull(1)?.let { "${it.methodName}:${it.lineNumber}" }
         val deadline = SystemClock.elapsedRealtime() + 5_000
         while (SystemClock.elapsedRealtime() < deadline) {
             var matches = false
@@ -1049,7 +1093,7 @@ class PlaybackSessionBehaviorInstrumentedTest {
         }
         instrumentation.runOnMainSync {
             assertTrue(
-                "Timed out waiting for shared MediaSession state; item=${controller.currentMediaItem?.mediaId}, " +
+                "Timed out waiting for shared MediaSession state at $caller; item=${controller.currentMediaItem?.mediaId}, " +
                     "uri=${controller.currentMediaItem?.localConfiguration?.uri}, " +
                     "requestUri=${controller.currentMediaItem?.requestMetadata?.mediaUri}, " +
                     "state=${controller.playbackState}, position=${controller.currentPosition}, " +

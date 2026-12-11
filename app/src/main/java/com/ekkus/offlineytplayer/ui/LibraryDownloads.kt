@@ -297,7 +297,10 @@ internal fun LibraryScreen(
         // Details panel so an open panel can never push them below the fold
         // on the compact portrait profile.
         selectedDetails?.takeIf { isReady && it.itemId in readyIds }?.let { details ->
-            LibraryDetailsPanel(details) { selectedDetails = null }
+            // Weighted (without fill) so the panel shrinks to share leftover height
+            // with the library list instead of collapsing the list to nothing on
+            // the compact portrait profile.
+            LibraryDetailsPanel(details, Modifier.weight(1f, fill = false)) { selectedDetails = null }
         }
         when (state) {
             LibraryScreenState.Loading -> RepositoryStatus("Loading library repository state…")
@@ -363,6 +366,9 @@ internal fun LibraryScreen(
                         },
                         { row -> renameRow = row; renameTitle = SourceMetadataPolicy.title(row.title); pendingRemove = null },
                         { row -> pendingRemove = row; renameRow = null },
+                        // Weighted so an open Details panel shares, rather than takes,
+                        // the space below the fixed controls.
+                        Modifier.weight(1f),
                     )
                 }
             }
@@ -383,15 +389,16 @@ private fun LibraryItems(
     onDetails: (LibraryRowModel) -> Unit,
     onRename: (LibraryRowModel) -> Unit,
     onRemove: (LibraryRowModel) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     when (layout) {
         LibraryLayout.List -> LazyColumn(
-            Modifier.weightedCollectionRegion(),
+            modifier.weightedCollectionRegion(),
             verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
         ) { items(rows, key = { it.id }) { LibraryItemRow(it, onPlay, onDetails, onRename, onRemove) } }
         LibraryLayout.Grid -> LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            modifier = Modifier.weightedCollectionRegion(),
+            modifier = modifier.weightedCollectionRegion(),
             verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
             horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
         ) { gridItems(rows, key = { it.id }) { LibraryItemRow(it, onPlay, onDetails, onRename, onRemove) } }
@@ -472,11 +479,11 @@ private fun LibraryItemRow(
 }
 
 @Composable
-private fun LibraryDetailsPanel(details: CoreLibraryDetails, onClose: () -> Unit) {
+private fun LibraryDetailsPanel(details: CoreLibraryDetails, modifier: Modifier = Modifier, onClose: () -> Unit) {
     // Bound the non-weighted panel height so a large asset list cannot
     // consume the whole Library screen and strand its Close action.
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+        modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
         Text("Library details")

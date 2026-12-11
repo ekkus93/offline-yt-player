@@ -21,6 +21,10 @@ class PlaybackSessionService : MediaSessionService() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(SplitAudioMediaSourceFactory(DefaultMediaSourceFactory(this)))
+            // The player UI labels its transport buttons "-10s"/"+10s"; Media3's
+            // defaults (5 s back, 15 s forward) would silently disagree with them.
+            .setSeekBackIncrementMs(SeekIncrementMs)
+            .setSeekForwardIncrementMs(SeekIncrementMs)
             .build()
             .apply {
                 setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -44,6 +48,9 @@ class PlaybackSessionService : MediaSessionService() {
     }
 
     internal companion object {
+        /** Seek step for the player's -10s/+10s controls and media-button skip. */
+        internal const val SeekIncrementMs = 10_000L
+
         /** Test seam: null in production. Notified from [onDestroy] after each real release call. */
         @Volatile
         internal var teardownObserver: PlaybackSessionTeardownObserver? = null

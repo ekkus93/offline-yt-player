@@ -91,7 +91,7 @@ class Rmd1500AppPipelineFixtureTest {
         }
 
         assertEquals(listOf(sharedUrl), sourceGateway.analyzedUrls)
-        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("0:42 · 720p · 37 bytes").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Options").performClick()
@@ -108,7 +108,7 @@ class Rmd1500AppPipelineFixtureTest {
 
         // Simulate Activity saved-state recreation while keeping the selected real setup options.
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("0:42 · 720p · 37 bytes").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Download").performClick()
