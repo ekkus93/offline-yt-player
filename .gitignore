@@ -30,3 +30,6 @@ __pycache__/
 
 # Serena local state
 .serena/
+
+# Local scratch space (used instead of /tmp)
+/tmp/
