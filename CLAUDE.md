@@ -6,14 +6,15 @@ Rust core (`core/`, crate `offline-yt-core`) exposed to an Android Compose app (
 
 ## Commands
 
-CI parity (docs/BUILDING.md; CI on Ubuntu 24.04 is the executable reference):
+CI parity (docs/BUILDING.md; CI is the executable reference). Workflows may use only `ubuntu-latest` or `ubuntu-24.04` runners (`tests/test_hosted_ci_runner_policy.py`).
 
 - Rust: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features`
 - Single Rust integration test: `cargo test -p offline-yt-core --test <file_stem> [name]` (files in `core/tests/`)
 - Android: `./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug` (always the repo `./gradlew`; CI also runs `assembleDebugAndroidTest`)
+  - Gradle needs `target/{aarch64,x86_64}-linux-android/debug/liboffline_yt_core.so` to exist first (`prepareRustJniLibs` fails otherwise). Build them with `cargo build -p offline-yt-core --target <triple>` using the NDK linker/CC/AR env vars that `ci.yml` sets.
 - Single instrumentation class/method: `./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<fqcn>[#method]`
 - Python governance tests (stdlib unittest, from repo root): `python3 -m unittest tests/test_<name>.py`
-- UniFFI Kotlin bindings are checked by `:app:verifyUniffiKotlinBindings`; regenerate with `cargo build -p offline-yt-core && cargo run -p uniffi-bindgen -- generate target/debug/liboffline_yt_core.so --language kotlin --out-dir target/uniffi-kotlin`. See docs/ANDROID_RUST_FFI_BUILD.md.
+- UniFFI Kotlin bindings are not checked in. Gradle generates them into `app/build/generated/uniffiKotlin` before every Kotlin compile. `:app:verifyUniffiKotlinBindings` only checks that two generations come out identical. To get a copy to inspect: `cargo build -p offline-yt-core && cargo run -p uniffi-bindgen -- generate target/debug/liboffline_yt_core.so --language kotlin --out-dir target/uniffi-kotlin`. See docs/ANDROID_RUST_FFI_BUILD.md.
 
 Setup: JDK 17, Android SDK `platforms;android-37.0` + `build-tools;37.0.0`, NDK `30.0.16248370` (needed for any Android-ABI Rust build, including the smoke/cold-start/fgs/e2e workflows), `rustup target add aarch64-linux-android x86_64-linux-android` (emulator is x86_64), Rust pinned by `rust-toolchain.toml`.
 
@@ -24,13 +25,14 @@ Before golden tests, run `python3 scripts/register_download_setup_golden_variant
 
 - No Kotlin formatter is configured. A `PostToolUse` hook in `.claude/settings.json` runs rustfmt on edited `.rs` files. Indentation is defined in `.editorconfig`.
 - Commits: conventional commits with a lowercase scope (`fix(android): ...`, `test(android): ...`, `ci(android): ...`, `docs: ...`). Work is committed directly on `master`; do not create feature branches or PRs unless asked.
+- Run `cargo fmt --all` before committing. Many past commits needed a follow-up `style: apply pinned rustfmt` commit.
 
 ## Gotchas
 
-- `docs/OFFLINE_YT_PLAYER_REMEDIATION_TODO_2026-09-17.md` (~240 KB, so grep it rather than reading it whole) is the authoritative checklist. Never assume an unchecked item is done, and nothing counts as qualified without exact-head CI evidence (every workflow job verifies `git rev-parse HEAD == $GITHUB_SHA`). `scripts/check_remediation_closeout.py` fails while any `- [ ]` remains.
-- Every `actions/upload-artifact` step must be guarded by `github.ref_type == 'tag'`, including failure evidence. Workflows that upload artifacts also trigger on `push.tags: ['**']`. Enforced by `tests/test_actions_artifact_tag_policy.py` (docs/CI_ARTIFACT_TAG_POLICY.md).
+- The current checklist is `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`; its spec is `docs/TEST_COVERAGE_EXPANSION_SPEC_2026-11-19.md` and its latest status is in `docs/TEST_COVERAGE_CLOSEOUT_2026-11-21.md`. `docs/OFFLINE_YT_PLAYER_REMEDIATION_TODO_2026-09-17.md` (~240 KB, all items checked) is a historical record: grep it, and don't edit it or use it in place of the current checklist. Never assume an unchecked item is done. Check an item only with evidence naming the production code, the test, the exact SHA and the CI run ID (every workflow job verifies `git rev-parse HEAD == $GITHUB_SHA`). An arm64 cross-build is not arm64 runtime evidence, and Samsung A54 hardware checks stay unchecked until a person runs them.
+- Every `actions/upload-artifact` step must be guarded by `github.ref_type == 'tag'`, including failure evidence. Workflows that upload artifacts also trigger on `push.tags: ['**']`. Enforced by `tests/test_actions_artifact_tag_policy.py` (docs/CI_ARTIFACT_TAG_POLICY.md). Workflows trigger on `master` and `ralph/**` branches (Ralph Bridge automation) as well as tags. Android lanes need `concurrency.group: <lane>-${{ github.sha }}` (`tests/test_android_workflow_concurrency.py`).
 - Reviewed screenshot hashes for `ProductionComposeGoldenTest` are pinned in the tracked Kotlin source. CI must not modify test source at runtime (`git diff --exit-code` enforces it). Golden evidence is exported via MediaStore before instrumentation teardown; the test fails if evidence is missing.
 - UI is portrait-only (ADR 0005): no landscape resources, rotate/fullscreen actions, horizontal scrolling, or controls that need scrolling. Only the Library and Downloads lists may scroll.
 - Provider-specific extraction stays behind the `MediaSource` adapter, never in generic UI or library APIs. Keep Android lifecycle/UI/notification/Media3 code out of the Rust core, and keep the Rust/Android boundary coarse-grained.
 - Prefer deterministic fixtures and the local HTTP fixture server over live network. Live YouTube tests belong only in `youtube-live-smoke.yml`.
-- The legal/policy release gate is human-only (license is `LicenseRef-OYP-Pending`).
+- The legal/policy release gate is human-only. Keep the SPDX id `LicenseRef-OYP-Pending`, even though the root `LICENSE` file holds Apache-2.0 text (see `docs/LICENSE_DECISION.md`).
