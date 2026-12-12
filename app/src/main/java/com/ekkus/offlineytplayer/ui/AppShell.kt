@@ -88,6 +88,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 
 internal enum class AppDestination(
     val label: String,
@@ -325,6 +333,46 @@ private fun nextAppearanceSetting(current: AppearanceSetting): AppearanceSetting
 
 /** Material 3 icon-button padding, narrowed so two icon buttons fit side by side at 320 dp. */
 private val IconButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
+private val TrailingIconButtonPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
+private val AddCardRadius = 24.dp
+private val AddCardPadding = 12.dp
+private const val HowItWorksMaxFontScale = 1.15f
+
+/** Empty-state guide for the Add screen: three steps, centred in the leftover height. */
+@Composable
+private fun AddHowItWorks(modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("How it works", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            AddHowItWorksStep(R.drawable.ic_link, "Copy a link")
+            AddHowItWorksStep(R.drawable.ic_tune, "Pick quality")
+            AddHowItWorksStep(R.drawable.ic_video_library, "Watch offline")
+        }
+    }
+}
+
+@Composable
+private fun AddHowItWorksStep(@DrawableRes icon: Int, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 private fun AddScreen(
@@ -344,6 +392,7 @@ private fun AddScreen(
     var analyzing by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var statusIsError by rememberSaveable { mutableStateOf(false) }
     var analysisJob by remember { mutableStateOf<Job?>(null) }
 
     fun cancelSupersededAnalysis() {
@@ -370,6 +419,7 @@ private fun AddScreen(
                     setup = appliedSetup
                     advanced = false
                     status = "Download options applied."
+                    statusIsError = false
                 },
             ) { advanced = false }
             return
@@ -380,32 +430,66 @@ private fun AddScreen(
         Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        // ADR 0005: the intro and help lines only guide an empty Add screen. Once a
-        // video is analyzed they would starve the setup details (and their fixed
-        // Options/Download actions) of height on the compact portrait profile.
+        // ADR 0005: the intro, help and how-it-works content only guide an empty Add
+        // screen. Once a video is analyzed they would starve the setup details (and
+        // their fixed Options/Download actions) of height on the compact portrait profile.
         if (setup == null) {
-            Text(
-                "Download a supported video for offline playback.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Save videos for offline",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Download a supported video for offline playback.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(
-                painterResource(R.drawable.ic_wifi),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_wifi),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
         }
         if (sourceGateway == null && sourceGatewayStartupError != null) {
-            Text(sourceGatewayStartupError)
+            Text(sourceGatewayStartupError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
+        val errorStatus = status?.takeIf { statusIsError }
+        val supportingText: (@Composable () -> Unit)? = when {
+            errorStatus != null -> {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_error), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(errorStatus)
+                    }
+                }
+            }
+            setup == null -> {
+                { Text("Supports recognized YouTube video URLs. Playlists and channel pages are not supported.") }
+            }
+            else -> null
+        }
+        Surface(
+            shape = RoundedCornerShape(AddCardRadius),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+        Column(Modifier.padding(AddCardPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
         OutlinedTextField(
             value = url,
             onValueChange = {
@@ -417,24 +501,29 @@ private fun AddScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Video URL") },
             leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
+            supportingText = supportingText,
+            isError = errorStatus != null,
             singleLine = true,
+            shape = RoundedCornerShape(MidnightTransit.SmallRadius),
             enabled = !scheduling,
         )
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
         ) {
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = {
                     val pasted = AddWorkflowPolicy.boundedClipboardText(clipboard.getText()?.text)
                     val acceptedText = pasted.acceptedText
                     if (acceptedText == null) {
                         status = pasted.statusMessage
+                        statusIsError = true
                     } else {
                         cancelSupersededAnalysis()
                         url = acceptedText
                         setup = null
                         status = pasted.statusMessage
+                        statusIsError = false
                     }
                 },
                 enabled = !scheduling,
@@ -450,18 +539,21 @@ private fun AddScreen(
                     val useCase = sourceAnalysisUseCase
                     if (useCase == null) {
                         status = sourceGatewayStartupError ?: "YouTube resolver is not ready. Try reopening the app."
+                        statusIsError = true
                         return@Button
                     }
                     cancelSupersededAnalysis()
                     val started = useCase.begin(url)
                     if (started !is SourceAnalysisState.Loading) {
                         status = sourceAnalysisStatusMessage(started)
+                        statusIsError = true
                         setup = null
                         return@Button
                     }
                     analyzing = true
                     setup = null
                     status = "Resolving source…"
+                    statusIsError = false
                     analysisJob = scope.launch {
                         val resolved = withContext(Dispatchers.IO) {
                             useCase.analyzeBlocking(started.ticket)
@@ -471,6 +563,7 @@ private fun AddScreen(
                         analysisJob = null
                         if (resolved !is SourceAnalysisState.Resolved) {
                             status = sourceAnalysisStatusMessage(resolved)
+                            statusIsError = true
                             return@launch
                         }
                         val analysis = resolved.analysis
@@ -541,25 +634,38 @@ private fun AddScreen(
                 },
                 enabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text(if (analyzing) "Analyzing…" else "Analyze") }
+                contentPadding = TrailingIconButtonPadding,
+            ) {
+                if (analyzing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Analyzing…")
+                } else {
+                    Text("Analyze")
+                    Spacer(Modifier.width(8.dp))
+                    Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
         }
-        if (setup == null) {
-            Text(
-                "Supports recognized YouTube video URLs. Playlists and channel pages are not supported.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        status?.takeUnless { statusIsError }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (setup == null && LocalDensity.current.fontScale <= HowItWorksMaxFontScale) {
+            AddHowItWorks(Modifier.weight(1f))
+        }
         setup?.let { setupState ->
             DownloadSetupPreview(setupState, { advanced = true }, scheduling) {
                 if (scheduling) return@DownloadSetupPreview
                 val gateway = downloadControlGateway
                 if (gateway == null) {
                     status = "Download scheduler is unavailable."
+                    statusIsError = true
                     return@DownloadSetupPreview
                 }
                 scheduling = true
+                statusIsError = false
                 status =
                     "Scheduling ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} download with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}…"
                 val jobId = setupState.sourceUrl
@@ -580,13 +686,16 @@ private fun AddScreen(
                     } catch (_: Exception) {
                         scheduling = false
                         status = "Download scheduler is unavailable."
+                        statusIsError = true
                         return@launch
                     }
                     scheduling = false
                     result.error?.let {
                         status = SourceMetadataPolicy.diagnostic(it.message)
+                        statusIsError = true
                         return@launch
                     }
+                    statusIsError = result.value != true
                     status = if (result.value == true) {
                         "Download scheduled for ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}."
                     } else {
