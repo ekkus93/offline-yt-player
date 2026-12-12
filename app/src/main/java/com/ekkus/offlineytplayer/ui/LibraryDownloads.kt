@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import com.ekkus.offlineytplayer.R
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 
 internal enum class LibraryLayout { List, Grid }
 internal enum class DownloadUiState { Active, Paused, Failed, Completed, Canceled }
@@ -193,7 +200,8 @@ internal fun LibraryScreen(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
-                label = { Text("Search library") },
+                label = { Text("Search library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
                 singleLine = true,
                 enabled = state is LibraryScreenState.Ready,
             )
@@ -209,10 +217,23 @@ internal fun LibraryScreen(
                 },
                 modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 enabled = state is LibraryScreenState.Ready,
-            ) { Text(if (layout == LibraryLayout.List) "Grid" else "List") }
+                contentPadding = IconButtonPaddingCompact,
+            ) {
+                Icon(
+                    painterResource(if (layout == LibraryLayout.List) R.drawable.ic_grid_view else R.drawable.ic_view_list),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (layout == LibraryLayout.List) "Grid" else "List")
+            }
         }
-        Text("Filter: All · ${layout.name}")
-        message?.let { Text(it) }
+        Text(
+            "Filter: All · ${layout.name}",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         renameRow?.takeIf { isReady && it.id in readyIds }?.let { row ->
             OutlinedTextField(
                 value = renameTitle,
@@ -329,8 +350,31 @@ internal fun LibraryScreen(
                         Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
-                    ) { Text(if (query.isBlank()) "No offline videos yet" else "No matching videos") }
-                    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) {
+                    ) {
+                        Icon(
+                            painterResource(if (query.isBlank()) R.drawable.ic_video_library else R.drawable.ic_search),
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            if (query.isBlank()) "No offline videos yet" else "No matching videos",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (query.isBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Videos you download appear here for offline playback.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPaddingCompact) {
+                        Icon(painterResource(R.drawable.ic_add_circle), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("Add video")
                     }
                 } else {
@@ -473,17 +517,34 @@ private fun LibraryItemRow(
 ) {
     val asset = LibraryPlaybackRoute.assetFor(item)
     val unavailableReason = LibraryPlaybackRoute.unavailableReason(item)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-        Text(SourceMetadataPolicy.title(item.title))
-        Text(SourceMetadataPolicy.diagnostic(item.detail))
-        unavailableReason?.let { Text(it) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            Button(onClick = { asset?.let(onPlay) }, enabled = asset != null, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Play") }
-            OutlinedButton(onClick = { onDetails(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Details") }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Rename") }
-            OutlinedButton(onClick = { onRemove(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Remove") }
+    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(MidnightTransit.LargeRadius)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(SourceMetadataPolicy.title(item.title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                SourceMetadataPolicy.diagnostic(item.detail),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            unavailableReason?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { asset?.let(onPlay) },
+                    enabled = asset != null,
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = IconButtonPaddingCompact,
+                ) {
+                    Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play", maxLines = 1)
+                }
+                OutlinedButton(onClick = { onDetails(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Details", maxLines = 1) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Rename", maxLines = 1) }
+                OutlinedButton(onClick = { onRemove(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Remove", maxLines = 1) }
+            }
         }
     }
 }
@@ -496,8 +557,8 @@ private fun LibraryDetailsPanel(details: CoreLibraryDetails, modifier: Modifier 
         modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        Text("Library details")
-        Text(SourceMetadataPolicy.title(details.displayTitle))
+        Text("Library details", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(SourceMetadataPolicy.title(details.displayTitle), style = MaterialTheme.typography.titleMedium)
         Text("Source: ${SourceMetadataPolicy.diagnostic("${details.provider} / ${details.mediaId}")}")
         details.canonicalUrl?.takeIf { it.isNotBlank() }?.let { Text("Canonical source: ${SourceMetadataPolicy.diagnostic(it)}") }
         Text("Quality: ${SourceMetadataPolicy.qualityLabel(details.qualityLabel)}")
@@ -605,6 +666,9 @@ internal fun DownloadsScreen(
         }
     }
 }
+/** Icon + label button padding, narrow enough for two-column grid cards. */
+private val IconButtonPaddingCompact = PaddingValues(start = 10.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
+
 /** Narrow horizontal padding so three row actions fit side by side at 320 dp. */
 private val CompactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
