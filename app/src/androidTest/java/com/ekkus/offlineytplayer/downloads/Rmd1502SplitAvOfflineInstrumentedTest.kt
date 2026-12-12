@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.downloads
 
+import com.ekkus.offlineytplayer.ui.libraryPlay
 import android.content.ComponentName
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -134,7 +135,7 @@ class Rmd1502SplitAvOfflineInstrumentedTest {
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Play").performClick()
+            compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess
             }
@@ -270,7 +271,7 @@ class Rmd1502SplitAvOfflineInstrumentedTest {
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Play").performClick()
+            compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess
             }

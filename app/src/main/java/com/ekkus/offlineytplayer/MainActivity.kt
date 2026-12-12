@@ -361,6 +361,7 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
                 )
             },
             resumePositionMs = item.playbackPositionMs,
+            durationMs = item.durationMs,
         )
     })
 }

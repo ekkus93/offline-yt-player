@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.downloads
 
+import com.ekkus.offlineytplayer.ui.libraryPlay
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
@@ -293,7 +294,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
             compose.waitUntil(30_000) {
                 runCatching { compose.onNodeWithText(TITLE).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Play").performClick()
+            compose.libraryPlay().performClick()
             compose.waitUntil(30_000) {
                 runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess
             }

@@ -38,7 +38,7 @@ class Rmd1802DownloadsControlThreadingInstrumentedTest {
                 detailsGatewayProvider = { gateway },
             )
         }
-        compose.onNodeWithText("Details").performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(10_000) {
             runCatching {
                 compose.onNodeWithText("Library details are unavailable for Fixture video.").assertIsDisplayed()

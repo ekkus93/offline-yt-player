@@ -12,6 +12,15 @@ import com.ekkus.offlineytplayer.coregateway.CoreSourceSubtitleChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.settings.AppSettingsMutation
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 
 internal fun AppSettingsSnapshot.updated(mutator: AppSettingsMutation.() -> Unit): AppSettingsSnapshot =
     AppSettingsMutation(this).apply(mutator).build()
@@ -116,4 +125,17 @@ internal class RecordingLibraryMutationGateway : AppLibraryMutationGateway {
 
     override fun close() = Unit
 
+}
+
+/** Library rows play on tap; the row's click action carries the "Play" label. */
+internal fun hasLibraryPlayAction(): SemanticsMatcher =
+    SemanticsMatcher("Library row Play action") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Play" }
+
+internal fun SemanticsNodeInteractionsProvider.libraryPlay(index: Int = 0): SemanticsNodeInteraction =
+    onAllNodes(hasLibraryPlayAction())[index]
+
+/** Opens the row's overflow menu and picks [action] ("Details", "Rename" or "Remove"). */
+internal fun SemanticsNodeInteractionsProvider.libraryAction(action: String, index: Int = 0) {
+    onAllNodesWithContentDescription("More actions for", substring = true)[index].performScrollTo().performClick()
+    onNodeWithText(action).performClick()
 }

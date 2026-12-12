@@ -18,6 +18,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.MimeTypes
 import androidx.test.platform.app.InstrumentationRegistry
@@ -135,7 +136,7 @@ class ProductionComposeBehaviorTest {
             )
         }
         compose.onNodeWithText("Fixture video").assertIsDisplayed()
-        compose.onNodeWithText("Details").performClick()
+        compose.libraryAction("Details")
         compose.onNodeWithText("Library details are unavailable for Fixture video.").assertIsDisplayed()
         compose.onNodeWithText("Fixture video: 720p · 0:42").assertDoesNotExist()
         compose.onNodeWithText("Library details").assertDoesNotExist()
@@ -241,8 +242,10 @@ class ProductionComposeBehaviorTest {
             )
         }
 
-        compose.onNodeWithText("Fixture playable").assertIsDisplayed()
-        compose.onNodeWithText("Play").performClick()
+        // A partly watched item appears in both the Continue watching card and the list.
+        compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
+        compose.libraryPlay().performClick()
         compose.onNodeWithText("Fixture playable").assertIsDisplayed()
         compose.onNodeWithText("-10s").assertIsDisplayed()
         compose.onNodeWithText("Play/Pause").assertIsDisplayed()
@@ -251,7 +254,8 @@ class ProductionComposeBehaviorTest {
         compose.onNodeWithText("Subtitles").assertIsDisplayed()
         compose.onNodeWithText("Audio").assertIsDisplayed()
         compose.onNodeWithText("Back").performClick()
-        compose.onNodeWithText("Fixture playable").assertIsDisplayed()
+        compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
     }
 
     @Test

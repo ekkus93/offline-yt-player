@@ -79,7 +79,7 @@ class ProductionComposeLayoutAccessibilityTest {
         }
 
         assertInsideRoot(compose.onNodeWithText("Search library"))
-        assertInsideRoot(compose.onNodeWithText("Grid"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Show as grid"))
         assertInsideRoot(compose.onNodeWithText("Add video"))
     }
 
@@ -187,7 +187,7 @@ class ProductionComposeLayoutAccessibilityTest {
                 onQueryChanged = {},
             )
         }
-        assertInsideRoot(compose.onNodeWithText("Grid"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Show as grid"))
         assertInsideRoot(compose.onNodeWithText("Add video"))
     }
 
@@ -285,7 +285,7 @@ class ProductionComposeLayoutAccessibilityTest {
             compose.onNodeWithContentDescription(description, useUnmergedTree = true).assertExists()
         }
         assertMinimumTouchTarget(compose.onNodeWithText("Add video"))
-        assertMinimumTouchTarget(compose.onNodeWithText("Grid"))
+        assertMinimumTouchTarget(compose.onNodeWithContentDescription("Show as grid"))
     }
 
     @Test

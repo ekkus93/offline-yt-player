@@ -42,7 +42,7 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
 
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(timeoutMillis = 5_000) { details.requestedIds.isNotEmpty() }
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
@@ -82,7 +82,7 @@ class ProductionLibraryDetailsBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Rename").performScrollTo().performClick()
+        compose.libraryAction("Rename")
         compose.onNodeWithText("Save rename").performClick()
         compose.waitUntil(5_000) {
             runCatching {
@@ -110,11 +110,11 @@ class ProductionLibraryDetailsBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Rename").performScrollTo().performClick()
+        compose.libraryAction("Rename")
         compose.onNodeWithText("Save rename").performClick()
         compose.waitUntil(5_000) {
             runCatching {
@@ -146,11 +146,11 @@ class ProductionLibraryDetailsBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Remove").performScrollTo().performClick()
+        compose.libraryAction("Remove")
         compose.onNodeWithText("Confirm remove").performClick()
         compose.waitUntil(5_000) {
             mutations.removedIds.contains("item-1") &&
@@ -191,7 +191,7 @@ class ProductionLibraryDetailsBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(5_000) {
             runCatching {
                 compose.onNodeWithText("Library details are unavailable for Fixture video.")
@@ -249,9 +249,9 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
         try {
-            compose.onAllNodesWithText("Details")[0].performClick()
+            compose.libraryAction("Details", 0)
             assertTrue("First details call never started", firstStarted.await(5, TimeUnit.SECONDS))
-            compose.onAllNodesWithText("Details")[1].performClick()
+            compose.libraryAction("Details", 1)
             compose.waitUntil(5_000) {
                 runCatching { compose.onNodeWithText("Current gateway metadata").assertIsDisplayed() }.isSuccess
             }
@@ -308,7 +308,7 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
         try {
-            compose.onNodeWithText("Details").performScrollTo().performClick()
+            compose.libraryAction("Details")
             assertTrue("Details lookup did not start", started.await(5, TimeUnit.SECONDS))
             compose.runOnIdle {
                 repository = LibraryScreenState.Ready(
@@ -343,7 +343,7 @@ class ProductionLibraryDetailsBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
         }
@@ -383,9 +383,9 @@ class ProductionLibraryDetailsBehaviorTest {
                 detailsGatewayProvider = { gateway }, onUpdateSettings = {}, onQueryChanged = {})
         }
         try {
-            compose.onNodeWithText("Details").performScrollTo().performClick()
+            compose.libraryAction("Details")
             assertTrue(requested.await(5, TimeUnit.SECONDS))
-            compose.onNodeWithText("Rename").performScrollTo().performClick()
+            compose.libraryAction("Rename")
             compose.onNodeWithText("Cancel rename").assertIsDisplayed()
             compose.runOnIdle { repository = LibraryScreenState.Unavailable("Repository disconnected") }
             compose.onNodeWithText("Repository disconnected").assertIsDisplayed()
@@ -415,11 +415,11 @@ class ProductionLibraryDetailsBehaviorTest {
             LibraryScreen(onAdd = {}, onPlay = {}, state = repository,
                 detailsGatewayProvider = { gateway }, onUpdateSettings = {}, onQueryChanged = {})
         }
-        compose.onNodeWithText("Details").performScrollTo().performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Remove").performScrollTo().performClick()
+        compose.libraryAction("Remove")
         compose.onNodeWithText("Confirm remove").assertIsDisplayed()
         compose.runOnIdle { repository = LibraryScreenState.Ready(
             listOf(LibraryRowModel("new", "New video", "1080p")),
@@ -448,7 +448,7 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
 
-        compose.onNodeWithText("Rename").performScrollTo().performClick()
+        compose.libraryAction("Rename")
         compose.onNodeWithText("Save rename").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { mutations.renamedIds.isNotEmpty() }
         compose.runOnIdle {
@@ -456,7 +456,7 @@ class ProductionLibraryDetailsBehaviorTest {
             assertEquals(listOf("Fixture video"), mutations.renamedTitles)
         }
 
-        compose.onNodeWithText("Remove").performScrollTo().performClick()
+        compose.libraryAction("Remove")
         compose.onNodeWithText("Confirm remove").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { mutations.removedIds.isNotEmpty() }
         compose.runOnIdle {

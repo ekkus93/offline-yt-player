@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.downloads
 
+import com.ekkus.offlineytplayer.ui.libraryPlay
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -171,7 +172,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Play").performClick()
+            compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess &&
                     runCatching { compose.onNodeWithText("Subtitles: en").assertIsDisplayed() }.isSuccess
@@ -310,7 +311,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Play").performClick()
+            compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess &&
                     runCatching { compose.onNodeWithText("Subtitles: en").assertIsDisplayed() }.isSuccess

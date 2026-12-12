@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -30,14 +31,14 @@ class CollectionScreensInstrumentedTest {
     @Test
     fun listLayoutIsRenderedAndToggleEmitsGrid() = assertLayoutToggle(
         current = LibraryLayoutSetting.List,
-        expectedLabel = "Grid",
+        expectedLabel = "Show as grid",
         expectedNext = LibraryLayoutSetting.Grid,
     )
 
     @Test
     fun gridLayoutIsRenderedAndToggleEmitsList() = assertLayoutToggle(
         current = LibraryLayoutSetting.Grid,
-        expectedLabel = "List",
+        expectedLabel = "Show as list",
         expectedNext = LibraryLayoutSetting.List,
     )
 
@@ -60,10 +61,10 @@ class CollectionScreensInstrumentedTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Filter: All · ${current.name}").assertIsDisplayed()
+        compose.onNodeWithText("2 videos").assertIsDisplayed()
         compose.onNodeWithText("Alpha clip").assertIsDisplayed()
         compose.onNodeWithText("Beta clip").assertIsDisplayed()
-        compose.onNodeWithText(expectedLabel).performClick()
+        compose.onNodeWithContentDescription(expectedLabel).performClick()
         compose.runOnIdle { assertEquals(listOf(expectedNext), emitted) }
     }
 

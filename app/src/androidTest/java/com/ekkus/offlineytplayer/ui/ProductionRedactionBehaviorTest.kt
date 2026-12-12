@@ -43,7 +43,7 @@ class ProductionRedactionBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performClick()
+        compose.libraryAction("Details")
         val bounded = "X".repeat(128)
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
@@ -93,7 +93,7 @@ class ProductionRedactionBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
                 compose.onNodeWithText("Canonical source: https://example.test/watch?REDACTED")
@@ -225,7 +225,7 @@ class ProductionRedactionBehaviorTest {
         compose.onNodeWithText("Library $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText("Details $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Remove").performClick()
+        compose.libraryAction("Remove")
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
 
         val controls = FakeDownloadControlGateway()
@@ -293,7 +293,7 @@ class ProductionRedactionBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Details").performClick()
+        compose.libraryAction("Details")
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Library details").assertExists() }.isSuccess
         }

@@ -1,5 +1,17 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -46,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryMutationGateway
@@ -91,6 +104,7 @@ internal data class LibraryRowModel(
     val audioPath: String? = null,
     val subtitleTracks: List<LocalSubtitleTrack> = emptyList(),
     val resumePositionMs: Long = 0,
+    val durationMs: Long? = null,
 )
 internal data class DownloadRowModel(
     val id: String,
@@ -203,17 +217,14 @@ internal fun LibraryScreen(
         Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Library",
                 modifier = Modifier.weight(1f),
-                label = { Text("Search library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-                singleLine = true,
-                enabled = state is LibraryScreenState.Ready,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
             )
-            OutlinedButton(
+            IconButton(
                 onClick = {
                     onUpdateSettings {
                         libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) {
@@ -223,23 +234,32 @@ internal fun LibraryScreen(
                         }
                     }
                 },
-                modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 enabled = state is LibraryScreenState.Ready,
-                contentPadding = IconButtonPaddingCompact,
+                modifier = Modifier.size(MidnightTransit.MinimumTouchTarget),
             ) {
                 Icon(
                     painterResource(if (layout == LibraryLayout.List) R.drawable.ic_grid_view else R.drawable.ic_view_list),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    contentDescription = if (layout == LibraryLayout.List) "Show as grid" else "Show as list",
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(if (layout == LibraryLayout.List) "Grid" else "List")
             }
         }
-        Text(
-            "Filter: All · ${layout.name}",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        TextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+            singleLine = true,
+            enabled = state is LibraryScreenState.Ready,
+            shape = RoundedCornerShape(LibrarySearchRadius),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+            ),
         )
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         renameRow?.takeIf { isReady && it.id in readyIds }?.let { row ->
@@ -418,6 +438,7 @@ internal fun LibraryScreen(
                     LibraryItems(
                         layout,
                         visibleItems,
+                        if (query.isBlank()) readyRows.continueWatchingCandidate() else null,
                         onPlay,
                         { row ->
                             detailsRequestGeneration += 1
@@ -476,25 +497,234 @@ internal fun LibraryScreen(
 private fun LibraryItems(
     layout: LibraryLayout,
     rows: List<LibraryRowModel>,
+    continueWatching: LibraryRowModel?,
     onPlay: (LocalPlaybackAsset) -> Unit,
     onDetails: (LibraryRowModel) -> Unit,
     onRename: (LibraryRowModel) -> Unit,
     onRemove: (LibraryRowModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val header: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+            continueWatching?.let { ContinueWatchingCard(it, onPlay) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibrarySectionLabel("All videos", Modifier.weight(1f))
+                Text(
+                    if (rows.size == 1) "1 video" else "${rows.size} videos",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
     when (layout) {
         LibraryLayout.List -> LazyColumn(
             modifier.weightedCollectionRegion(),
-            verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-        ) { items(rows, key = { it.id }) { LibraryItemRow(it, onPlay, onDetails, onRename, onRemove) } }
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            item(key = "library-header") { header() }
+            items(rows, key = { it.id }) { LibraryListItem(it, onPlay, onDetails, onRename, onRemove) }
+        }
         LibraryLayout.Grid -> LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = modifier.weightedCollectionRegion(),
             verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
             horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-        ) { gridItems(rows, key = { it.id }) { LibraryItemRow(it, onPlay, onDetails, onRename, onRemove) } }
+        ) {
+            item(key = "library-header", span = { GridItemSpan(maxLineSpan) }) { header() }
+            gridItems(rows, key = { it.id }) { LibraryGridItem(it, onPlay, onDetails, onRename, onRemove) }
+        }
     }
 }
+
+/** The most recent partly watched, playable item, shown as the Continue watching card. */
+internal fun List<LibraryRowModel>.continueWatchingCandidate(): LibraryRowModel? =
+    firstOrNull { it.resumePositionMs > 0 && LibraryPlaybackRoute.assetFor(it) != null &&
+        (it.durationMs == null || it.resumePositionMs < it.durationMs) }
+
+private fun LibraryRowModel.watchedFraction(): Float? =
+    durationMs?.takeIf { it > 0 && resumePositionMs > 0 }?.let { (resumePositionMs.toFloat() / it).coerceIn(0f, 1f) }
+
+@Composable
+private fun LibrarySectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.tertiary,
+    )
+}
+
+@Composable
+private fun ContinueWatchingCard(item: LibraryRowModel, onPlay: (LocalPlaybackAsset) -> Unit) {
+    val asset = LibraryPlaybackRoute.assetFor(item) ?: return
+    val title = SourceMetadataPolicy.title(item.title)
+    val remaining = item.durationMs?.let { (it - item.resumePositionMs).coerceAtLeast(0L) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LibrarySectionLabel("Continue watching", Modifier.padding(horizontal = 4.dp))
+        Surface(
+            onClick = { onPlay(asset) },
+            shape = RoundedCornerShape(LibraryCardRadius),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                Box(Modifier.fillMaxWidth().height(ContinueThumbnailHeight)) {
+                    LibraryThumbnail(item, Modifier.fillMaxSize(), showDuration = false, corner = 0.dp)
+                    FilledIconButton(
+                        onClick = { onPlay(asset) },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),
+                        shape = RoundedCornerShape(18.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = "Resume $title")
+                    }
+                }
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        remaining?.let { "${formatLibraryDuration(it)} left" } ?: "Resume at ${formatLibraryDuration(item.resumePositionMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Library thumbnail. Downloaded thumbnails are not yet exposed to the UI, so this draws a
+ * stable tinted tile per item with the duration badge and watched progress.
+ */
+@Composable
+private fun LibraryThumbnail(item: LibraryRowModel, modifier: Modifier, showDuration: Boolean = true, corner: androidx.compose.ui.unit.Dp = 12.dp) {
+    val tints = ThumbnailTints
+    val tint = tints[(item.id.hashCode() and Int.MAX_VALUE) % tints.size]
+    Box(modifier.clip(RoundedCornerShape(corner)).background(tint)) {
+        if (showDuration) {
+            item.durationMs?.let { duration ->
+                Text(
+                    formatLibraryDuration(duration),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
+        }
+        item.watchedFraction()?.let { fraction ->
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f)))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+        }
+    }
+}
+
+@Composable
+private fun LibraryActionsMenu(
+    item: LibraryRowModel,
+    onDetails: (LibraryRowModel) -> Unit,
+    onRename: (LibraryRowModel) -> Unit,
+    onRemove: (LibraryRowModel) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
+            Icon(
+                painterResource(R.drawable.ic_more_vert),
+                contentDescription = "More actions for ${SourceMetadataPolicy.title(item.title)}",
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Details") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null) },
+                onClick = { expanded = false; onDetails(item) },
+            )
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                onClick = { expanded = false; onRename(item) },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { expanded = false; onRemove(item) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryListItem(
+    item: LibraryRowModel,
+    onPlay: (LocalPlaybackAsset) -> Unit,
+    onDetails: (LibraryRowModel) -> Unit,
+    onRename: (LibraryRowModel) -> Unit,
+    onRemove: (LibraryRowModel) -> Unit,
+) {
+    val asset = LibraryPlaybackRoute.assetFor(item)
+    val unavailableReason = LibraryPlaybackRoute.unavailableReason(item)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = asset != null, onClickLabel = "Play") { asset?.let(onPlay) }
+            .padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Scale the thumbnail with the screen so compact and large-font profiles keep a
+        // readable title column beside it.
+        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+        LibraryThumbnail(item, Modifier.width((screenWidth * 0.28f).coerceIn(MinListThumbnailWidth, ListThumbnailWidth)).aspectRatio(16f / 9f))
+        Column(Modifier.weight(1f)) {
+            Text(SourceMetadataPolicy.title(item.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(SourceMetadataPolicy.diagnostic(item.detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            unavailableReason?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        LibraryActionsMenu(item, onDetails, onRename, onRemove)
+    }
+}
+
+@Composable
+private fun LibraryGridItem(
+    item: LibraryRowModel,
+    onPlay: (LocalPlaybackAsset) -> Unit,
+    onDetails: (LibraryRowModel) -> Unit,
+    onRename: (LibraryRowModel) -> Unit,
+    onRemove: (LibraryRowModel) -> Unit,
+) {
+    val asset = LibraryPlaybackRoute.assetFor(item)
+    val unavailableReason = LibraryPlaybackRoute.unavailableReason(item)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = asset != null, onClickLabel = "Play") { asset?.let(onPlay) },
+    ) {
+        LibraryThumbnail(item, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(start = 4.dp, top = 8.dp)) {
+                Text(SourceMetadataPolicy.title(item.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(SourceMetadataPolicy.diagnostic(item.detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                unavailableReason?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            LibraryActionsMenu(item, onDetails, onRename, onRemove)
+        }
+    }
+}
+
+private val ThumbnailTints = listOf(Color(0xFF2A3550), Color(0xFF3A2F45), Color(0xFF203A3A), Color(0xFF45392A), Color(0xFF2E3A2A))
+private val LibrarySearchRadius = 28.dp
+private val LibraryCardRadius = 24.dp
+private val ContinueThumbnailHeight = 168.dp
+private val ListThumbnailWidth = 120.dp
+private val MinListThumbnailWidth = 80.dp
+
 private fun Modifier.weightedCollectionRegion() = fillMaxWidth()
 private fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
     val normalized = query.trim()
@@ -544,48 +774,6 @@ private fun RecoveryUiAction.label(): String = when (this) {
 private fun resetLocalDatabase(filesDir: java.io.File) {
     listOf("offline-yt-player.sqlite3", "offline-yt-player.sqlite3-wal", "offline-yt-player.sqlite3-shm").forEach { java.io.File(filesDir, it).delete() }
 }
-@Composable
-private fun LibraryItemRow(
-    item: LibraryRowModel,
-    onPlay: (LocalPlaybackAsset) -> Unit,
-    onDetails: (LibraryRowModel) -> Unit,
-    onRename: (LibraryRowModel) -> Unit,
-    onRemove: (LibraryRowModel) -> Unit,
-) {
-    val asset = LibraryPlaybackRoute.assetFor(item)
-    val unavailableReason = LibraryPlaybackRoute.unavailableReason(item)
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(MidnightTransit.LargeRadius)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(SourceMetadataPolicy.title(item.title), style = MaterialTheme.typography.titleMedium)
-            Text(
-                SourceMetadataPolicy.diagnostic(item.detail),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            unavailableReason?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { asset?.let(onPlay) },
-                    enabled = asset != null,
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = IconButtonPaddingCompact,
-                ) {
-                    Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play", maxLines = 1)
-                }
-                OutlinedButton(onClick = { onDetails(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Details", maxLines = 1) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onRename(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Rename", maxLines = 1) }
-                OutlinedButton(onClick = { onRemove(item) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = CompactButtonPadding) { Text("Remove", maxLines = 1) }
-            }
-        }
-    }
-}
-
 @Composable
 private fun LibraryDetailsPanel(details: CoreLibraryDetails, modifier: Modifier = Modifier, onClose: () -> Unit) {
     // A tonal card with a fixed header: the Close action stays visible while the
