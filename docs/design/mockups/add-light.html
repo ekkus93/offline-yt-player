@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add a video (light)</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+a{color:#2B5DAB}a:hover{color:#121B30}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #F8F9FF; color: #1A1B21; font-family: Manrope, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+<header style="padding: 20px 20px 12px 20px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.4px">Add a video</h1>
+<div style="font-size: 14px; color: #434653; margin-top: 4px">Paste a link, pick a quality, watch offline.</div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 16px 16px">
+
+<div style="position: relative">
+<label style="position: absolute; left: 14px; top: -8px; padding: 0 6px; background: #F8F9FF; font-size: 12px; font-weight: 600; color: #2B5DAB">Video link</label>
+<div style="height: 56px; border-radius: 16px; border: 2px solid #2B5DAB; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 16px">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#434653" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+<input value="youtube.com/watch?v=Kx7dQ2mPa0s" aria-label="Video link" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #1A1B21; font: 500 15px Manrope, sans-serif">
+<button aria-label="Clear link" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #434653"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+</div>
+</div>
+
+<article style="border-radius: 28px; background: #ECEDF5; overflow: hidden">
+<div style="height: 186px; position: relative; background: #2A3550">
+<div style="position: absolute; inset: 0; background: radial-gradient(circle at 30% 35%, #5B76B5 0, transparent 50%), radial-gradient(circle at 80% 75%, #276F68 0, transparent 45%)"></div>
+<span style="position: absolute; right: 10px; bottom: 10px; padding: 2px 8px; border-radius: 8px; background: rgba(0,0,0,0.72); color: #FFFFFF; font-size: 12px; font-weight: 700">18:04</span>
+<span style="position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 10px; background: #95F3EB; color: #00201E; font-size: 12px; font-weight: 700"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Ready to download</span>
+</div>
+<div style="padding: 16px">
+<div style="font-size: 18px; font-weight: 700; line-height: 24px">Bouldering footwork drills for beginners</div>
+<div style="font-size: 13px; color: #434653; margin-top: 4px">YouTube · 18 min</div>
+
+<div style="font-size: 12px; font-weight: 700; color: #434653; margin: 18px 0 8px 0; letter-spacing: 0.3px">QUALITY</div>
+<div role="radiogroup" aria-label="Quality" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: 44px; border: 1px solid #747684; border-radius: 22px; overflow: hidden">
+<button role="radio" aria-checked="true" style="background: #DBE1FF; color: #121B30; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>1080p</button>
+<button role="radio" aria-checked="false" style="border-left: 1px solid #747684; font-size: 14px; font-weight: 600">720p</button>
+<button role="radio" aria-checked="false" style="border-left: 1px solid #747684; font-size: 14px; font-weight: 600">480p</button>
+<button role="radio" aria-checked="false" style="border-left: 1px solid #747684; font-size: 14px; font-weight: 600">Audio</button>
+</div>
+
+<div style="display: flex; align-items: center; gap: 14px; margin-top: 14px; min-height: 48px">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#434653" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M7 13.5h4M13 13.5h4M7 10h10" stroke-linecap="round"/></svg>
+<div style="flex: 1">
+<div style="font-size: 15px; font-weight: 600">Subtitles</div>
+<div style="font-size: 12px; color: #434653">English</div>
+</div>
+<button role="switch" aria-checked="true" aria-label="Subtitles" style="width: 52px; height: 32px; border-radius: 16px; background: #2B5DAB; position: relative"><span style="position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF"></span></button>
+</div>
+</div>
+</article>
+
+<div style="flex: 1"></div>
+
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px; font-size: 13px; color: #434653">
+<span>About 412 MB</span>
+<span>Wi-Fi only</span>
+</div>
+<button style="height: 56px; border-radius: 28px; background: #2B5DAB; color: #FFFFFF; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>Download</button>
+</div>
+
+<nav aria-label="Main" style="height: 80px; flex: none; background: #ECEDF5; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center">
+<a href="library-light.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: #434653; font-size: 12px; font-weight: 600"><span style="width: 64px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg></span>Library</a>
+<a href="downloads-light.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: #434653; font-size: 12px; font-weight: 600"><span style="width: 64px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg></span>Downloads</a>
+<a href="add-light.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: #1A1B21; font-size: 12px; font-weight: 700"><span style="width: 64px; height: 32px; border-radius: 16px; background: #DBE1FF; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg></span>Add</a>
+<a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; color: #434653; font-size: 12px; font-weight: 600"><span style="width: 64px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6"/></svg></span>Settings</a>
+</nav>
+</div>
+</x-dc>
+</body>
+</html>
