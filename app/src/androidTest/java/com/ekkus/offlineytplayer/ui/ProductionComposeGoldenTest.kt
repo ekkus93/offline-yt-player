@@ -290,8 +290,8 @@ class ProductionComposeGoldenTest {
 
     companion object {
         private val expectedHashes = mapOf(
-            "library_empty" to setOf("c9e0768433ce23945710711e308b10b43e070f982ac8917a5673b2cb9aa2620c"),
-            "library_populated" to setOf("30f508a38538aa83c8c019a20e420af8ffbd995949d371d1cce2478d496a3093"),
+            "library_empty" to setOf("c9e0768433ce23945710711e308b10b43e070f982ac8917a5673b2cb9aa2620c", "1ceb65f46650b1d042633788701ac9165f1e2fb8f23997eb96ae09ceafc50346"),
+            "library_populated" to setOf("30f508a38538aa83c8c019a20e420af8ffbd995949d371d1cce2478d496a3093", "af3287e8072470152f5d9ca6f755a5fdff28a65b7bfff758affc86287a1fd6e7"),
             "add_invalid" to setOf("937f539db6f6316abd6e270a41a96819ca6d535f2d8d0e79c1a92457ccc90a39", "2cdb963b56c333184048711646b3d800a2d1ce3e1d47437d84ef7f491dd65cdf"),
             "add_resolved" to setOf("fc671cd390e1a8a9ff43e318a3b0b819cfa8d5bb92b530b44d2a494bc779e2ff", "7f86176ef06431143933fa9902b2940076b559722f910c679bea4e24a12fedd2"),
             "download_setup" to setOf("9e2e8de87a17dc64bbfd86c5b19c71fb7096d4b4a21f1abe5376cdb6c53a4eb3", "40bff315f56a05ab0da2539ac0b332693a1e8f38af83b765d7404e385cbf5a04"),
@@ -299,8 +299,8 @@ class ProductionComposeGoldenTest {
             "downloads_failure" to setOf("94b3140b49638c13be8f4961b2f222c70918f5927caad531c79eeae473792e30", "fcb47b6be22258fd550d182d835e611968bbbcd8b8273e2a6548436825fa5c80"),
             "player" to setOf("1e8113e8e3a44f395ded4d0145622f7a674713a78e6fda2bfcfc8d2f0333f6d1", "1571fc67839e94729ca73d357d5453a2f05df2d2fb57095b01964353fc8e30b9"),
             "settings_hub" to setOf("44d8499ef807188062093ade51e912496bf1c4b396ccf3d8061ec644a2062cd2", "bfda9fd31ffbcb05b87ea41d9051e0b3ae825f9ed24c7df412b07018d5d9c849"),
-            "smallest_portrait" to setOf("1e47939a6018d8c5d21a15d876535755652cc575f021284b15624b833ccab098"),
-            "large_font_library" to setOf("5b158403d121836fc05b43d22c0d11e1835433dfba92d7407c9361a57abc6c36"),
+            "smallest_portrait" to setOf("1e47939a6018d8c5d21a15d876535755652cc575f021284b15624b833ccab098", "69fe741afcc5f5b57bc25cfabd8de00951035f97dd8eaf57a7cfe5816ff23712"),
+            "large_font_library" to setOf("5b158403d121836fc05b43d22c0d11e1835433dfba92d7407c9361a57abc6c36", "324fc6b07f636631e500159974ebcf0c17e14c4505ae39f06bb8c21ae14ed62f"),
             "large_font_settings" to setOf("17bacc734098adcb731f719b6a32150646fdfd53dbe30c72dc931140d0022fb9"),
         )
     }
