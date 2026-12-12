@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -63,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
@@ -112,6 +114,7 @@ internal data class LibraryRowModel(
     val durationMs: Long? = null,
     val thumbnailPath: String? = null,
     val totalBytes: Long? = null,
+    val quality: String? = null,
 )
 internal data class DownloadRowModel(
     val id: String,
@@ -559,6 +562,7 @@ private fun LibrarySectionLabel(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
+        letterSpacing = 0.4.sp,
         color = MaterialTheme.colorScheme.tertiary,
     )
 }
@@ -590,7 +594,10 @@ private fun ContinueWatchingCard(item: LibraryRowModel, onPlay: (LocalPlaybackAs
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        remaining?.let { "${formatLibraryDuration(it)} left" } ?: "Resume at ${formatLibraryDuration(item.resumePositionMs)}",
+                        listOfNotNull(
+                            remaining?.let { "${formatLibraryDuration(it)} left" } ?: "Resume at ${formatLibraryDuration(item.resumePositionMs)}",
+                            item.quality?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -600,21 +607,26 @@ private fun ContinueWatchingCard(item: LibraryRowModel, onPlay: (LocalPlaybackAs
     }
 }
 
+/** Test tags: a thumbnail with a file, and its decoded image once loaded (decoding is async). */
+internal const val LibraryThumbnailTag = "library-thumbnail"
+internal const val LibraryThumbnailLoadedTag = "library-thumbnail-loaded"
+
 /**
- * Library thumbnail. Downloaded thumbnails are not yet exposed to the UI, so this draws a
- * stable tinted tile per item with the duration badge and watched progress.
+ * Library thumbnail: the downloaded thumbnail when there is one, over a stable tinted tile per
+ * item, with the duration badge and watched progress.
  */
 @Composable
 private fun LibraryThumbnail(item: LibraryRowModel, modifier: Modifier, showDuration: Boolean = true, corner: androidx.compose.ui.unit.Dp = 12.dp) {
     val tints = ThumbnailTints
     val tint = tints[(item.id.hashCode() and Int.MAX_VALUE) % tints.size]
-    Box(modifier.clip(RoundedCornerShape(corner)).background(tint)) {
+    val tagged = if (item.thumbnailPath != null) Modifier.testTag(LibraryThumbnailTag) else Modifier
+    Box(modifier.then(tagged).clip(RoundedCornerShape(corner)).background(tint)) {
         item.thumbnailPath?.let { path ->
             val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
                 value = withContext(Dispatchers.IO) { decodeLibraryThumbnail(path)?.asImageBitmap() }
             }
             bitmap?.let {
-                Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Image(it, contentDescription = null, modifier = Modifier.fillMaxSize().testTag(LibraryThumbnailLoadedTag), contentScale = ContentScale.Crop)
             }
         }
         if (showDuration) {
@@ -1146,7 +1158,7 @@ private val DownloadCardRadius = 24.dp
 }
 
 private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
-    DownloadRowAction.Pause -> R.drawable.ic_pause
+    DownloadRowAction.Pause -> R.drawable.ic_pause_fill1
     DownloadRowAction.Resume -> R.drawable.ic_play_arrow
     DownloadRowAction.Retry -> R.drawable.ic_refresh
     DownloadRowAction.Cancel -> R.drawable.ic_close

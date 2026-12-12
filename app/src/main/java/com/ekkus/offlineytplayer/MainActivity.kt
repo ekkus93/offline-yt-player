@@ -43,6 +43,7 @@ import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
+import com.ekkus.offlineytplayer.ui.formatLibraryBytes
 import com.ekkus.offlineytplayer.ui.DownloadRowModel
 import com.ekkus.offlineytplayer.ui.DownloadUiState
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
@@ -349,6 +350,7 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
             id = item.itemId,
             title = SourceMetadataPolicy.title(item.displayTitle),
             detail = item.libraryDetail(playback),
+            quality = SourceMetadataPolicy.qualityLabel(item.qualityLabel),
             completed = item.completed && playback?.playable == true,
             videoPath = playback?.takeIf { it.playable }?.videoRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) ?: return LibraryScreenState.Failed("Library playback asset path is invalid.") },
             audioPath = playback?.takeIf { it.playable }?.audioRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) ?: return LibraryScreenState.Failed("Library playback asset path is invalid.") },
@@ -399,9 +401,11 @@ internal fun safeLocalPlaybackPath(libraryRoot: File, relativePath: String): Str
     }.getOrNull()
 }
 
+// The duration is on the thumbnail badge, so the line shows quality and size (as in the
+// design), falling back to the duration when the size is not known.
 private fun CoreLibraryItem.libraryDetail(playback: CoreLibraryPlaybackAsset?): String = listOfNotNull(
     qualityLabel.let(SourceMetadataPolicy::qualityLabel),
-    durationMs?.let(::formatDuration),
+    playback?.totalBytes?.takeIf { it > 0L }?.let(::formatLibraryBytes) ?: durationMs?.let(::formatDuration),
     playback?.takeUnless { it.playable }?.unavailableReason?.let(SourceMetadataPolicy::diagnostic),
 ).joinToString(" · ")
 
@@ -427,7 +431,8 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
             title = SourceMetadataPolicy.title(checkNotNull(titlesByJobId[snapshot.jobId])),
             state = snapshot.state.toUiState(),
             percent = percent,
-            size = if (total == null || total <= 0L) "${snapshot.bytesDownloaded} bytes" else "${snapshot.bytesDownloaded} / $total bytes",
+            // Human units, like the Library ("540 MB of 1.2 GB"); raw counters stay in Details.
+            size = if (total == null || total <= 0L) formatLibraryBytes(snapshot.bytesDownloaded) else "${formatLibraryBytes(snapshot.bytesDownloaded)} of ${formatLibraryBytes(total)}",
             error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
             speedLabel = formatDownloadSpeed(liveMetrics[snapshot.jobId]),
             etaLabel = formatDownloadEta(liveMetrics[snapshot.jobId]),

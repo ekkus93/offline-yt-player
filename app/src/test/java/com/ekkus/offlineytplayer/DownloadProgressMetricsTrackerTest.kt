@@ -28,8 +28,8 @@ class DownloadProgressMetricsTrackerTest {
             .toDownloadsScreenState(mapOf("queue-1" to "Persisted download"), rates)
         assertTrue(state is DownloadsScreenState.Ready)
         val display = (state as DownloadsScreenState.Ready).rows.single()
-        assertEquals("2 KiB/s", display.speedLabel)
-        assertEquals("ETA 4s", display.etaLabel)
+        assertEquals("2.0 KB/s", display.speedLabel)
+        assertEquals("4 s left", display.etaLabel)
     }
 
     @Test fun firstSampleStallAndAbsentTotalNeverInventRateOrEta() {
@@ -37,7 +37,7 @@ class DownloadProgressMetricsTrackerTest {
         assertTrue(tracker.observe(listOf(row(50)), 1_000).isEmpty())
         assertTrue(tracker.observe(listOf(row(50)), 3_000).isEmpty())
         val rate = tracker.observe(listOf(row(1_074, total = null)), 4_000).getValue("queue-1")
-        assertEquals("1 KiB/s", formatDownloadSpeed(rate))
+        assertEquals("1.0 KB/s", formatDownloadSpeed(rate))
         assertEquals("ETA unavailable", formatDownloadEta(rate))
         assertEquals("Speed unavailable", formatDownloadSpeed(null))
         assertEquals("ETA unavailable", formatDownloadEta(null))

@@ -25,7 +25,7 @@ class DownloadSetupQualityReadinessTest {
         val playable = setupWithQuality(initial, "Playable")
         assertEquals("Playable", playable.qualityLabel)
         assertEquals("format-720", playable.selectedQualityChoiceId)
-        assertEquals("1024 bytes", playable.estimatedSizeLabel)
+        assertEquals("1.0 KB", playable.estimatedSizeLabel)
         assertTrue(playable.readyForDownload)
 
         val unavailableAgain = setupWithQuality(playable, "Preferred")

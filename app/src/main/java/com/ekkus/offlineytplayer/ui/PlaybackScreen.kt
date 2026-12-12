@@ -22,6 +22,12 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Slider
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.alpha
@@ -81,6 +87,7 @@ internal object PlayerLayoutPolicy {
     const val SecondaryControlActions = 3
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun PortraitPlayerScreen(
     asset: LocalPlaybackAsset,
@@ -193,7 +200,7 @@ internal fun PortraitPlayerScreen(
     val speedText = PlayerSeekPolicy.speedLabel(settings.playbackSpeed)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.22f)
+        val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.30f)
         Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
@@ -227,15 +234,49 @@ internal fun PortraitPlayerScreen(
                 Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-                AndroidView(
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .heightIn(max = videoMaxHeight)
                         .aspectRatio(PlayerLayoutPolicy.VideoAspectRatio)
                         .clip(RoundedCornerShape(VideoRadius))
-                        .background(Color.Black),
-                    factory = { viewContext -> PlayerView(viewContext).apply { layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT); useController = false; player = controller } },
-                    update = { it.player = controller },
-                )
+                        .background(videoArtBrush()),
+                ) {
+                    // Media3 shows its shutter until the first frame renders; painting the soft art on
+                    // the shutter keeps the video area from being a black box before playback starts.
+                    val artColors = videoArtColors()
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { viewContext ->
+                            PlayerView(viewContext).apply {
+                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                                useController = false
+                                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_shutter)?.background =
+                                    android.graphics.drawable.GradientDrawable(
+                                        android.graphics.drawable.GradientDrawable.Orientation.BL_TR,
+                                        artColors.map { it.toArgb() }.toIntArray(),
+                                    )
+                                player = controller
+                            }
+                        },
+                        update = { it.player = controller },
+                    )
+                    if (subtitleSelected) {
+                        Surface(
+                            Modifier.align(Alignment.BottomStart).padding(10.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color.Black.copy(alpha = 0.6f),
+                        ) {
+                            Text(
+                                "CC · ${subtitleLabels[selectedSubtitleIndex]}",
+                                Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
             Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -260,6 +301,12 @@ internal fun PortraitPlayerScreen(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                val seekInteraction = remember { MutableInteractionSource() }
+                val seekColors = SliderDefaults.colors(
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledThumbColor = MaterialTheme.colorScheme.outlineVariant,
+                )
                 Slider(
                     value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
                     onValueChange = { seekDragValue = it },
@@ -273,7 +320,26 @@ internal fun PortraitPlayerScreen(
                     },
                     valueRange = 0f..PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
                     enabled = controller != null && seekable,
-                    colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    interactionSource = seekInteraction,
+                    thumb = {
+                        SliderDefaults.Thumb(
+                            interactionSource = seekInteraction,
+                            colors = seekColors,
+                            enabled = controller != null && seekable,
+                            thumbSize = DpSize(4.dp, 22.dp),
+                        )
+                    },
+                    track = { state ->
+                        SliderDefaults.Track(
+                            sliderState = state,
+                            modifier = Modifier.height(6.dp),
+                            colors = seekColors,
+                            enabled = controller != null && seekable,
+                            thumbTrackGapSize = 0.dp,
+                            drawStopIndicator = null,
+                        )
+                    },
+                    colors = seekColors,
                     modifier = Modifier.fillMaxWidth().semantics {
                         contentDescription = "Seek"
                         stateDescription = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs)
@@ -300,7 +366,7 @@ internal fun PortraitPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
             ) {
-                FilledTonalIconButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize)) {
+                FilledTonalIconButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize), colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Icon(painterResource(R.drawable.ic_replay_10), contentDescription = "-10s", modifier = Modifier.size(30.dp))
                 }
                 FilledIconButton(
@@ -315,7 +381,7 @@ internal fun PortraitPlayerScreen(
                         modifier = Modifier.size(40.dp),
                     )
                 }
-                FilledTonalIconButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize)) {
+                FilledTonalIconButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize), colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                     Icon(painterResource(R.drawable.ic_forward_10), contentDescription = "+10s", modifier = Modifier.size(30.dp))
                 }
             }
@@ -436,3 +502,12 @@ private fun playbackPersistenceExecutor(): ExecutorService = Executors.newSingle
 private fun MediaController.knownPositionMs(): Long = currentPosition.coerceAtLeast(0L)
 private fun MediaController.knownDurationMs(): Long? = duration.takeIf { value -> value > 0L && value != C.TIME_UNSET }
 
+/**
+ * Deep blue-to-teal art shown until video frames render. Like a video frame it is the same in
+ * light and dark themes (the design's #2B4F8C / #3F7C76 glows on a dark base).
+ */
+@Composable
+private fun videoArtColors(): List<Color> = listOf(Color(0xFF2B4F8C), Color(0xFF223443), Color(0xFF3F7C76))
+
+@Composable
+private fun videoArtBrush(): Brush = Brush.linearGradient(videoArtColors())

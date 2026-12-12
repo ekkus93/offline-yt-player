@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer
 
+import com.ekkus.offlineytplayer.ui.formatLibraryBytes
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 
@@ -59,15 +60,14 @@ internal class DownloadProgressMetricsTracker {
 
 internal fun formatDownloadSpeed(metrics: DownloadLiveMetrics?): String {
     val speed = metrics?.bytesPerSecond?.takeIf { it > 0L } ?: return "Speed unavailable"
-    return when {
-        speed >= 1024L * 1024L -> "${speed / (1024L * 1024L)} MiB/s"
-        speed >= 1024L -> "${speed / 1024L} KiB/s"
-        else -> "$speed B/s"
-    }
+    return "${formatLibraryBytes(speed)}/s"
 }
 
 internal fun formatDownloadEta(metrics: DownloadLiveMetrics?): String {
     val seconds = metrics?.etaSeconds?.takeIf { it >= 0L } ?: return "ETA unavailable"
-    return if (seconds >= 60L) "ETA ${seconds / 60L}m ${seconds % 60L}s"
-    else "ETA ${seconds}s"
+    return when {
+        seconds < 60L -> "$seconds s left"
+        seconds < 3_600L -> "${(seconds + 59L) / 60L} min left"
+        else -> "${seconds / 3_600L} h ${(seconds % 3_600L) / 60L} min left"
+    }
 }

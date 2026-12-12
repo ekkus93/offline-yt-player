@@ -34,7 +34,7 @@ class DownloadPresentationMappingTest {
             assertNull(row.percent)
             assertTrue(DownloadScreenPolicy.detail(row).contains("Progress unknown"))
             assertFalse(DownloadScreenPolicy.detail(row).contains("0%"))
-            assertTrue(DownloadScreenPolicy.detail(row).contains("2048 bytes"))
+            assertTrue(DownloadScreenPolicy.detail(row).contains("2.0 KB"))
         }
     }
 

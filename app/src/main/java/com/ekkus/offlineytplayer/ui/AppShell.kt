@@ -92,6 +92,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
@@ -197,10 +198,10 @@ internal fun OfflineYTPlayerApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { Box(Modifier.sizeIn(minWidth = MidnightTransit.MinimumTouchTarget, minHeight = MidnightTransit.MinimumTouchTarget).semantics { contentDescription = item.accessibilityLabel }, contentAlignment = Alignment.Center) { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) } }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
+@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) }, label = { Text(item.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (destination == item) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
 /** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
 @Composable private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int) {
-    val icon = @Composable { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) }
+    val icon = @Composable { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = item.accessibilityLabel) }
     if (attention <= 0) {
         icon()
         return
@@ -563,13 +564,11 @@ private fun AddScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
-            if (setup == null) {
-                Text(
-                    "Paste a link, pick a quality, watch offline.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                "Paste a link, pick a quality, watch offline.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (sourceGateway == null && sourceGatewayStartupError != null) {
             Text(sourceGatewayStartupError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -862,7 +861,8 @@ private fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = wh
 }
 
 private fun formatSetupDuration(durationMs: Long): String { val seconds = durationMs / 1000; return "%d:%02d".format(seconds / 60, seconds % 60) }
-private fun formatSetupBytes(bytes: Long): String = if (bytes >= 1024L * 1024L) "%.1f MB".format(bytes.toDouble() / (1024.0 * 1024.0)) else "$bytes bytes"
+/** Decimal units, matching the Library ("412 MB"); tiny sizes stay in plain bytes. */
+private fun formatSetupBytes(bytes: Long): String = if (bytes < 1_000L) "$bytes bytes" else formatLibraryBytes(bytes)
 private fun setupProviderLabel(provider: String?): String? {
     val clean = provider?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return if (clean.equals("youtube", ignoreCase = true)) "YouTube" else clean.replaceFirstChar { it.uppercase() }
@@ -935,6 +935,8 @@ private fun SetupPreviewCard(
         // fit the height this card is given; only then do they switch (once) to the compact form.
         // The thumbnail only takes height that is left over, and only when that is enough to read.
         var compact by remember(maxHeight, fontScale, setup.title, setup.subtitleOptions.isEmpty()) { mutableStateOf(false) }
+        // Whether the last measure pass fitted the thumbnail: the readiness badge then sits on it.
+        var thumbnailShown by remember(maxHeight, fontScale, setup.title, setup.subtitleOptions.isEmpty()) { mutableStateOf(false) }
         Surface(
             shape = RoundedCornerShape(SetupCardRadius),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -945,11 +947,14 @@ private fun SetupPreviewCard(
                     if (!compact) {
                         Box(Modifier.layoutId(SetupCardThumbnailId)) {
                             SetupThumbnail(setup.thumbnailUrl, Modifier.fillMaxSize())
+                            if (thumbnailShown && setup.readyForDownload) {
+                                ReadyToDownloadBadge(Modifier.align(Alignment.TopStart).padding(10.dp))
+                            }
                             DurationBadge(setup.durationLabel, Modifier.align(Alignment.BottomEnd).padding(10.dp))
                         }
                     }
                     Column(Modifier.layoutId(SetupCardDetailsId).padding(16.dp)) {
-                        SetupCardDetails(setup, compact, onSetupChange, onOptions, isScheduling)
+                        SetupCardDetails(setup, compact, inlineBadge = !thumbnailShown, onSetupChange, onOptions, isScheduling)
                     }
                 },
             ) { measurables, constraints ->
@@ -963,6 +968,7 @@ private fun SetupPreviewCard(
                     ?.takeIf { room >= SetupThumbnailMinHeight.roundToPx() }
                     ?.measure(Constraints.fixed(width, minOf(room, thumbnailCap)))
                 val thumbnailHeight = thumbnail?.height ?: 0
+                if ((thumbnail != null) != thumbnailShown) thumbnailShown = thumbnail != null
                 layout(width, minOf(thumbnailHeight + details.height, constraints.maxHeight)) {
                     thumbnail?.place(0, 0)
                     details.place(0, thumbnailHeight)
@@ -980,11 +986,12 @@ private const val SetupCardDetailsId = "setup-details"
 private fun ColumnScope.SetupCardDetails(
     setup: DownloadSetupState,
     compact: Boolean,
+    inlineBadge: Boolean,
     onSetupChange: (DownloadSetupState) -> Unit,
     onOptions: () -> Unit,
     isScheduling: Boolean,
 ) {
-    if (!compact && setup.readyForDownload) {
+    if (!compact && inlineBadge && setup.readyForDownload) {
         ReadyToDownloadBadge(Modifier.padding(bottom = 8.dp))
     }
     Text(
@@ -1016,6 +1023,7 @@ private fun ColumnScope.SetupCardDetails(
                 "QUALITY",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1030,32 +1038,44 @@ private fun ColumnScope.SetupCardDetails(
         }
     }
     val choices = visibleQualityChoices(setup.qualityOptions, setup.qualityLabel)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        choices.forEachIndexed { index, quality ->
-            SegmentedButton(
-                selected = quality == setup.qualityLabel,
-                onClick = {
-                    onSetupChange(
-                        setupWithQuality(setup, quality).copy(
-                            selectedAudioFormatId = if (setup.qualitySeparateAudioByLabel[quality] == true) {
-                                setup.selectedAudioFormatId
-                            } else {
-                                null
-                            },
-                        ),
-                    )
-                },
-                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                enabled = !isScheduling,
-                modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                label = {
-                    Text(
-                        AddWorkflowPolicy.displayLabel(quality),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-            )
+    // On narrow phones four segments leave no room for "1080p" beside the check mark: the
+    // check is dropped (the fill still marks the selection) and the padding tightened.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val segmentWidth = maxWidth / choices.size.coerceAtLeast(1)
+        val showCheck = segmentWidth >= 80.dp
+        val segmentPadding = if (segmentWidth >= 72.dp) SegmentedButtonDefaults.ContentPadding else PaddingValues(horizontal = 4.dp)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            choices.forEachIndexed { index, quality ->
+                SegmentedButton(
+                    selected = quality == setup.qualityLabel,
+                    onClick = {
+                        onSetupChange(
+                            setupWithQuality(setup, quality).copy(
+                                selectedAudioFormatId = if (setup.qualitySeparateAudioByLabel[quality] == true) {
+                                    setup.selectedAudioFormatId
+                                } else {
+                                    null
+                                },
+                            ),
+                        )
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                    enabled = !isScheduling,
+                    modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = segmentPadding,
+                    icon = { if (showCheck) SegmentedButtonDefaults.Icon(quality == setup.qualityLabel) },
+                    label = {
+                        val full = AddWorkflowPolicy.displayLabel(quality)
+                        val short = if (full.equals("Audio only", ignoreCase = true)) "Audio" else full
+                        Text(
+                            short,
+                            modifier = if (short != full) Modifier.semantics { contentDescription = full } else Modifier,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
         }
     }
     if (setup.subtitleOptions.isNotEmpty()) {

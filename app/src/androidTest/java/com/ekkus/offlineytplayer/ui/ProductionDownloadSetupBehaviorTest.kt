@@ -55,7 +55,7 @@ class ProductionDownloadSetupBehaviorTest {
         }
         compose.onNodeWithText("Ready to download").assertIsDisplayed()
         compose.onNodeWithText("Fixture source").assertIsDisplayed()
-        compose.onNodeWithText("About 12.0 MB").assertIsDisplayed()
+        compose.onNodeWithText("About 12.6 MB").assertIsDisplayed()
         compose.onNodeWithText("Options").performClick()
         // Choices scroll in the bounded options list (ADR 0005 allows long
         // collections to scroll); Back and Apply options stay fixed.
@@ -66,7 +66,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.onNodeWithText("Select English").performScrollTo().performClick()
         compose.onNodeWithText("Select Audio only").performScrollTo().performClick()
         compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
-        compose.onNodeWithText("About 2.0 MB").assertIsDisplayed()
+        compose.onNodeWithText("About 2.1 MB").assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { controls.enqueuedJobIds.isNotEmpty() }
         compose.runOnIdle {

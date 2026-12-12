@@ -133,6 +133,9 @@ private val Manrope = FontFamily(
 
 private val MidnightTransitTypography = Typography().let { base ->
     fun TextStyle.manrope(weight: FontWeight? = null) = copy(fontFamily = Manrope, fontWeight = weight ?: fontWeight)
+    // Manrope is already open; Material's default letter spacing (up to 0.5sp on labels) makes
+    // chips, badges and navigation labels look spaced out, so every style uses none.
+    fun TextStyle.untracked() = copy(letterSpacing = 0.sp)
     Typography(
         displayLarge = base.displayLarge.manrope(),
         displayMedium = base.displayMedium.manrope(),
@@ -141,14 +144,14 @@ private val MidnightTransitTypography = Typography().let { base ->
         headlineMedium = base.headlineMedium.manrope(FontWeight.SemiBold),
         headlineSmall = TextStyle(fontFamily = Manrope, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
         titleLarge = TextStyle(fontFamily = Manrope, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
-        titleMedium = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-        titleSmall = base.titleSmall.manrope(FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
-        bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-        bodySmall = base.bodySmall.manrope(),
-        labelLarge = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-        labelMedium = base.labelMedium.manrope(FontWeight.SemiBold),
-        labelSmall = base.labelSmall.manrope(FontWeight.Medium),
+        titleMedium = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        titleSmall = base.titleSmall.manrope(FontWeight.SemiBold).untracked(),
+        bodyLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
+        bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
+        bodySmall = base.bodySmall.manrope().untracked(),
+        labelLarge = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+        labelMedium = base.labelMedium.manrope(FontWeight.SemiBold).untracked(),
+        labelSmall = base.labelSmall.manrope(FontWeight.Medium).untracked(),
     )
 }
 
