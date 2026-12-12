@@ -297,8 +297,11 @@ class ProductionRedactionBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Library details").assertExists() }.isSuccess
         }
-        compose.onNodeWithText("Showing the first 64 of 80 recorded assets.").assertExists()
-        compose.onNodeWithText("Close details").performScrollTo().assertIsDisplayed()
+        // The asset list scrolls inside the bounded card body, while Close stays in the
+        // card's fixed header and is reachable without scrolling.
+        compose.onNodeWithText("Close details").assertIsDisplayed()
+        compose.onNodeWithText("Showing the first 64 of 80 recorded assets.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Close details").assertIsDisplayed()
         compose.onNodeWithText("Close details").performClick()
         compose.onNodeWithText("Library details").assertDoesNotExist()
     }

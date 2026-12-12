@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
@@ -242,18 +243,23 @@ internal fun LibraryScreen(
         )
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         renameRow?.takeIf { isReady && it.id in readyIds }?.let { row ->
+            Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
             OutlinedTextField(
                 value = renameTitle,
                 onValueChange = { renameTitle = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Display title") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(MidnightTransit.SmallRadius),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
                 OutlinedButton(
                     onClick = { renameRow = null; renameTitle = "" },
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                ) { Text("Cancel rename") }
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Cancel rename", maxLines = 1) }
                 Button(
                     onClick = {
                         val gateway = mutationGatewayProvider()
@@ -286,16 +292,33 @@ internal fun LibraryScreen(
                     },
                     enabled = renameTitle.isNotBlank(),
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                ) { Text("Save rename") }
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Save rename", maxLines = 1) }
+            }
+            }
             }
         }
         pendingRemove?.takeIf { isReady && it.id in readyIds }?.let { row ->
-            Text("Remove ${SourceMetadataPolicy.title(row.title)} and its owned local assets? This cannot be undone.")
+            Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.errorContainer) {
+            Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(
+                    painterResource(R.drawable.ic_delete),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                    "Remove ${SourceMetadataPolicy.title(row.title)} and its owned local assets? This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
                 OutlinedButton(
                     onClick = { pendingRemove = null },
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                ) { Text("Cancel remove") }
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Cancel remove", maxLines = 1) }
                 Button(
                     onClick = {
                         val gateway = mutationGatewayProvider()
@@ -328,7 +351,14 @@ internal fun LibraryScreen(
                         }
                     },
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                ) { Text("Confirm remove") }
+                    contentPadding = CompactButtonPadding,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Confirm remove", maxLines = 1) }
+            }
+            }
             }
         }
         // ADR 0005: rename/remove confirmation actions come before the bounded
@@ -558,37 +588,75 @@ private fun LibraryItemRow(
 
 @Composable
 private fun LibraryDetailsPanel(details: CoreLibraryDetails, modifier: Modifier = Modifier, onClose: () -> Unit) {
-    // Bound the non-weighted panel height so a large asset list cannot
-    // consume the whole Library screen and strand its Close action.
-    Column(
-        modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+    // A tonal card with a fixed header: the Close action stays visible while the
+    // bounded body (which may list many assets) scrolls inside the card.
+    Surface(
+        modifier = modifier.fillMaxWidth().heightIn(max = 320.dp),
+        shape = RoundedCornerShape(LibraryPanelRadius),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Text("Library details", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Text(SourceMetadataPolicy.title(details.displayTitle), style = MaterialTheme.typography.titleMedium)
-        Text("Source: ${SourceMetadataPolicy.diagnostic("${details.provider} / ${details.mediaId}")}")
-        details.canonicalUrl?.takeIf { it.isNotBlank() }?.let { Text("Canonical source: ${SourceMetadataPolicy.diagnostic(it)}") }
-        Text("Quality: ${SourceMetadataPolicy.qualityLabel(details.qualityLabel)}")
-        Text("Duration: ${details.durationMs?.let(::formatLibraryDuration) ?: "Unknown"}")
-        Text("Managed size: ${details.totalBytes} bytes")
-        Text("Resume position: ${details.playbackPositionMs} ms")
-        if (details.assets.isEmpty()) {
-            Text("No managed local assets are recorded.")
-        } else {
-            details.assets.take(64).forEach { asset ->
-                val integrity = if (asset.hasSha256) "SHA-256 recorded" else "size/path validation"
-                Text("Asset: ${SourceMetadataPolicy.diagnostic("${asset.kind} · ${asset.relativePath} · ${asset.bytes} bytes · ${asset.mimeType ?: "unknown MIME"} · $integrity")}")
+        Column(Modifier.padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Library details",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                ) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Close details", maxLines = 1)
+                }
             }
-            if (details.assets.size > 64) {
-                Text("Showing the first 64 of ${details.assets.size} recorded assets.")
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(SourceMetadataPolicy.title(details.displayTitle), style = MaterialTheme.typography.titleMedium)
+                LibraryDetailsFact("Quality", SourceMetadataPolicy.qualityLabel(details.qualityLabel))
+                LibraryDetailsFact("Duration", details.durationMs?.let(::formatLibraryDuration) ?: "Unknown")
+                LibraryDetailsFact("Managed size", "${details.totalBytes} bytes")
+                LibraryDetailsFact("Resume position", "${details.playbackPositionMs} ms")
+                LibraryDetailsNote("Source: ${SourceMetadataPolicy.diagnostic("${details.provider} / ${details.mediaId}")}")
+                details.canonicalUrl?.takeIf { it.isNotBlank() }?.let { LibraryDetailsNote("Canonical source: ${SourceMetadataPolicy.diagnostic(it)}") }
+                if (details.assets.isEmpty()) {
+                    LibraryDetailsNote("No managed local assets are recorded.")
+                } else {
+                    details.assets.take(64).forEach { asset ->
+                        val integrity = if (asset.hasSha256) "SHA-256 recorded" else "size/path validation"
+                        LibraryDetailsNote("Asset: ${SourceMetadataPolicy.diagnostic("${asset.kind} · ${asset.relativePath} · ${asset.bytes} bytes · ${asset.mimeType ?: "unknown MIME"} · $integrity")}")
+                    }
+                    if (details.assets.size > 64) {
+                        LibraryDetailsNote("Showing the first 64 of ${details.assets.size} recorded assets.")
+                    }
+                }
             }
         }
-        OutlinedButton(
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-        ) { Text("Close details") }
     }
 }
+
+/** Label/value fact inside the Library details card. */
+@Composable
+private fun LibraryDetailsFact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** Secondary diagnostic line (source, assets) inside the Library details card. */
+@Composable
+private fun LibraryDetailsNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private val LibraryPanelRadius = 24.dp
+private val LibraryPanelPadding = 12.dp
 
 private fun formatLibraryDuration(durationMs: Long): String {
     val seconds = durationMs.coerceAtLeast(0L) / 1000L
