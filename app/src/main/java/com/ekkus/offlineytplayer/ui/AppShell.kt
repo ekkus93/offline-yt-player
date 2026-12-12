@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -409,14 +410,27 @@ private val TrailingIconButtonPadding = PaddingValues(start = 16.dp, top = 8.dp,
 private val AddCardRadius = 24.dp
 private val AddCardPadding = 12.dp
 private const val HowItWorksMaxFontScale = 1.15f
+/** Label + spacing + 44 dp step circle + label, with a little slack. */
+private val HowItWorksMinHeight = 108.dp
 /** Narrow padding so "Clean incomplete" stays on one line beside "Clear cache" at 320 dp. */
 private val StorageButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
-/** Empty-state guide for the Add screen: three steps, centred in the leftover height. */
+/**
+ * Empty-state guide for the Add screen: three steps, centred in the leftover height.
+ * It is guidance only, so it is omitted rather than clipped when the leftover height
+ * (status bar, wrapped help text, font scale) cannot hold all of it.
+ */
 @Composable
 private fun AddHowItWorks(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxHeight >= HowItWorksMinHeight) AddHowItWorksContent()
+    }
+}
+
+@Composable
+private fun AddHowItWorksContent() {
     Column(
-        modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
