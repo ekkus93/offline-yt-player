@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +41,23 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.ekkus.offlineytplayer.R
 
 internal object PlayerLayoutPolicy {
     const val VideoAspectRatio = 16f / 9f
@@ -143,28 +159,90 @@ internal fun PortraitPlayerScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(displayedTitle); OutlinedButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Back") } }
-        AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(PlayerLayoutPolicy.VideoAspectRatio), factory = { viewContext -> PlayerView(viewContext).apply { layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT); useController = false; player = controller } }, update = { it.player = controller })
-        Text(if (controller == null) "Connecting to playback session…" else "Offline local playback")
-        if (mediaReady) Text("Position ${formatPlaybackPosition(displayedPositionMs)}")
-        playbackError?.let { Text(it) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(
+                onClick = onBack,
+                modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                contentPadding = BackButtonPadding,
+            ) {
+                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Back")
+            }
+            Text(
+                displayedTitle,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(PlayerLayoutPolicy.VideoAspectRatio).clip(RoundedCornerShape(VideoRadius)).background(Color.Black), factory = { viewContext -> PlayerView(viewContext).apply { layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT); useController = false; player = controller } }, update = { it.player = controller })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_offline_pin),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        if (controller == null) "Connecting to playback session…" else "Offline local playback",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            if (mediaReady) {
+                Text(
+                    "Position ${formatPlaybackPosition(displayedPositionMs)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         if (localSubtitleUnavailable) {
-            Text("Some local subtitles are missing or invalid. Re-download subtitles.")
+            Text(
+                "Some local subtitles are missing or invalid. Re-download subtitles.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            OutlinedButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("-10s", maxLines = 1) }
-            Button(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }, enabled = controller != null, modifier = Modifier.weight(1.4f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("Play/Pause", maxLines = 1) }
-            OutlinedButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("+10s", maxLines = 1) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+            FilledTonalButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
+                Icon(painterResource(R.drawable.ic_replay_10), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("-10s", maxLines = 1)
+            }
+            Button(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }, enabled = controller != null, modifier = Modifier.weight(1.4f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
+                Icon(painterResource(R.drawable.ic_play_pause), contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Play/Pause", maxLines = 1)
+            }
+            FilledTonalButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
+                Text("+10s", maxLines = 1)
+                Spacer(Modifier.width(4.dp))
+                Icon(painterResource(R.drawable.ic_forward_10), contentDescription = null, modifier = Modifier.size(20.dp))
+            }
         }
-        // One full-width control per line: labels such as "Subtitles: English" cannot
+        // One full-width row per control: labels such as "Subtitles: English" cannot
         // fit three across on the compact portrait profile.
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryControl("Speed ${settings.playbackSpeed}×", enabled = controller != null) { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } }
-            SecondaryControl(subtitleControlLabel(subtitleLabels, selectedSubtitleIndex), controller != null && subtitleLabels.isNotEmpty()) {
+        ActionListGroup {
+            ActionListRow("Speed ${settings.playbackSpeed}×", R.drawable.ic_speed, enabled = controller != null) { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } }
+            ActionListDivider()
+            ActionListRow(subtitleControlLabel(subtitleLabels, selectedSubtitleIndex), R.drawable.ic_subtitles, enabled = controller != null && subtitleLabels.isNotEmpty()) {
                 selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
                 controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
             }
-            SecondaryControl(audioControlLabel(audioLabels, selectedAudioIndex), controller != null && LocalPlaybackPolicy.shouldEnableAudioSelection(validated)) {
+            ActionListDivider()
+            ActionListRow(audioControlLabel(audioLabels, selectedAudioIndex), R.drawable.ic_music_note, enabled = controller != null && LocalPlaybackPolicy.shouldEnableAudioSelection(validated)) {
                 selectedAudioIndex = LocalPlaybackPolicy.nextAudioSelection(selectedAudioIndex, audioLabels.size)
                 controller?.applyAudioSelection(validated, selectedAudioIndex)
             }
@@ -172,13 +250,9 @@ internal fun PortraitPlayerScreen(
     }
 }
 
-@Composable private fun SecondaryControl(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-    ) { Text(label, maxLines = 1) }
-}
+private val BackButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
+private val TransportHeight = 56.dp
+private val VideoRadius = 16.dp
 
 /** Narrow horizontal padding so the three transport buttons fit side by side at 320 dp. */
 private val PlayerButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)

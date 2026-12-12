@@ -259,7 +259,7 @@ class ProductionComposeLayoutAccessibilityTest {
 
         compose.runOnIdle { dispatcher.onBackPressed() }
 
-        compose.onNodeWithText("Choose a settings category.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Tune downloads, playback", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Playback").assertIsDisplayed()
         compose.onNodeWithText("Default quality:", substring = true).assertDoesNotExist()
     }

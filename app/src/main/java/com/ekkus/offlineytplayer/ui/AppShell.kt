@@ -196,8 +196,55 @@ private fun SettingsScreen(
         SettingsPage(padding, section!!, settings, onUpdateSettings) { section = null }
     }
 }
-@Composable internal fun SettingsHub(padding: PaddingValues, onOpen: (SettingsSection) -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Text("Choose a settings category. Primary settings stay on dedicated fixed-layout pages."); SettingsSection.entries.forEach { section -> OutlinedButton(onClick = { onOpen(section) }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text(section.label) } } } }
-@Composable internal fun SettingsPage(padding: PaddingValues, section: SettingsSection, settings: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onBack: () -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(section.label); OutlinedButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Back") } }; when (section) { SettingsSection.Downloads -> { OutlinedButton(onClick = { onUpdateSettings { defaultQuality = if (settings.defaultQuality == "Best compatible") "Audio only" else "Best compatible" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default quality: ${settings.defaultQuality}") }; SettingToggle("Wi-Fi only", settings.wifiOnlyDownloads) { checked -> onUpdateSettings { wifiOnlyDownloads = checked } }; OutlinedButton(onClick = { onUpdateSettings { maxConcurrentDownloads = if (settings.maxConcurrentDownloads >= 4) 1 else settings.maxConcurrentDownloads + 1 } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Concurrent downloads: ${settings.maxConcurrentDownloads}") }; OutlinedButton(onClick = { onUpdateSettings { subtitleDefault = if (settings.subtitleDefault == "Preferred language") "None" else "Preferred language" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Subtitles: ${settings.subtitleDefault}") }; SettingValue("Retry", "Automatic runtime policy") }; SettingsSection.Playback -> { SettingToggle("Remember position", settings.rememberPlaybackPosition) { checked -> onUpdateSettings { rememberPlaybackPosition = checked } }; OutlinedButton(onClick = { onUpdateSettings { playbackSpeed = nextPlaybackSettingSpeed(settings.playbackSpeed) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default speed: ${settings.playbackSpeed}×") } }; SettingsSection.Storage -> StorageSettingsPage(); SettingsSection.Appearance -> { OutlinedButton(onClick = { onUpdateSettings { appearance = nextAppearanceSetting(settings.appearance) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Theme: ${settings.appearance.name}") }; OutlinedButton(onClick = { onUpdateSettings { libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) LibraryLayoutSetting.Grid else LibraryLayoutSetting.List } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Library layout: ${settings.libraryLayout.name}") } }; SettingsSection.About -> AboutSettingsPage() } } }
+@Composable
+internal fun SettingsHub(padding: PaddingValues, onOpen: (SettingsSection) -> Unit) {
+    // At large font scales the category summaries and intro are dropped so all five
+    // categories stay reachable without scrolling on the compact portrait profile.
+    val compact = LocalDensity.current.fontScale > SettingsHubCompactFontScale
+    Column(
+        Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+    ) {
+        if (!compact) {
+            Text(
+                "Tune downloads, playback, storage and appearance.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ActionListGroup {
+            SettingsSection.entries.forEachIndexed { index, section ->
+                if (index > 0) ActionListDivider(startInset = 72.dp)
+                ActionListRow(
+                    section.label,
+                    settingsSectionIcon(section),
+                    supporting = settingsSectionSummary(section).takeUnless { compact },
+                    emphasizedIcon = true,
+                ) { onOpen(section) }
+            }
+        }
+    }
+}
+
+private const val SettingsHubCompactFontScale = 1.15f
+
+@DrawableRes
+private fun settingsSectionIcon(section: SettingsSection): Int = when (section) {
+    SettingsSection.Downloads -> R.drawable.ic_download
+    SettingsSection.Playback -> R.drawable.ic_play_circle
+    SettingsSection.Storage -> R.drawable.ic_hard_drive
+    SettingsSection.Appearance -> R.drawable.ic_palette
+    SettingsSection.About -> R.drawable.ic_info
+}
+
+private fun settingsSectionSummary(section: SettingsSection): String = when (section) {
+    SettingsSection.Downloads -> "Network, quality and concurrency"
+    SettingsSection.Playback -> "Speed and resume position"
+    SettingsSection.Storage -> "Space used and cleanup"
+    SettingsSection.Appearance -> "Theme and library layout"
+    SettingsSection.About -> "Version and licences"
+}
+@Composable internal fun SettingsPage(padding: PaddingValues, section: SettingsSection, settings: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onBack: () -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { FilledTonalButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPadding) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }; Text(section.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }; when (section) { SettingsSection.Downloads -> { OutlinedButton(onClick = { onUpdateSettings { defaultQuality = if (settings.defaultQuality == "Best compatible") "Audio only" else "Best compatible" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default quality: ${settings.defaultQuality}") }; SettingToggle("Wi-Fi only", settings.wifiOnlyDownloads) { checked -> onUpdateSettings { wifiOnlyDownloads = checked } }; OutlinedButton(onClick = { onUpdateSettings { maxConcurrentDownloads = if (settings.maxConcurrentDownloads >= 4) 1 else settings.maxConcurrentDownloads + 1 } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Concurrent downloads: ${settings.maxConcurrentDownloads}") }; OutlinedButton(onClick = { onUpdateSettings { subtitleDefault = if (settings.subtitleDefault == "Preferred language") "None" else "Preferred language" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Subtitles: ${settings.subtitleDefault}") }; SettingValue("Retry", "Automatic runtime policy") }; SettingsSection.Playback -> { SettingToggle("Remember position", settings.rememberPlaybackPosition) { checked -> onUpdateSettings { rememberPlaybackPosition = checked } }; OutlinedButton(onClick = { onUpdateSettings { playbackSpeed = nextPlaybackSettingSpeed(settings.playbackSpeed) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default speed: ${settings.playbackSpeed}×") } }; SettingsSection.Storage -> StorageSettingsPage(); SettingsSection.Appearance -> { OutlinedButton(onClick = { onUpdateSettings { appearance = nextAppearanceSetting(settings.appearance) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Theme: ${settings.appearance.name}") }; OutlinedButton(onClick = { onUpdateSettings { libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) LibraryLayoutSetting.Grid else LibraryLayoutSetting.List } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Library layout: ${settings.libraryLayout.name}") } }; SettingsSection.About -> AboutSettingsPage() } } }
 @Composable
 internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
     val context = LocalContext.current

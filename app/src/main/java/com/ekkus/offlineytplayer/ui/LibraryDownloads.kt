@@ -1,5 +1,13 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -58,7 +66,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.painterResource
@@ -601,6 +608,8 @@ internal fun DownloadsScreen(
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
     Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
         // Material 3 filter chips wrap onto extra lines (never scroll sideways, ADR 0005).
+        // The selected chip is shown by its tonal fill alone, without a check icon, and
+        // labels use labelMedium, so the six filters fit on two lines at 320 dp.
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -610,13 +619,8 @@ internal fun DownloadsScreen(
                 FilterChip(
                     selected = selected,
                     onClick = { filter = value },
-                    label = { Text(value) },
+                    label = { Text(value, style = MaterialTheme.typography.labelMedium) },
                     enabled = state is DownloadsScreenState.Ready,
-                    leadingIcon = if (selected) {
-                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else {
-                        null
-                    },
                     modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 )
             }
@@ -673,35 +677,103 @@ private val IconButtonPaddingCompact = PaddingValues(start = 10.dp, top = 8.dp, 
 private val CompactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
 @Composable private fun DownloadRow(row: DownloadRowModel, onAction: (DownloadRowAction) -> Unit, onDetails: (DownloadRowModel) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(SourceMetadataPolicy.title(row.title), style = MaterialTheme.typography.titleMedium)
-        Text(
-            DownloadScreenPolicy.detail(row),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        row.error?.let {
-            Text(
-                "Error: ${SourceMetadataPolicy.diagnostic(it)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DownloadScreenPolicy.legalActions(row).forEach { action ->
-                OutlinedButton(
-                    onClick = { onAction(action) },
+    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(MidnightTransit.LargeRadius)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DownloadStateBadge(row.state)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        SourceMetadataPolicy.title(row.title),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        DownloadScreenPolicy.detail(row),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            row.percent?.takeIf { row.state != DownloadUiState.Completed && row.state != DownloadUiState.Canceled }?.let { percent ->
+                LinearProgressIndicator(
+                    progress = { percent.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = when (row.state) {
+                        DownloadUiState.Failed -> MaterialTheme.colorScheme.error
+                        DownloadUiState.Paused -> MaterialTheme.colorScheme.outline
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    drawStopIndicator = {},
+                )
+            }
+            row.error?.let {
+                Surface(shape = RoundedCornerShape(MidnightTransit.SmallRadius), color = MaterialTheme.colorScheme.errorContainer) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_error),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            "Error: ${SourceMetadataPolicy.diagnostic(it)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DownloadScreenPolicy.legalActions(row).forEach { action ->
+                    val primary = action != DownloadRowAction.Cancel
+                    val buttonModifier = Modifier.weight(if (primary) 1.25f else 1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)
+                    if (primary) {
+                        FilledTonalButton(onClick = { onAction(action) }, modifier = buttonModifier, contentPadding = CompactButtonPadding) {
+                            Icon(painterResource(downloadActionIcon(action)), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(action.name, maxLines = 1)
+                        }
+                    } else {
+                        OutlinedButton(onClick = { onAction(action) }, modifier = buttonModifier, contentPadding = CompactButtonPadding) {
+                            Text(action.name, maxLines = 1)
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = { onDetails(row) },
                     modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                     contentPadding = CompactButtonPadding,
-                ) { Text(action.name, maxLines = 1) }
+                ) { Text("Details", maxLines = 1) }
             }
-            OutlinedButton(
-                onClick = { onDetails(row) },
-                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = CompactButtonPadding,
-            ) { Text("Details", maxLines = 1) }
         }
     }
+}
+
+/** Leading state badge: a tinted circle whose icon and colour follow the download state. */
+@Composable private fun DownloadStateBadge(state: DownloadUiState) {
+    val (icon, container, content) = when (state) {
+        DownloadUiState.Active -> Triple(R.drawable.ic_download, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        DownloadUiState.Paused -> Triple(R.drawable.ic_pause, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        DownloadUiState.Failed -> Triple(R.drawable.ic_error, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        DownloadUiState.Completed -> Triple(R.drawable.ic_check, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+        DownloadUiState.Canceled -> Triple(R.drawable.ic_close, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp), tint = content)
+    }
+}
+
+private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
+    DownloadRowAction.Pause -> R.drawable.ic_pause
+    DownloadRowAction.Resume -> R.drawable.ic_play_arrow
+    DownloadRowAction.Retry -> R.drawable.ic_refresh
+    DownloadRowAction.Cancel -> R.drawable.ic_close
 }
 
 private fun libraryDetailsSummary(details: CoreLibraryDetails): String {
