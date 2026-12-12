@@ -95,9 +95,13 @@ fn details(item: &LibraryItem) -> FfiLibraryDetails {
         quality_label: item.quality_label.clone(),
         completed: item.completed,
         playback_position_ms: item.playback_position_ms,
-        total_bytes: item.assets.iter().map(|asset| asset.bytes).sum(),
+        total_bytes: item_total_bytes(item),
         assets,
     }
+}
+
+pub(crate) fn item_total_bytes(item: &LibraryItem) -> u64 {
+    item.assets.iter().map(|asset| asset.bytes).sum()
 }
 
 fn media_kind_label(kind: MediaKind) -> &'static str {

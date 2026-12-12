@@ -19,6 +19,8 @@ data class CoreLibraryPlaybackAsset(
     val playable: Boolean,
     val unavailableReason: String?,
     val subtitleTracks: List<CoreLibraryPlaybackSubtitleTrack> = emptyList(),
+    val thumbnailRelativePath: String? = null,
+    val totalBytes: Long? = null,
 )
 
 interface AppLibraryPlaybackGateway : Closeable {
@@ -104,6 +106,8 @@ private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibrar
     playable = readBoolean(record, "playable"),
     unavailableReason = readNullable(record, "unavailableReason", "unavailable_reason") as String?,
     subtitleTracks = readList(record, "subtitleTracks", "subtitle_tracks").map(::mapPlaybackSubtitleTrack),
+    thumbnailRelativePath = readNullable(record, "thumbnailRelativePath", "thumbnail_relative_path") as String?,
+    totalBytes = (readNullable(record, "totalBytes", "total_bytes") as Number?)?.toLong()?.takeIf { it >= 0 },
 )
 
 private fun mapPlaybackSubtitleTrack(record: Any): CoreLibraryPlaybackSubtitleTrack =

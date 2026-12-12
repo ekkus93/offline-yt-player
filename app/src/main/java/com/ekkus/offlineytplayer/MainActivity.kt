@@ -362,6 +362,9 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
             },
             resumePositionMs = item.playbackPositionMs,
             durationMs = item.durationMs,
+            // An invalid or missing thumbnail only drops the artwork, never the whole library.
+            thumbnailPath = playback?.thumbnailRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) },
+            totalBytes = playback?.totalBytes,
         )
     })
 }

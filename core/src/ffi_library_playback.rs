@@ -1,6 +1,6 @@
 use crate::{
     LibraryItem, LibraryStore, MediaKind, local_subtitle_asset_identity, local_subtitle_assets,
-    validate_relative_library_path,
+    offline_thumbnail_asset, validate_relative_library_path,
 };
 use std::sync::Arc;
 
@@ -21,6 +21,10 @@ pub struct FfiLibraryPlaybackAsset {
     pub subtitle_tracks: Vec<FfiLibraryPlaybackSubtitleTrack>,
     pub playable: bool,
     pub unavailable_reason: Option<String>,
+    /// Managed thumbnail path (relative to the library root) when a safe thumbnail asset exists.
+    pub thumbnail_relative_path: Option<String>,
+    /// Managed bytes for the item; same definition as `FfiLibraryDetails::total_bytes`.
+    pub total_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -116,6 +120,8 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         subtitle_tracks,
         playable: true,
         unavailable_reason: None,
+        thumbnail_relative_path: thumbnail_path(item),
+        total_bytes: total_bytes(item),
     }
 }
 
@@ -127,7 +133,19 @@ fn unavailable(item: &LibraryItem, reason: &str) -> FfiLibraryPlaybackAsset {
         subtitle_tracks: Vec::new(),
         playable: false,
         unavailable_reason: Some(reason.into()),
+        thumbnail_relative_path: thumbnail_path(item),
+        total_bytes: total_bytes(item),
     }
+}
+
+fn thumbnail_path(item: &LibraryItem) -> Option<String> {
+    offline_thumbnail_asset(item)
+        .filter(|asset| validate_relative_library_path(&asset.relative_path).is_ok())
+        .map(|asset| asset.relative_path.clone())
+}
+
+fn total_bytes(item: &LibraryItem) -> u64 {
+    crate::ffi_library_details::item_total_bytes(item)
 }
 
 #[cfg(test)]
@@ -179,6 +197,48 @@ mod tests {
             Some("items/item-1/audio.m4a")
         );
         assert!(descriptor.unavailable_reason.is_none());
+    }
+
+    #[test]
+    fn exposes_safe_thumbnail_path_and_total_bytes() {
+        let mut thumb = asset(
+            "thumbnail",
+            MediaKind::Thumbnail,
+            "items/item-1/thumbnails/thumbnail.jpg",
+        );
+        thumb.bytes = 5;
+        let descriptor = playback_asset(&item(
+            true,
+            vec![
+                asset("video", MediaKind::Video, "items/item-1/video.mp4"),
+                thumb,
+            ],
+        ));
+        assert_eq!(
+            descriptor.thumbnail_relative_path.as_deref(),
+            Some("items/item-1/thumbnails/thumbnail.jpg")
+        );
+        assert_eq!(descriptor.total_bytes, 15);
+
+        let unsafe_thumb = playback_asset(&item(
+            true,
+            vec![
+                asset("video", MediaKind::Video, "items/item-1/video.mp4"),
+                asset("thumbnail", MediaKind::Thumbnail, "../outside.jpg"),
+            ],
+        ));
+        assert!(unsafe_thumb.thumbnail_relative_path.is_none());
+
+        let incomplete = playback_asset(&item(
+            false,
+            vec![asset(
+                "thumbnail",
+                MediaKind::Thumbnail,
+                "items/item-1/thumbnails/thumbnail.jpg",
+            )],
+        ));
+        assert!(incomplete.thumbnail_relative_path.is_some());
+        assert_eq!(incomplete.total_bytes, 10);
     }
 
     #[test]

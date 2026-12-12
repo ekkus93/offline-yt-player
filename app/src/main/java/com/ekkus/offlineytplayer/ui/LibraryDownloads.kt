@@ -47,6 +47,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +109,8 @@ internal data class LibraryRowModel(
     val subtitleTracks: List<LocalSubtitleTrack> = emptyList(),
     val resumePositionMs: Long = 0,
     val durationMs: Long? = null,
+    val thumbnailPath: String? = null,
+    val totalBytes: Long? = null,
 )
 internal data class DownloadRowModel(
     val id: String,
@@ -510,7 +516,7 @@ private fun LibraryItems(
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 LibrarySectionLabel("All videos", Modifier.weight(1f))
                 Text(
-                    if (rows.size == 1) "1 video" else "${rows.size} videos",
+                    libraryCountLabel(rows),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -602,6 +608,14 @@ private fun LibraryThumbnail(item: LibraryRowModel, modifier: Modifier, showDura
     val tints = ThumbnailTints
     val tint = tints[(item.id.hashCode() and Int.MAX_VALUE) % tints.size]
     Box(modifier.clip(RoundedCornerShape(corner)).background(tint)) {
+        item.thumbnailPath?.let { path ->
+            val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+                value = withContext(Dispatchers.IO) { decodeLibraryThumbnail(path)?.asImageBitmap() }
+            }
+            bitmap?.let {
+                Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        }
         if (showDuration) {
             item.durationMs?.let { duration ->
                 Text(
