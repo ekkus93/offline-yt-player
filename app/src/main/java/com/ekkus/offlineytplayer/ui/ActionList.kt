@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -86,7 +88,7 @@ internal fun ActionListRow(
             Text(
                 label,
                 style = if (emphasizedIcon) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             supporting?.let {
@@ -101,6 +103,61 @@ internal fun ActionListRow(
     }
 }
 
+/**
+ * Switch row: the whole row is one toggleable node (Role.Switch) and the Switch
+ * itself is display-only, so there is a single toggle target per setting.
+ */
+@Composable
+internal fun ActionListToggleRow(
+    label: String,
+    @DrawableRes icon: Int,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .sizeIn(minHeight = ActionListRowMinHeight)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Read-only row: the label with its value underneath, for settings that are not user-adjustable. */
+@Composable
+internal fun ActionListValueRow(label: String, value: String, @DrawableRes icon: Int? = null) {
+    Row(
+        Modifier.fillMaxWidth().sizeIn(minHeight = ActionListRowMinHeight).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        icon?.let { Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Read-only row with a short value aligned to the end, such as a size. */
+@Composable
+internal fun ActionListStatRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().sizeIn(minHeight = ActionListStatRowMinHeight).padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** Divider aligned with the row text, past the leading icon. */
 @Composable
 internal fun ActionListDivider(startInset: Dp = 56.dp) {
@@ -109,4 +166,5 @@ internal fun ActionListDivider(startInset: Dp = 56.dp) {
 
 private val ActionListRadius = 24.dp
 private val ActionListRowMinHeight = 56.dp
+private val ActionListStatRowMinHeight = 48.dp
 private const val DisabledAlpha = 0.38f

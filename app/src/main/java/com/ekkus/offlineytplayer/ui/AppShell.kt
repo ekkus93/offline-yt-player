@@ -244,7 +244,25 @@ private fun settingsSectionSummary(section: SettingsSection): String = when (sec
     SettingsSection.Appearance -> "Theme and library layout"
     SettingsSection.About -> "Version and licences"
 }
-@Composable internal fun SettingsPage(padding: PaddingValues, section: SettingsSection, settings: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onBack: () -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { FilledTonalButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPadding) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }; Text(section.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }; when (section) { SettingsSection.Downloads -> { OutlinedButton(onClick = { onUpdateSettings { defaultQuality = if (settings.defaultQuality == "Best compatible") "Audio only" else "Best compatible" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default quality: ${settings.defaultQuality}") }; SettingToggle("Wi-Fi only", settings.wifiOnlyDownloads) { checked -> onUpdateSettings { wifiOnlyDownloads = checked } }; OutlinedButton(onClick = { onUpdateSettings { maxConcurrentDownloads = if (settings.maxConcurrentDownloads >= 4) 1 else settings.maxConcurrentDownloads + 1 } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Concurrent downloads: ${settings.maxConcurrentDownloads}") }; OutlinedButton(onClick = { onUpdateSettings { subtitleDefault = if (settings.subtitleDefault == "Preferred language") "None" else "Preferred language" } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Subtitles: ${settings.subtitleDefault}") }; SettingValue("Retry", "Automatic runtime policy") }; SettingsSection.Playback -> { SettingToggle("Remember position", settings.rememberPlaybackPosition) { checked -> onUpdateSettings { rememberPlaybackPosition = checked } }; OutlinedButton(onClick = { onUpdateSettings { playbackSpeed = nextPlaybackSettingSpeed(settings.playbackSpeed) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Default speed: ${settings.playbackSpeed}×") } }; SettingsSection.Storage -> StorageSettingsPage(); SettingsSection.Appearance -> { OutlinedButton(onClick = { onUpdateSettings { appearance = nextAppearanceSetting(settings.appearance) } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Theme: ${settings.appearance.name}") }; OutlinedButton(onClick = { onUpdateSettings { libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) LibraryLayoutSetting.Grid else LibraryLayoutSetting.List } }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Library layout: ${settings.libraryLayout.name}") } }; SettingsSection.About -> AboutSettingsPage() } } }
+@Composable internal fun SettingsPage(padding: PaddingValues, section: SettingsSection, settings: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onBack: () -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { FilledTonalButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPadding) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }; Text(section.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }; when (section) { SettingsSection.Downloads -> ActionListGroup {
+                ActionListRow("Default quality: ${settings.defaultQuality}", R.drawable.ic_tune) { onUpdateSettings { defaultQuality = if (settings.defaultQuality == "Best compatible") "Audio only" else "Best compatible" } }
+                ActionListDivider()
+                ActionListToggleRow("Wi-Fi only", R.drawable.ic_wifi, settings.wifiOnlyDownloads) { checked -> onUpdateSettings { wifiOnlyDownloads = checked } }
+                ActionListDivider()
+                ActionListRow("Concurrent downloads: ${settings.maxConcurrentDownloads}", R.drawable.ic_download) { onUpdateSettings { maxConcurrentDownloads = if (settings.maxConcurrentDownloads >= 4) 1 else settings.maxConcurrentDownloads + 1 } }
+                ActionListDivider()
+                ActionListRow("Subtitles: ${settings.subtitleDefault}", R.drawable.ic_subtitles) { onUpdateSettings { subtitleDefault = if (settings.subtitleDefault == "Preferred language") "None" else "Preferred language" } }
+                ActionListDivider()
+                ActionListValueRow("Retry", "Automatic runtime policy", R.drawable.ic_refresh)
+            }; SettingsSection.Playback -> ActionListGroup {
+                ActionListToggleRow("Remember position", R.drawable.ic_play_circle, settings.rememberPlaybackPosition) { checked -> onUpdateSettings { rememberPlaybackPosition = checked } }
+                ActionListDivider()
+                ActionListRow("Default speed: ${settings.playbackSpeed}×", R.drawable.ic_speed) { onUpdateSettings { playbackSpeed = nextPlaybackSettingSpeed(settings.playbackSpeed) } }
+            }; SettingsSection.Storage -> StorageSettingsPage(); SettingsSection.Appearance -> ActionListGroup {
+                ActionListRow("Theme: ${settings.appearance.name}", R.drawable.ic_palette) { onUpdateSettings { appearance = nextAppearanceSetting(settings.appearance) } }
+                ActionListDivider()
+                ActionListRow("Library layout: ${settings.libraryLayout.name}", R.drawable.ic_grid_view) { onUpdateSettings { libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) LibraryLayoutSetting.Grid else LibraryLayoutSetting.List } }
+            }; SettingsSection.About -> AboutSettingsPage() } } }
 @Composable
 internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
     val context = LocalContext.current
@@ -277,11 +295,17 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
         Text("Loading storage…")
     } else {
         summary?.let { current ->
-            SettingValue("Managed media", formatStorageBytes(current.mediaBytes))
-            SettingValue("Database", formatStorageBytes(current.databaseBytes))
-            SettingValue("Incomplete", formatStorageBytes(current.partialBytes))
-            SettingValue("Cache", formatStorageBytes(current.cacheBytes))
-            SettingValue("Free", formatStorageBytes(current.freeBytes))
+            ActionListGroup {
+                ActionListStatRow("Managed media", formatStorageBytes(current.mediaBytes))
+                ActionListDivider(startInset = 16.dp)
+                ActionListStatRow("Database", formatStorageBytes(current.databaseBytes))
+                ActionListDivider(startInset = 16.dp)
+                ActionListStatRow("Incomplete", formatStorageBytes(current.partialBytes))
+                ActionListDivider(startInset = 16.dp)
+                ActionListStatRow("Cache", formatStorageBytes(current.cacheBytes))
+                ActionListDivider(startInset = 16.dp)
+                ActionListStatRow("Free", formatStorageBytes(current.freeBytes))
+            }
         }
     }
     if (!loading && summary == null && !busy) {
@@ -303,12 +327,14 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
                 onClick = { pendingCleanup = ManagedCleanup.Cache },
                 enabled = canAct,
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Clear cache") }
+                contentPadding = StorageButtonPadding,
+            ) { Text("Clear cache", maxLines = 1) }
             OutlinedButton(
                 onClick = { pendingCleanup = ManagedCleanup.Incomplete },
                 enabled = canAct,
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Clean incomplete") }
+                contentPadding = StorageButtonPadding,
+            ) { Text("Clean incomplete", maxLines = 1) }
         }
     } else {
         Text(
@@ -374,7 +400,6 @@ private fun formatStorageBytes(bytes: Long): String = when { bytes >= 1024L * 10
         )
     }
 }
-@Composable private fun SettingToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label); Switch(checked = checked, onCheckedChange = onCheckedChange) } }
 private fun nextPlaybackSettingSpeed(current: Float): Float = when { current < 1f -> 1f; current < 1.25f -> 1.25f; current < 1.5f -> 1.5f; current < 2f -> 2f; else -> 0.75f }
 private fun nextAppearanceSetting(current: AppearanceSetting): AppearanceSetting = when (current) { AppearanceSetting.System -> AppearanceSetting.Light; AppearanceSetting.Light -> AppearanceSetting.Dark; AppearanceSetting.Dark -> AppearanceSetting.System }
 
@@ -384,6 +409,8 @@ private val TrailingIconButtonPadding = PaddingValues(start = 16.dp, top = 8.dp,
 private val AddCardRadius = 24.dp
 private val AddCardPadding = 12.dp
 private const val HowItWorksMaxFontScale = 1.15f
+/** Narrow padding so "Clean incomplete" stays on one line beside "Clear cache" at 320 dp. */
+private val StorageButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
 /** Empty-state guide for the Add screen: three steps, centred in the leftover height. */
 @Composable
