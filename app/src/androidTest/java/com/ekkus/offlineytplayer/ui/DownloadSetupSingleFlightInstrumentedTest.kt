@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,7 +64,10 @@ class DownloadSetupSingleFlightInstrumentedTest {
             assertTrue("Enqueue never started", entered.await(10, TimeUnit.SECONDS))
             compose.onNodeWithText("Download").assertIsNotEnabled()
             compose.onNodeWithText("Options").assertIsNotEnabled()
-            compose.onNodeWithText("Paste").assertIsNotEnabled()
+            // After analysis the Paste row is hidden; the field's Clear action is the remaining way to
+            // change the URL, and it must be locked while the first request is pending.
+            compose.onNodeWithText("Paste").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Clear link").assertIsNotEnabled()
             compose.onNodeWithText("Video URL").assertIsNotEnabled()
             compose.runOnIdle { assertEquals(1, calls.get()) }
             release.countDown()

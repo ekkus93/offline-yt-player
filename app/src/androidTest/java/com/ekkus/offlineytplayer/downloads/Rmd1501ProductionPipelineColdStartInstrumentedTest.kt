@@ -171,7 +171,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
         compose.waitUntil(60_000) {
             runCatching { compose.onNodeWithText(TITLE, substring = true).assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Download setup").assertIsDisplayed()
+        compose.onNodeWithText("Ready to download").assertIsDisplayed()
         // Exercise Options -> explicit quality selection -> Apply in this same
         // production Add-to-scheduler-to-cold-start pipeline, not only in an
         // isolated Compose behavior test. Select away and back to the target
@@ -184,7 +184,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
         compose.onNodeWithText("Select Fixture WAV").performScrollTo().performClick()
         compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
         compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Download setup").assertIsDisplayed() }.isSuccess
+            runCatching { compose.onNodeWithText("Ready to download").assertIsDisplayed() }.isSuccess
         }
         runCatching {
             compose.waitUntil(30_000) {
@@ -296,7 +296,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(30_000) {
-                runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()

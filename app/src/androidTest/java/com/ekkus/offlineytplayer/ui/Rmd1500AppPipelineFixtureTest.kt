@@ -91,8 +91,8 @@ class Rmd1500AppPipelineFixtureTest {
         }
 
         assertEquals(listOf(sharedUrl), sourceGateway.analyzedUrls)
-        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("0:42 · 720p · 37 bytes").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("About 37 bytes").assertIsDisplayed()
 
         compose.onNodeWithText("Options").performClick()
         compose.onNodeWithText("Download options").assertIsDisplayed()
@@ -103,13 +103,13 @@ class Rmd1500AppPipelineFixtureTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Apply options").assertDoesNotExist() }.isSuccess
         }
-        compose.onNodeWithText("Download setup").assertIsDisplayed()
-        compose.onNodeWithText("0:42 · 720p · 37 bytes").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Ready to download").assertIsDisplayed()
+        compose.onNodeWithText("About 37 bytes").assertIsDisplayed()
 
         // Simulate Activity saved-state recreation while keeping the selected real setup options.
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("0:42 · 720p · 37 bytes").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("About 37 bytes").assertIsDisplayed()
 
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { downloadControl.enqueuedJobIds.isNotEmpty() }

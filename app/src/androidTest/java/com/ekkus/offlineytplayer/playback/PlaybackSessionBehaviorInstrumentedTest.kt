@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.C
@@ -135,7 +136,7 @@ class PlaybackSessionBehaviorInstrumentedTest {
                     onBack = {},
                 )
             }
-            compose.onNodeWithText("Speed 1.0×").performClick()
+            compose.onNodeWithContentDescription("Speed 1.0×").performClick()
             waitForControllerState(observer) {
                 abs(playbackParameters.speed - 1.25f) < 0.001f
             }
@@ -219,15 +220,15 @@ class PlaybackSessionBehaviorInstrumentedTest {
             compose.waitForIdle()
             compose.onNodeWithText("Seek fixture").assertIsDisplayed()
             instrumentation.runOnMainSync { assertEquals("Seek fixture", observer.currentMediaItem?.mediaMetadata?.title?.toString()) }
-            compose.onNodeWithText("+10s").performClick()
+            compose.onNodeWithContentDescription("+10s").performClick()
             waitForControllerState(observer) { currentPosition in 9_000L..12_000L }
-            compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Position 0:10").assertIsDisplayed() }.isSuccess }
-            compose.onNodeWithText("-10s").performClick()
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Position 0:10").assertIsDisplayed() }.isSuccess }
+            compose.onNodeWithContentDescription("-10s").performClick()
             waitForControllerState(observer) { currentPosition in 0L..2_000L }
-            compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Position 0:00").assertIsDisplayed() }.isSuccess }
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Position 0:00").assertIsDisplayed() }.isSuccess }
             instrumentation.runOnMainSync { observer.seekTo(20_000L) }
             waitForControllerState(observer) { currentPosition in 19_000L..21_000L }
-            compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Position 0:20").assertIsDisplayed() }.isSuccess }
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Position 0:20").assertIsDisplayed() }.isSuccess }
             instrumentation.runOnMainSync {
                 assertEquals(audio.absolutePath, observer.currentMediaItem?.localConfiguration?.uri?.path)
             }
@@ -370,16 +371,16 @@ class PlaybackSessionBehaviorInstrumentedTest {
                 trackSelectionParameters.preferredTextLanguages == listOf("en") &&
                     C.TRACK_TYPE_TEXT !in trackSelectionParameters.disabledTrackTypes
             }
-            compose.onNodeWithText("Subtitles: English").performClick()
-            compose.onNodeWithText("Subtitles: French").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Subtitles: English").performClick()
+            compose.onNodeWithContentDescription("Subtitles: French").assertIsDisplayed()
             waitForControllerState(observer) { trackSelectionParameters.preferredTextLanguages == listOf("fr") }
 
-            compose.onNodeWithText("Subtitles: French").performClick()
-            compose.onNodeWithText("Subtitles: Off").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Subtitles: French").performClick()
+            compose.onNodeWithContentDescription("Subtitles: Off").assertIsDisplayed()
             waitForControllerState(observer) { C.TRACK_TYPE_TEXT in trackSelectionParameters.disabledTrackTypes }
 
-            compose.onNodeWithText("Subtitles: Off").performClick()
-            compose.onNodeWithText("Subtitles: English").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Subtitles: Off").performClick()
+            compose.onNodeWithContentDescription("Subtitles: English").assertIsDisplayed()
             waitForControllerState(observer) {
                 C.TRACK_TYPE_TEXT !in trackSelectionParameters.disabledTrackTypes &&
                     trackSelectionParameters.preferredTextLanguages == listOf("en")
@@ -410,12 +411,12 @@ class PlaybackSessionBehaviorInstrumentedTest {
                     positionGatewayFactory = { RecordingPositionGateway() },
                 )
             }
-            compose.onNodeWithText("Audio: English").performClick()
-            compose.onNodeWithText("Audio: French").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
             waitForControllerState(observer) { trackSelectionParameters.preferredAudioLanguages == listOf("fr") }
 
-            compose.onNodeWithText("Audio: French").performClick()
-            compose.onNodeWithText("Audio: English").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Audio: French").performClick()
+            compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
             waitForControllerState(observer) { trackSelectionParameters.preferredAudioLanguages == listOf("en") }
         } finally {
             instrumentation.runOnMainSync { observer.release() }
@@ -463,8 +464,8 @@ class PlaybackSessionBehaviorInstrumentedTest {
                 onBack = {},
             )
         }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess }
-        compose.onNodeWithText("Speed 1.0×").performClick()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess }
+        compose.onNodeWithContentDescription("Speed 1.0×").performClick()
         compose.runOnIdle { assertEquals(listOf(1.25f), emitted.toList()) }
     }
 

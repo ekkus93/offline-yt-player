@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer.ui
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -66,7 +67,7 @@ class Rmd1802DownloadsControlThreadingInstrumentedTest {
                 controlGateway = gateway,
             )
         }
-        compose.onNodeWithText("Pause").performClick()
+        compose.onNodeWithContentDescription("Pause").performClick()
         compose.waitUntil(10_000) {
             calledOffMain.get() && runCatching {
                 compose.onNodeWithText("Pause requested for Fixture download.").assertIsDisplayed()

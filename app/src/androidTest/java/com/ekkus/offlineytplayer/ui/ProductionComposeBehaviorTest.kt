@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -163,7 +164,7 @@ class ProductionComposeBehaviorTest {
         }
 
         compose.onNodeWithText("Fixture download").assertIsDisplayed()
-        compose.onNodeWithText("Pause").performClick()
+        compose.onNodeWithContentDescription("Pause").performClick()
         compose.runOnIdle { assertEquals(listOf("job-1"), controls.pausedJobIds) }
         compose.onNodeWithText("Pause requested for Fixture download.").assertIsDisplayed()
     }
@@ -247,13 +248,13 @@ class ProductionComposeBehaviorTest {
         compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
         compose.libraryPlay().performClick()
         compose.onNodeWithText("Fixture playable").assertIsDisplayed()
-        compose.onNodeWithText("-10s").assertIsDisplayed()
-        compose.onNodeWithText("Play/Pause").assertIsDisplayed()
-        compose.onNodeWithText("+10s").assertIsDisplayed()
-        compose.onNodeWithText("Speed 1.0×").assertIsDisplayed()
-        compose.onNodeWithText("Subtitles").assertIsDisplayed()
-        compose.onNodeWithText("Audio").assertIsDisplayed()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("-10s").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Play/Pause").assertIsDisplayed()
+        compose.onNodeWithContentDescription("+10s").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Speed 1.0×").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Subtitles").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Audio").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
         compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
     }
@@ -287,8 +288,8 @@ class ProductionComposeBehaviorTest {
         }
 
         compose.onNodeWithText("Fixture track controls").assertIsDisplayed()
-        compose.onNodeWithText("Subtitles: English").assertIsDisplayed()
-        compose.onNodeWithText("Audio: Main").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Subtitles: English").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Audio: Main").assertIsDisplayed()
     }
 
     @Test

@@ -132,7 +132,7 @@ class CollectionScreensInstrumentedTest {
         }
 
         compose.onNodeWithText("Failing download").assertIsDisplayed()
-        compose.onNodeWithText("Failed · 42% · 42 / 100 bytes · 1.5 MB/s · ETA 0:30").assertIsDisplayed()
-        compose.onNodeWithText("Error: Network lost").assertIsDisplayed()
+        compose.onNodeWithText("Stopped at 42%").assertIsDisplayed()
+        compose.onNodeWithText("Connection lost. It will resume on Wi-Fi.").assertIsDisplayed()
     }
 }

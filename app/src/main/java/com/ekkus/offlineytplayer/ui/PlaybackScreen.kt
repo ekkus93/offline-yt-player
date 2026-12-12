@@ -12,7 +12,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.material3.Button
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,7 +64,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,6 +123,8 @@ internal fun PortraitPlayerScreen(
     var mediaReady by remember(asset) { mutableStateOf(false) }
     var playbackError by remember(asset) { mutableStateOf<String?>(null) }
     var displayedPositionMs by remember(asset) { mutableLongStateOf(validated.startPositionMs) }
+    var displayedDurationMs by remember(asset) { mutableStateOf<Long?>(null) }
+    var isPlaying by remember(asset) { mutableStateOf(false) }
 
     DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
@@ -148,6 +166,8 @@ internal fun PortraitPlayerScreen(
                         "Unable to play local media. Check the downloaded file and try again."
                     } else null
                     displayedPositionMs = active.currentPosition.coerceAtLeast(0L)
+                    displayedDurationMs = active.knownDurationMs()
+                    isPlaying = active.isPlaying
                     displayedTitle = active.currentMediaItem?.mediaMetadata?.title?.toString()
                         ?.takeIf { it.isNotBlank() } ?: validated.title
                 }
@@ -158,104 +178,241 @@ internal fun PortraitPlayerScreen(
         onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === acquiredController) controller = null; acquiredController?.release(); persistenceExecutor.shutdown() }
     }
 
-    Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton(
-                onClick = onBack,
-                modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = BackButtonPadding,
-            ) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Back")
+    val compactScale = LocalDensity.current.fontScale > LargeFontScale
+    val sizeLabel = remember(validated) {
+        PlayerSeekPolicy.sizeOnDeviceLabel(
+            listOfNotNull(validated.videoPath, validated.audioPath).sumOf { path -> runCatching { java.io.File(path).length() }.getOrDefault(0L) },
+        )
+    }
+    var seekDragValue by remember(asset) { mutableStateOf<Float?>(null) }
+    val seekable = PlayerSeekPolicy.isSeekable(displayedDurationMs)
+    val shownPositionMs = seekDragValue?.let { PlayerSeekPolicy.seekTargetMs(it, displayedDurationMs) } ?: displayedPositionMs
+    val subtitleSelected = selectedSubtitleIndex in subtitleLabels.indices
+    val subtitleLabel = subtitleControlLabel(subtitleLabels, selectedSubtitleIndex)
+    val audioLabel = audioControlLabel(audioLabels, selectedAudioIndex)
+    val speedText = PlayerSeekPolicy.speedLabel(settings.playbackSpeed)
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.22f)
+        Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
+                    Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = "Back")
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_offline_pin),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            Text(
+                                if (controller == null) "Connecting…" else "Playing offline",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                // Balances the Back button so the pill stays centred.
+                Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
             }
-            Text(
-                displayedTitle,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        AndroidView(modifier = Modifier.fillMaxWidth().aspectRatio(PlayerLayoutPolicy.VideoAspectRatio).clip(RoundedCornerShape(VideoRadius)).background(Color.Black), factory = { viewContext -> PlayerView(viewContext).apply { layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT); useController = false; player = controller } }, update = { it.player = controller })
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_offline_pin),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                AndroidView(
+                    modifier = Modifier
+                        .heightIn(max = videoMaxHeight)
+                        .aspectRatio(PlayerLayoutPolicy.VideoAspectRatio)
+                        .clip(RoundedCornerShape(VideoRadius))
+                        .background(Color.Black),
+                    factory = { viewContext -> PlayerView(viewContext).apply { layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT); useController = false; player = controller } },
+                    update = { it.player = controller },
+                )
+            }
+            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    displayedTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = if (compactScale) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                sizeLabel?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                if (localSubtitleUnavailable) {
                     Text(
-                        if (controller == null) "Connecting to playback session…" else "Offline local playback",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        "Some local subtitles are missing or invalid. Re-download subtitles.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (mediaReady) {
-                Text(
-                    "Position ${formatPlaybackPosition(displayedPositionMs)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Slider(
+                    value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
+                    onValueChange = { seekDragValue = it },
+                    onValueChangeFinished = {
+                        seekDragValue?.let { dragged ->
+                            val target = PlayerSeekPolicy.seekTargetMs(dragged, displayedDurationMs)
+                            controller?.seekTo(target)
+                            displayedPositionMs = target
+                        }
+                        seekDragValue = null
+                    },
+                    valueRange = 0f..PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
+                    enabled = controller != null && seekable,
+                    colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Seek"
+                        stateDescription = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs)
+                    },
                 )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        PlayerSeekPolicy.formatClock(shownPositionMs),
+                        modifier = Modifier.semantics { contentDescription = "Position ${PlayerSeekPolicy.formatClock(shownPositionMs)}" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Text(
+                        PlayerSeekPolicy.remainingLabel(shownPositionMs, displayedDurationMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
-        }
-        playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-        if (localSubtitleUnavailable) {
-            Text(
-                "Some local subtitles are missing or invalid. Re-download subtitles.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            FilledTonalButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
-                Icon(painterResource(R.drawable.ic_replay_10), contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("-10s", maxLines = 1)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+            ) {
+                FilledTonalIconButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize)) {
+                    Icon(painterResource(R.drawable.ic_replay_10), contentDescription = "-10s", modifier = Modifier.size(30.dp))
+                }
+                FilledIconButton(
+                    onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                    enabled = controller != null,
+                    modifier = Modifier.size(PlayButtonSize),
+                    shape = RoundedCornerShape(30.dp),
+                ) {
+                    Icon(
+                        painterResource(if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
+                        contentDescription = "Play/Pause",
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+                FilledTonalIconButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize)) {
+                    Icon(painterResource(R.drawable.ic_forward_10), contentDescription = "+10s", modifier = Modifier.size(30.dp))
+                }
             }
-            Button(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }, enabled = controller != null, modifier = Modifier.weight(1.4f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
-                Icon(painterResource(R.drawable.ic_play_pause), contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Play/Pause", maxLines = 1)
-            }
-            FilledTonalButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = TransportHeight), contentPadding = PlayerButtonPadding) {
-                Text("+10s", maxLines = 1)
-                Spacer(Modifier.width(4.dp))
-                Icon(painterResource(R.drawable.ic_forward_10), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-        }
-        // One full-width row per control: labels such as "Subtitles: English" cannot
-        // fit three across on the compact portrait profile.
-        ActionListGroup {
-            ActionListRow("Speed ${settings.playbackSpeed}×", R.drawable.ic_speed, enabled = controller != null) { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } }
-            ActionListDivider()
-            ActionListRow(subtitleControlLabel(subtitleLabels, selectedSubtitleIndex), R.drawable.ic_subtitles, enabled = controller != null && subtitleLabels.isNotEmpty()) {
-                selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
-                controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
-            }
-            ActionListDivider()
-            ActionListRow(audioControlLabel(audioLabels, selectedAudioIndex), R.drawable.ic_music_note, enabled = controller != null && LocalPlaybackPolicy.shouldEnableAudioSelection(validated)) {
-                selectedAudioIndex = LocalPlaybackPolicy.nextAudioSelection(selectedAudioIndex, audioLabels.size)
-                controller?.applyAudioSelection(validated, selectedAudioIndex)
+            Spacer(Modifier.weight(1f))
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(8.dp)) {
+                    PlayerSegment(
+                        description = "Speed $speedText",
+                        enabled = controller != null,
+                        modifier = Modifier.weight(1f),
+                        onClick = { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
+                    ) {
+                        Text(speedText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text("Speed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    PlayerSegment(
+                        description = subtitleLabel,
+                        enabled = controller != null && subtitleLabels.isNotEmpty(),
+                        highlighted = subtitleSelected,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
+                            controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
+                        },
+                    ) {
+                        Icon(painterResource(R.drawable.ic_subtitles), contentDescription = null, modifier = Modifier.size(22.dp))
+                        Text(
+                            when { subtitleLabels.isEmpty() -> "Subtitles"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PlayerSegment(
+                        description = audioLabel,
+                        enabled = controller != null && LocalPlaybackPolicy.shouldEnableAudioSelection(validated),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            selectedAudioIndex = LocalPlaybackPolicy.nextAudioSelection(selectedAudioIndex, audioLabels.size)
+                            controller?.applyAudioSelection(validated, selectedAudioIndex)
+                        },
+                    ) {
+                        Icon(painterResource(R.drawable.ic_music_note), contentDescription = null, modifier = Modifier.size(22.dp))
+                        Text(
+                            if (audioLabels.size > 1 && selectedAudioIndex in audioLabels.indices) audioLabels[selectedAudioIndex] else "Audio",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private val BackButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
-private val TransportHeight = 56.dp
-private val VideoRadius = 16.dp
+/** One equal-width segment of the bottom control panel; exposed as a single button node. */
+@Composable
+private fun PlayerSegment(
+    description: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    CompositionLocalProvider(LocalContentColor provides if (highlighted) colors.onSecondaryContainer else colors.onSurface) {
+        Column(
+            modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (highlighted) colors.secondaryContainer else Color.Transparent)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description }
+                .sizeIn(minHeight = SegmentMinHeight)
+                .padding(horizontal = 4.dp, vertical = 8.dp)
+                .alpha(if (enabled) 1f else 0.38f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            content = content,
+        )
+    }
+}
 
-/** Narrow horizontal padding so the three transport buttons fit side by side at 320 dp. */
-private val PlayerButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+private const val LargeFontScale = 1.5f
+private val SideTransportSize = 56.dp
+private val PlayButtonSize = 88.dp
+private val SegmentMinHeight = 64.dp
+private val VideoRadius = 24.dp
+
 private fun subtitleControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Subtitles"; selectedIndex in labels.indices -> "Subtitles: ${labels[selectedIndex]}"; else -> "Subtitles: Off" }
 private fun audioControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Audio"; selectedIndex in labels.indices -> "Audio: ${labels[selectedIndex]}"; else -> "Audio" }
 private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, selectedIndex: Int) {
@@ -279,7 +436,3 @@ private fun playbackPersistenceExecutor(): ExecutorService = Executors.newSingle
 private fun MediaController.knownPositionMs(): Long = currentPosition.coerceAtLeast(0L)
 private fun MediaController.knownDurationMs(): Long? = duration.takeIf { value -> value > 0L && value != C.TIME_UNSET }
 
-private fun formatPlaybackPosition(positionMs: Long): String {
-    val seconds = positionMs.coerceAtLeast(0L) / 1_000L
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-}

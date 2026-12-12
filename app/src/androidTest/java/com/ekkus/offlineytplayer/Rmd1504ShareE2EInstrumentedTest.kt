@@ -131,7 +131,7 @@ class Rmd1504ShareE2EInstrumentedTest {
             compose.waitUntil(60_000) {
                 runCatching { compose.onNodeWithText(title, substring = true).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Download setup").assertIsDisplayed()
+            compose.onNodeWithText("Ready to download").assertIsDisplayed()
             // Start the 30-second fixture accept window only when the UI is ready to
             // schedule the transfer. On slow software-emulated CI, bootstrap and
             // Compose analysis can consume the timeout before Download is clicked.

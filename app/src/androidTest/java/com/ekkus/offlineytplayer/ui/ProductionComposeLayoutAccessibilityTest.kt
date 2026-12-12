@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.PaddingValues
@@ -128,9 +130,10 @@ class ProductionComposeLayoutAccessibilityTest {
         assertInsideRoot(compose.onNode(hasText("All") and isSelected()))
         assertInsideRoot(compose.onNodeWithText("Paused"))
         assertInsideRoot(compose.onNodeWithText("Completed"))
-        assertInsideRoot(compose.onNodeWithText("Pause"))
-        assertInsideRoot(compose.onNodeWithText("Cancel"))
-        assertInsideRoot(compose.onNodeWithText("Details"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Pause"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Cancel"))
+        // Details is the card's own click action.
+        assertInsideRoot(compose.onNode(SemanticsMatcher("opens Details") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Details" }))
     }
 
     @Test
@@ -170,7 +173,7 @@ class ProductionComposeLayoutAccessibilityTest {
         }
 
         listOf("Back", "-10s", "Play/Pause", "+10s", "Speed 1.0×", "Subtitles", "Audio").forEach { label ->
-            assertInsideRoot(compose.onNodeWithText(label))
+            assertInsideRoot(compose.onNodeWithContentDescription(label))
         }
     }
 
@@ -310,7 +313,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        compose.onNodeWithText("Failed · 37% · 37 / 100 MB · Speed unavailable · ETA unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Stopped at 37%").assertIsDisplayed()
         compose.onNodeWithText("Error: Fixture failure").assertIsDisplayed()
         compose.onNodeWithText("Retry").assertIsDisplayed()
     }

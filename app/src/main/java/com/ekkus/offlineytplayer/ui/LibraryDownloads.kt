@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextField
@@ -90,7 +92,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import com.ekkus.offlineytplayer.R
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -877,21 +878,41 @@ internal fun DownloadsScreen(
     val rows = (state as? DownloadsScreenState.Ready)?.rows.orEmpty()
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
     Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+        Column {
+            Text(
+                "Downloads",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            DownloadPresentationPolicy.summary(rows)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         // Material 3 filter chips wrap onto extra lines (never scroll sideways, ADR 0005).
-        // The selected chip is shown by its tonal fill alone, without a check icon, and
-        // labels use labelMedium, so the six filters fit on two lines at 320 dp.
+        // Material 3 filter chips wrap onto extra lines (never scroll sideways, ADR 0005). Labels
+        // are sized so all six fit on two lines of the smallest supported width.
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DownloadScreenPolicy.Filters.forEach { value ->
                 val selected = filter == value
                 FilterChip(
                     selected = selected,
                     onClick = { filter = value },
-                    label = { Text(value, style = MaterialTheme.typography.labelMedium) },
+                    label = {
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        )
+                    },
                     enabled = state is DownloadsScreenState.Ready,
-                    modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    leadingIcon = if (selected) {
+                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -906,7 +927,7 @@ internal fun DownloadsScreen(
                         Text(if (rows.isEmpty()) "No downloads yet" else "No downloads match the $filter filter")
                     }
                 } else {
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(visibleRows, key = { it.id }) { row ->
                             DownloadRow(
                                 row,
@@ -940,102 +961,187 @@ internal fun DownloadsScreen(
         }
     }
 }
+
+/** Number of downloads that need the user's attention (failed); drives the Downloads nav badge. */
+internal fun DownloadsScreenState.attentionCount(): Int =
+    (this as? DownloadsScreenState.Ready)?.rows?.count { it.state == DownloadUiState.Failed } ?: 0
+
 /** Icon + label button padding, narrow enough for two-column grid cards. */
 private val IconButtonPaddingCompact = PaddingValues(start = 10.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
 
 /** Narrow horizontal padding so three row actions fit side by side at 320 dp. */
 private val CompactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
+private val DownloadCardRadius = 24.dp
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun DownloadRow(row: DownloadRowModel, onAction: (DownloadRowAction) -> Unit, onDetails: (DownloadRowModel) -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(MidnightTransit.LargeRadius)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val title = SourceMetadataPolicy.title(row.title)
+    val status = DownloadPresentationPolicy.statusLine(row)
+    if (row.state == DownloadUiState.Completed || row.state == DownloadUiState.Canceled) {
+        // Finished rows collapse to a compact line; tapping it opens the details message.
+        val done = row.state == DownloadUiState.Completed
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .clickable(onClickLabel = "Details") { onDetails(row) }
+                .sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DownloadStateBadge(row.state)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
+    val failed = row.state == DownloadUiState.Failed
+    val actions = DownloadScreenPolicy.legalActions(row)
+    val primaryAction = actions.firstOrNull { it != DownloadRowAction.Cancel }
+    Surface(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(DownloadCardRadius)).clickable(onClickLabel = "Details") { onDetails(row) },
+        shape = RoundedCornerShape(DownloadCardRadius),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, end = 10.dp, bottom = if (failed) 12.dp else 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DownloadStateBadge(row.state)
+                DownloadThumbnail(row, Modifier.width(88.dp).aspectRatio(16f / 9f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        SourceMetadataPolicy.title(row.title),
-                        style = MaterialTheme.typography.titleMedium,
+                        title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        DownloadScreenPolicy.detail(row),
+                        status,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (failed) FontWeight.SemiBold else null,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            row.percent?.takeIf { row.state != DownloadUiState.Completed && row.state != DownloadUiState.Canceled }?.let { percent ->
-                LinearProgressIndicator(
-                    progress = { percent.coerceIn(0, 100) / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = when (row.state) {
-                        DownloadUiState.Failed -> MaterialTheme.colorScheme.error
-                        DownloadUiState.Paused -> MaterialTheme.colorScheme.outline
-                        else -> MaterialTheme.colorScheme.primary
-                    },
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    drawStopIndicator = {},
-                )
-            }
-            row.error?.let {
-                Surface(shape = RoundedCornerShape(MidnightTransit.SmallRadius), color = MaterialTheme.colorScheme.errorContainer) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_error),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            "Error: ${SourceMetadataPolicy.diagnostic(it)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DownloadScreenPolicy.legalActions(row).forEach { action ->
-                    val primary = action != DownloadRowAction.Cancel
-                    val buttonModifier = Modifier.weight(if (primary) 1.25f else 1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)
-                    if (primary) {
-                        FilledTonalButton(onClick = { onAction(action) }, modifier = buttonModifier, contentPadding = CompactButtonPadding) {
-                            Icon(painterResource(downloadActionIcon(action)), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(action.name, maxLines = 1)
+                if (!failed && primaryAction != null) {
+                    val label = primaryAction.name
+                    val iconModifier = Modifier.size(MidnightTransit.MinimumTouchTarget)
+                    if (primaryAction == DownloadRowAction.Resume) {
+                        FilledIconButton(onClick = { onAction(primaryAction) }, modifier = iconModifier) {
+                            Icon(painterResource(downloadActionIcon(primaryAction)), contentDescription = label)
                         }
                     } else {
-                        OutlinedButton(onClick = { onAction(action) }, modifier = buttonModifier, contentPadding = CompactButtonPadding) {
-                            Text(action.name, maxLines = 1)
+                        FilledTonalIconButton(onClick = { onAction(primaryAction) }, modifier = iconModifier) {
+                            Icon(painterResource(downloadActionIcon(primaryAction)), contentDescription = label)
                         }
                     }
                 }
-                TextButton(
-                    onClick = { onDetails(row) },
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = CompactButtonPadding,
-                ) { Text("Details", maxLines = 1) }
+            }
+            if (!failed) {
+                // Progress, percent and Cancel share one line, so the card stays a single compact block.
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val active = row.state == DownloadUiState.Active
+                    val clamped = row.percent?.coerceIn(0, 100)
+                    LinearProgressIndicator(
+                        progress = { (clamped ?: 0) / 100f },
+                        modifier = Modifier.weight(1f).height(6.dp),
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                    if (clamped != null) {
+                        Text(
+                            "$clamped%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (DownloadRowAction.Cancel in actions) {
+                        IconButton(onClick = { onAction(DownloadRowAction.Cancel) }) {
+                            Icon(
+                                painterResource(R.drawable.ic_close),
+                                contentDescription = "Cancel",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                row.error?.let {
+                    Surface(
+                        Modifier.padding(top = 12.dp, end = 4.dp),
+                        shape = RoundedCornerShape(MidnightTransit.SmallRadius),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_error),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                DownloadPresentationPolicy.friendlyError(it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (DownloadRowAction.Cancel in actions) {
+                        TextButton(
+                            onClick = { onAction(DownloadRowAction.Cancel) },
+                            modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                        ) { Text("Remove", maxLines = 1, fontWeight = FontWeight.Bold) }
+                    }
+                    if (primaryAction != null) {
+                        FilledTonalButton(
+                            onClick = { onAction(primaryAction) },
+                            modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                        ) {
+                            Icon(painterResource(downloadActionIcon(primaryAction)), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(primaryAction.name, maxLines = 1, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** Leading state badge: a tinted circle whose icon and colour follow the download state. */
+/** 16:9 placeholder tile tinted from the id, matching the Library thumbnail; dimmed unless actively downloading. */
+@Composable private fun DownloadThumbnail(row: DownloadRowModel, modifier: Modifier) {
+    val tint = ThumbnailTints[(row.id.hashCode() and Int.MAX_VALUE) % ThumbnailTints.size]
+    val alpha = if (row.state == DownloadUiState.Active) 1f else 0.7f
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = alpha)))
+}
+
+/** Leading state badge for compact finished rows: a tinted circle whose icon follows the state. */
 @Composable private fun DownloadStateBadge(state: DownloadUiState) {
     val (icon, container, content) = when (state) {
-        DownloadUiState.Active -> Triple(R.drawable.ic_download, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-        DownloadUiState.Paused -> Triple(R.drawable.ic_pause, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
-        DownloadUiState.Failed -> Triple(R.drawable.ic_error, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         DownloadUiState.Completed -> Triple(R.drawable.ic_check, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-        DownloadUiState.Canceled -> Triple(R.drawable.ic_close, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Triple(R.drawable.ic_close, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(22.dp), tint = content)
+    Box(Modifier.size(36.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
     }
 }
 

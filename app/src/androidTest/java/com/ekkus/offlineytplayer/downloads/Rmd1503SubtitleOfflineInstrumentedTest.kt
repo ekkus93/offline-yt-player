@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.C
@@ -174,8 +175,8 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithText("Subtitles: en").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess &&
+                    runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -202,8 +203,8 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
                     selectedEnglishTextTrack,
                 )
 
-                compose.onNodeWithText("Subtitles: en").performClick()
-                compose.onNodeWithText("Subtitles: Off").assertIsDisplayed()
+                compose.onNodeWithContentDescription("Subtitles: en").performClick()
+                compose.onNodeWithContentDescription("Subtitles: Off").assertIsDisplayed()
             } finally {
                 instrumentation.runOnMainSync { observer.release() }
             }
@@ -313,8 +314,8 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Offline local playback").assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithText("Subtitles: en").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess &&
+                    runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()

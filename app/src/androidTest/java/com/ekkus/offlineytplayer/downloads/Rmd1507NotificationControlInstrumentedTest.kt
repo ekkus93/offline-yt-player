@@ -128,7 +128,7 @@ class Rmd1507NotificationControlInstrumentedTest {
             actions.getValue("Resume").actionIntent.send()
             waitForState(jobId, CoreDownloadState.QUEUED)
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Active · Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
             }
 
             // A second pause/resume sequence must preserve the same row and

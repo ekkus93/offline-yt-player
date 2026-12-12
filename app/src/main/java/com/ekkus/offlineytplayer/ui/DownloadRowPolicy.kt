@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
+import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
 
 internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry }
 internal enum class DownloadVisualState { Active, Paused, Failed, Completed }
@@ -77,5 +78,59 @@ internal object DownloadRowControlBinding {
         }
         // A successful FFI call can still report an illegal/no-op state transition.
         return result.error == null && result.value == true
+    }
+}
+
+/** Pure presentation rules for the Downloads screen (summary line, status text, friendly errors). */
+internal object DownloadPresentationPolicy {
+    private const val SpeedUnavailable = "Speed unavailable"
+    private const val EtaUnavailable = "ETA unavailable"
+
+    /** One-line queue summary, e.g. "1 downloading · 1 paused · 1 needs attention"; null when nothing to summarise. */
+    fun summary(rows: List<DownloadRowModel>): String? {
+        val downloading = rows.count { it.state == DownloadUiState.Active }
+        val paused = rows.count { it.state == DownloadUiState.Paused }
+        val failed = rows.count { it.state == DownloadUiState.Failed }
+        val parts = buildList {
+            if (downloading > 0) add("$downloading downloading")
+            if (paused > 0) add("$paused paused")
+            if (failed > 0) add(if (failed == 1) "1 needs attention" else "$failed need attention")
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /** Secondary status line shown under the title. Every dynamic field is redacted. */
+    fun statusLine(row: DownloadRowModel): String {
+        val size = SourceMetadataPolicy.diagnostic(row.size)
+        val progressUnknown = if (row.percent == null) "Progress unknown" else null
+        return when (row.state) {
+            DownloadUiState.Active -> listOfNotNull(
+                progressUnknown,
+                size,
+                SourceMetadataPolicy.diagnostic(row.speedLabel).takeUnless { it == SpeedUnavailable },
+                SourceMetadataPolicy.diagnostic(row.etaLabel).takeUnless { it == EtaUnavailable },
+            )
+            DownloadUiState.Paused -> listOfNotNull("Paused", progressUnknown, size)
+            DownloadUiState.Failed -> listOf(row.percent?.let { "Stopped at ${it.coerceIn(0, 100)}%" } ?: "Download failed")
+            DownloadUiState.Completed -> listOf("Saved to your library")
+            DownloadUiState.Canceled -> listOfNotNull("Canceled", progressUnknown, size)
+        }.joinToString(" · ")
+    }
+
+    /**
+     * Plain-language wording for known failure kinds. Unknown messages fall back to the
+     * redacted raw message so no diagnostic detail is lost and no secret is shown.
+     */
+    fun friendlyError(raw: String?): String {
+        if (raw.isNullOrBlank()) return "Something went wrong."
+        val redacted = SourceMetadataPolicy.diagnostic(raw).trim()
+        val lower = redacted.lowercase()
+        return when {
+            "not enough" in lower && ("storage" in lower || "space" in lower) ||
+                "no space left" in lower || "disk full" in lower -> "Not enough storage space."
+            "network" in lower || "connection" in lower || "timed out" in lower || "timeout" in lower ||
+                "unreachable" in lower || "offline" in lower -> "Connection lost. It will resume on Wi-Fi."
+            else -> "Error: $redacted"
+        }
     }
 }

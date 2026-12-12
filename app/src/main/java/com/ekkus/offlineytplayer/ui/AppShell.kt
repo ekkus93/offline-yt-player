@@ -22,6 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -97,6 +103,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 
 internal enum class AppDestination(
     val label: String,
@@ -166,7 +182,7 @@ internal fun OfflineYTPlayerApp(
                 playbackAsset = null
             }
         } else {
-            FixedRegionScaffold(destination.label, destination, ::navigate) { padding ->
+            FixedRegionScaffold(destination.label, destination, ::navigate, downloadsAttention = downloadsState.attentionCount()) { padding ->
                 destinationStateHolder.SaveableStateProvider(destination.name) {
                     DestinationContent(
                         destination, padding, initialSharedUrl, libraryState, downloadsState,
@@ -181,7 +197,23 @@ internal fun OfflineYTPlayerApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { Box(Modifier.sizeIn(minWidth = MidnightTransit.MinimumTouchTarget, minHeight = MidnightTransit.MinimumTouchTarget).semantics { contentDescription = item.accessibilityLabel }, contentAlignment = Alignment.Center) { Icon(painterResource(if (destination == item) item.selectedIcon else item.icon), contentDescription = null) } }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
+@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { Box(Modifier.sizeIn(minWidth = MidnightTransit.MinimumTouchTarget, minHeight = MidnightTransit.MinimumTouchTarget).semantics { contentDescription = item.accessibilityLabel }, contentAlignment = Alignment.Center) { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) } }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
+/** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
+@Composable private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int) {
+    val icon = @Composable { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) }
+    if (attention <= 0) {
+        icon()
+        return
+    }
+    val description = if (attention == 1) "1 download needs attention" else "$attention downloads need attention"
+    BadgedBox(
+        badge = {
+            Badge(Modifier.clearAndSetSemantics { contentDescription = description }) {
+                Text(if (attention > 9) "9+" else "$attention")
+            }
+        },
+    ) { icon() }
+}
 @Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
 @Composable
 private fun SettingsScreen(
@@ -407,8 +439,12 @@ private fun nextAppearanceSetting(current: AppearanceSetting): AppearanceSetting
 /** Material 3 icon-button padding, narrowed so two icon buttons fit side by side at 320 dp. */
 private val IconButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
 private val TrailingIconButtonPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
-private val AddCardRadius = 24.dp
-private val AddCardPadding = 12.dp
+private val AddFieldRadius = 16.dp
+private val SetupCardRadius = 28.dp
+private val SetupThumbnailMaxHeight = 186.dp
+/** Smallest thumbnail worth drawing; below this the card drops it for the inline badge. */
+private val SetupThumbnailMinHeight = 110.dp
+private const val SetupVisibleQualityChoices = 4
 private const val HowItWorksMaxFontScale = 1.15f
 /** Label + spacing + 44 dp step circle + label, with a little slack. */
 private val HowItWorksMinHeight = 108.dp
@@ -518,39 +554,20 @@ private fun AddScreen(
         Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        // ADR 0005: the intro, help and how-it-works content only guide an empty Add
-        // screen. Once a video is analyzed they would starve the setup details (and
-        // their fixed Options/Download actions) of height on the compact portrait profile.
-        if (setup == null) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // ADR 0005: the subtitle, settings pill and how-it-works guide only decorate an
+        // empty Add screen. Once a video is analyzed they would starve the setup card (and
+        // its fixed Download action) of height on the compact portrait profile.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Add a video",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (setup == null) {
                 Text(
-                    "Save videos for offline",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "Download a supported video for offline playback.",
+                    "Paste a link, pick a quality, watch offline.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_wifi),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Text(
-                    "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }
@@ -572,12 +589,6 @@ private fun AddScreen(
             }
             else -> null
         }
-        Surface(
-            shape = RoundedCornerShape(AddCardRadius),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-        Column(Modifier.padding(AddCardPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
         OutlinedTextField(
             value = url,
             onValueChange = {
@@ -589,153 +600,191 @@ private fun AddScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Video URL") },
             leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
+            trailingIcon = if (url.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = {
+                            url = ""
+                            cancelSupersededAnalysis()
+                            setup = null
+                            status = null
+                        },
+                        enabled = !scheduling,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear link")
+                    }
+                }
+            } else {
+                null
+            },
             supportingText = supportingText,
             isError = errorStatus != null,
             singleLine = true,
-            shape = RoundedCornerShape(MidnightTransit.SmallRadius),
+            shape = RoundedCornerShape(AddFieldRadius),
             enabled = !scheduling,
         )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-        ) {
-            FilledTonalButton(
-                onClick = {
-                    val pasted = AddWorkflowPolicy.boundedClipboardText(clipboard.getText()?.text)
-                    val acceptedText = pasted.acceptedText
-                    if (acceptedText == null) {
-                        status = pasted.statusMessage
-                        statusIsError = true
-                    } else {
-                        cancelSupersededAnalysis()
-                        url = acceptedText
-                        setup = null
-                        status = pasted.statusMessage
-                        statusIsError = false
-                    }
-                },
-                enabled = !scheduling,
-                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = IconButtonPadding,
+        if (setup == null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
             ) {
-                Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Paste")
-            }
-            Button(
-                onClick = {
-                    val useCase = sourceAnalysisUseCase
-                    if (useCase == null) {
-                        status = sourceGatewayStartupError ?: "YouTube resolver is not ready. Try reopening the app."
-                        statusIsError = true
-                        return@Button
-                    }
-                    cancelSupersededAnalysis()
-                    val started = useCase.begin(url)
-                    if (started !is SourceAnalysisState.Loading) {
-                        status = sourceAnalysisStatusMessage(started)
-                        statusIsError = true
-                        setup = null
-                        return@Button
-                    }
-                    analyzing = true
-                    setup = null
-                    status = "Resolving source…"
-                    statusIsError = false
-                    analysisJob = scope.launch {
-                        val resolved = withContext(Dispatchers.IO) {
-                            useCase.analyzeBlocking(started.ticket)
-                        }
-                        if (resolved is SourceAnalysisState.Superseded) return@launch
-                        analyzing = false
-                        analysisJob = null
-                        if (resolved !is SourceAnalysisState.Resolved) {
-                            status = sourceAnalysisStatusMessage(resolved)
+                FilledTonalButton(
+                    onClick = {
+                        val pasted = AddWorkflowPolicy.boundedClipboardText(clipboard.getText()?.text)
+                        val acceptedText = pasted.acceptedText
+                        if (acceptedText == null) {
+                            status = pasted.statusMessage
                             statusIsError = true
-                            return@launch
+                        } else {
+                            cancelSupersededAnalysis()
+                            url = acceptedText
+                            setup = null
+                            status = pasted.statusMessage
+                            statusIsError = false
                         }
-                        val analysis = resolved.analysis
-                        val qualityLabels = AddWorkflowPolicy.qualityLabels(
-                            analysis.qualityOptions.map { it.label },
-                            analysis.qualityLabel,
-                        )
-                        val preferredQualityLabel = AddWorkflowPolicy.preferredQualityLabel(
-                            qualityLabels,
-                            settings.defaultQuality,
-                            analysis.qualityLabel,
-                        )
-                        val keyedQuality = qualityLabels.zip(analysis.qualityOptions)
-                        val qualityChoiceIdsByLabel =
-                            keyedQuality.associate { (label, option) -> label to option.choiceId }
-                        val qualityEstimatedBytesByLabel =
-                            keyedQuality.associate { (label, option) -> label to option.estimatedBytes }
-                        val qualitySeparateAudioByLabel =
-                            keyedQuality.associate { (label, option) -> label to option.separateAudio }
-                        val subtitleLabels = AddWorkflowPolicy.selectionKeys(
-                            analysis.subtitleOptions.map { option ->
-                                sourceSubtitleLabel(option.label, option.language, option.autoGenerated)
-                            },
-                        )
-                        val subtitleTrackIdsByLabel =
-                            subtitleLabels.zip(analysis.subtitleOptions).associate { (label, option) ->
-                                label to option.trackId
+                    },
+                    enabled = !scheduling,
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = IconButtonPadding,
+                ) {
+                    Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Paste")
+                }
+                Button(
+                    onClick = {
+                        val useCase = sourceAnalysisUseCase
+                        if (useCase == null) {
+                            status = sourceGatewayStartupError ?: "YouTube resolver is not ready. Try reopening the app."
+                            statusIsError = true
+                            return@Button
+                        }
+                        cancelSupersededAnalysis()
+                        val started = useCase.begin(url)
+                        if (started !is SourceAnalysisState.Loading) {
+                            status = sourceAnalysisStatusMessage(started)
+                            statusIsError = true
+                            setup = null
+                            return@Button
+                        }
+                        analyzing = true
+                        setup = null
+                        status = "Resolving source…"
+                        statusIsError = false
+                        analysisJob = scope.launch {
+                            val resolved = withContext(Dispatchers.IO) {
+                                useCase.analyzeBlocking(started.ticket)
                             }
-                        val audioLabels =
-                            AddWorkflowPolicy.selectionKeys(analysis.audioOptions.map { it.label })
-                        val audioFormatIdsByLabel =
-                            audioLabels.zip(analysis.audioOptions).associate { (label, option) ->
-                                label to option.formatId
+                            if (resolved is SourceAnalysisState.Superseded) return@launch
+                            analyzing = false
+                            analysisJob = null
+                            if (resolved !is SourceAnalysisState.Resolved) {
+                                status = sourceAnalysisStatusMessage(resolved)
+                                statusIsError = true
+                                return@launch
                             }
-                        val preferredSubtitleTrackId =
-                            if (settings.subtitleDefault == "None") null
-                            else analysis.subtitleOptions.firstOrNull { !it.autoGenerated }?.trackId
-                                ?: analysis.subtitleOptions.firstOrNull()?.trackId
-                        setup = DownloadSetupState(
-                            sourceUrl = analysis.sourceUrl,
-                            title = analysis.title,
-                            durationLabel = analysis.durationMs?.let(::formatSetupDuration)
-                                ?: "Unknown duration",
-                            qualityLabel = preferredQualityLabel,
-                            estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
-                                ?.let(::formatSetupBytes) ?: "Size unavailable",
-                            // A resolver with no executable quality/format choice
-                            // must not expose an enabled action that only fails on enqueue.
-                            readyForDownload = !qualityChoiceIdsByLabel[preferredQualityLabel].isNullOrBlank(),
-                            thumbnailUrl = analysis.thumbnailUrl,
-                            sourceProvider = analysis.sourceProvider,
-                            sourceMediaId = analysis.sourceMediaId,
-                            qualityOptions = qualityLabels,
-                            subtitleOptions = subtitleTrackIdsByLabel.keys.toList(),
-                            audioOptions = audioFormatIdsByLabel.keys.toList(),
-                            containerOptions = analysis.containerOptions,
-                            qualityChoiceIdsByLabel = qualityChoiceIdsByLabel,
-                            qualityEstimatedBytesByLabel = qualityEstimatedBytesByLabel,
-                            qualitySeparateAudioByLabel = qualitySeparateAudioByLabel,
-                            subtitleTrackIdsByLabel = subtitleTrackIdsByLabel,
-                            audioFormatIdsByLabel = audioFormatIdsByLabel,
-                            selectedQualityChoiceId = qualityChoiceIdsByLabel[preferredQualityLabel],
-                            selectedSubtitleTrackId = preferredSubtitleTrackId,
-                            selectedAudioFormatId = null,
-                        )
-                        status = null
+                            val analysis = resolved.analysis
+                            val qualityLabels = AddWorkflowPolicy.qualityLabels(
+                                analysis.qualityOptions.map { it.label },
+                                analysis.qualityLabel,
+                            )
+                            val preferredQualityLabel = AddWorkflowPolicy.preferredQualityLabel(
+                                qualityLabels,
+                                settings.defaultQuality,
+                                analysis.qualityLabel,
+                            )
+                            val keyedQuality = qualityLabels.zip(analysis.qualityOptions)
+                            val qualityChoiceIdsByLabel =
+                                keyedQuality.associate { (label, option) -> label to option.choiceId }
+                            val qualityEstimatedBytesByLabel =
+                                keyedQuality.associate { (label, option) -> label to option.estimatedBytes }
+                            val qualitySeparateAudioByLabel =
+                                keyedQuality.associate { (label, option) -> label to option.separateAudio }
+                            val subtitleLabels = AddWorkflowPolicy.selectionKeys(
+                                analysis.subtitleOptions.map { option ->
+                                    sourceSubtitleLabel(option.label, option.language, option.autoGenerated)
+                                },
+                            )
+                            val subtitleTrackIdsByLabel =
+                                subtitleLabels.zip(analysis.subtitleOptions).associate { (label, option) ->
+                                    label to option.trackId
+                                }
+                            val audioLabels =
+                                AddWorkflowPolicy.selectionKeys(analysis.audioOptions.map { it.label })
+                            val audioFormatIdsByLabel =
+                                audioLabels.zip(analysis.audioOptions).associate { (label, option) ->
+                                    label to option.formatId
+                                }
+                            val preferredSubtitleTrackId =
+                                if (settings.subtitleDefault == "None") null
+                                else analysis.subtitleOptions.firstOrNull { !it.autoGenerated }?.trackId
+                                    ?: analysis.subtitleOptions.firstOrNull()?.trackId
+                            setup = DownloadSetupState(
+                                sourceUrl = analysis.sourceUrl,
+                                title = analysis.title,
+                                durationLabel = analysis.durationMs?.let(::formatSetupDuration)
+                                    ?: "Unknown duration",
+                                qualityLabel = preferredQualityLabel,
+                                estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
+                                    ?.let(::formatSetupBytes) ?: "Size unavailable",
+                                // A resolver with no executable quality/format choice
+                                // must not expose an enabled action that only fails on enqueue.
+                                readyForDownload = !qualityChoiceIdsByLabel[preferredQualityLabel].isNullOrBlank(),
+                                thumbnailUrl = analysis.thumbnailUrl,
+                                sourceProvider = analysis.sourceProvider,
+                                sourceMediaId = analysis.sourceMediaId,
+                                qualityOptions = qualityLabels,
+                                subtitleOptions = subtitleTrackIdsByLabel.keys.toList(),
+                                audioOptions = audioFormatIdsByLabel.keys.toList(),
+                                containerOptions = analysis.containerOptions,
+                                qualityChoiceIdsByLabel = qualityChoiceIdsByLabel,
+                                qualityEstimatedBytesByLabel = qualityEstimatedBytesByLabel,
+                                qualitySeparateAudioByLabel = qualitySeparateAudioByLabel,
+                                subtitleTrackIdsByLabel = subtitleTrackIdsByLabel,
+                                audioFormatIdsByLabel = audioFormatIdsByLabel,
+                                selectedQualityChoiceId = qualityChoiceIdsByLabel[preferredQualityLabel],
+                                selectedSubtitleTrackId = preferredSubtitleTrackId,
+                                selectedAudioFormatId = null,
+                            )
+                            status = null
+                        }
+                    },
+                    enabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = TrailingIconButtonPadding,
+                ) {
+                    if (analyzing) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Analyzing…")
+                    } else {
+                        Text("Analyze")
+                        Spacer(Modifier.width(8.dp))
+                        Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                },
-                enabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
-                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = TrailingIconButtonPadding,
-            ) {
-                if (analyzing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Analyzing…")
-                } else {
-                    Text("Analyze")
-                    Spacer(Modifier.width(8.dp))
-                    Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }
-        }
+        if (setup == null) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_wifi),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
         }
         status?.takeUnless { statusIsError }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -744,7 +793,13 @@ private fun AddScreen(
             AddHowItWorks(Modifier.weight(1f))
         }
         setup?.let { setupState ->
-            DownloadSetupPreview(setupState, { advanced = true }, scheduling) {
+            DownloadSetupPreview(
+                setupState,
+                settings,
+                { setup = it },
+                { advanced = true },
+                scheduling,
+            ) {
                 if (scheduling) return@DownloadSetupPreview
                 val gateway = downloadControlGateway
                 if (gateway == null) {
@@ -808,89 +863,273 @@ private fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = wh
 
 private fun formatSetupDuration(durationMs: Long): String { val seconds = durationMs / 1000; return "%d:%02d".format(seconds / 60, seconds % 60) }
 private fun formatSetupBytes(bytes: Long): String = if (bytes >= 1024L * 1024L) "%.1f MB".format(bytes.toDouble() / (1024.0 * 1024.0)) else "$bytes bytes"
+private fun setupProviderLabel(provider: String?): String? {
+    val clean = provider?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (clean.equals("youtube", ignoreCase = true)) "YouTube" else clean.replaceFirstChar { it.uppercase() }
+}
+
+/** At most [SetupVisibleQualityChoices] quality choices fit a 320 dp segmented row; the rest live on the options page. */
+private fun visibleQualityChoices(options: List<String>, selected: String): List<String> {
+    if (options.size <= SetupVisibleQualityChoices) return options
+    val head = options.take(SetupVisibleQualityChoices)
+    return if (selected in head || selected !in options) head else head.dropLast(1) + selected
+}
+
 @Composable
 private fun ColumnScope.DownloadSetupPreview(
     setup: DownloadSetupState,
+    settings: AppSettingsSnapshot,
+    onSetupChange: (DownloadSetupState) -> Unit,
     onOptions: () -> Unit,
     isScheduling: Boolean,
     onDownload: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().weight(1f),
-        verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+    // ADR 0005: the card is the only flexible region; the size line and Download stay fixed.
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        SetupPreviewCard(setup, onSetupChange, onOptions, isScheduling)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+        Text(
+            if (setup.estimatedSizeLabel == "Size unavailable") setup.estimatedSizeLabel else "About ${setup.estimatedSizeLabel}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Button(
+        onClick = onDownload,
+        enabled = !isScheduling && setup.readyForDownload && !setup.selectedQualityChoiceId.isNullOrBlank(),
+        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 56.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("Download", style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SetupPreviewCard(
+    setup: DownloadSetupState,
+    onSetupChange: (DownloadSetupState) -> Unit,
+    onOptions: () -> Unit,
+    isScheduling: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // ADR 0005: measured, not estimated. The details render in full unless they really do not
+        // fit the height this card is given; only then do they switch (once) to the compact form.
+        // The thumbnail only takes height that is left over, and only when that is enough to read.
+        var compact by remember(maxHeight, fontScale, setup.title, setup.subtitleOptions.isEmpty()) { mutableStateOf(false) }
+        Surface(
+            shape = RoundedCornerShape(SetupCardRadius),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(MidnightTransit.LargeRadius),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "Download setup",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        SourceMetadataPolicy.title(SourceMetadataPolicy.diagnostic(setup.title)),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        "${setup.durationLabel} · ${AddWorkflowPolicy.displayLabel(setup.qualityLabel)} · ${setup.estimatedSizeLabel}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    setup.thumbnailUrl?.let { SetupThumbnailPreview(it) }
-                    Text(
-                        "Quality options: ${AddWorkflowPolicy.displaySummary(setup.qualityOptions, setup.qualityLabel)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    val sourceIdentity = listOfNotNull(setup.sourceProvider, setup.sourceMediaId)
-                        .takeIf { it.isNotEmpty() }
-                        ?.joinToString(" / ")
-                    Text(
-                        "Source: ${SourceMetadataPolicy.diagnostic(sourceIdentity ?: setup.sourceUrl)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "Canonical URL: ${SourceMetadataPolicy.diagnostic(setup.sourceUrl)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Layout(
+                content = {
+                    if (!compact) {
+                        Box(Modifier.layoutId(SetupCardThumbnailId)) {
+                            SetupThumbnail(setup.thumbnailUrl, Modifier.fillMaxSize())
+                            DurationBadge(setup.durationLabel, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                        }
+                    }
+                    Column(Modifier.layoutId(SetupCardDetailsId).padding(16.dp)) {
+                        SetupCardDetails(setup, compact, onSetupChange, onOptions, isScheduling)
+                    }
+                },
+            ) { measurables, constraints ->
+                val width = constraints.maxWidth
+                val details = measurables.first { it.layoutId == SetupCardDetailsId }
+                    .measure(Constraints(minWidth = width, maxWidth = width))
+                if (!compact && details.height > constraints.maxHeight) compact = true
+                val room = constraints.maxHeight - details.height
+                val thumbnailCap = minOf(SetupThumbnailMaxHeight.roundToPx(), width * 9 / 16)
+                val thumbnail = measurables.firstOrNull { it.layoutId == SetupCardThumbnailId }
+                    ?.takeIf { room >= SetupThumbnailMinHeight.roundToPx() }
+                    ?.measure(Constraints.fixed(width, minOf(room, thumbnailCap)))
+                val thumbnailHeight = thumbnail?.height ?: 0
+                layout(width, minOf(thumbnailHeight + details.height, constraints.maxHeight)) {
+                    thumbnail?.place(0, 0)
+                    details.place(0, thumbnailHeight)
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+    }
+}
+
+private const val SetupCardThumbnailId = "setup-thumbnail"
+private const val SetupCardDetailsId = "setup-details"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColumnScope.SetupCardDetails(
+    setup: DownloadSetupState,
+    compact: Boolean,
+    onSetupChange: (DownloadSetupState) -> Unit,
+    onOptions: () -> Unit,
+    isScheduling: Boolean,
+) {
+    if (!compact && setup.readyForDownload) {
+        ReadyToDownloadBadge(Modifier.padding(bottom = 8.dp))
+    }
+    Text(
+        SourceMetadataPolicy.title(SourceMetadataPolicy.diagnostic(setup.title)),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = if (compact) 1 else 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (!compact) {
+        Text(
+            listOfNotNull(setupProviderLabel(setup.sourceProvider), setup.durationLabel).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // On compact screens the readiness badge takes the section label's place in
+        // this row, which the Options button already makes touch-target tall.
+        if (compact && setup.readyForDownload) {
+            ReadyToDownloadBadge()
+        } else {
+            Text(
+                "QUALITY",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(
+            onClick = onOptions,
+            enabled = !isScheduling,
+            contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
-            OutlinedButton(
-                onClick = onOptions,
-                enabled = !isScheduling,
-                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = IconButtonPadding,
-            ) {
-                Icon(painterResource(R.drawable.ic_tune), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Options")
-            }
-            Button(
-                onClick = onDownload,
-                enabled = !isScheduling && setup.readyForDownload && !setup.selectedQualityChoiceId.isNullOrBlank(),
-                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                contentPadding = IconButtonPadding,
-            ) {
-                Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Download")
-            }
+            Icon(painterResource(R.drawable.ic_tune), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Options")
         }
     }
+    val choices = visibleQualityChoices(setup.qualityOptions, setup.qualityLabel)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        choices.forEachIndexed { index, quality ->
+            SegmentedButton(
+                selected = quality == setup.qualityLabel,
+                onClick = {
+                    onSetupChange(
+                        setupWithQuality(setup, quality).copy(
+                            selectedAudioFormatId = if (setup.qualitySeparateAudioByLabel[quality] == true) {
+                                setup.selectedAudioFormatId
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                },
+                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                enabled = !isScheduling,
+                modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                label = {
+                    Text(
+                        AddWorkflowPolicy.displayLabel(quality),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
+    if (setup.subtitleOptions.isNotEmpty()) {
+        val selectedLabel = setup.subtitleTrackIdsByLabel.entries
+            .firstOrNull { it.value == setup.selectedSubtitleTrackId }?.key
+        val subtitlesOn = setup.selectedSubtitleTrackId != null
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_subtitles),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(Modifier.weight(1f)) {
+                Text("Subtitles", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    selectedLabel?.let(AddWorkflowPolicy::displayLabel)
+                        ?: if (subtitlesOn) "On" else "Off",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(
+                checked = subtitlesOn,
+                onCheckedChange = { on ->
+                    val trackId = if (on) {
+                        setup.subtitleTrackIdsByLabel[setup.subtitleOptions.first()]
+                    } else {
+                        null
+                    }
+                    onSetupChange(setup.copy(selectedSubtitleTrackId = trackId))
+                },
+                enabled = !isScheduling,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadyToDownloadBadge(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = modifier,
+    ) {
+        Row(
+            Modifier.padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(14.dp))
+            Text("Ready to download", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DurationBadge(label: String, modifier: Modifier = Modifier) {
+    Text(
+        label,
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+    )
 }
 @Composable
 private fun AdvancedDownloadOptions(
@@ -988,6 +1227,19 @@ private fun AdvancedDownloadOptions(
                 AddWorkflowPolicy.displaySummary(edited.containerOptions, "No compatible container"),
             )
             Text("Container follows the selected source quality; conversion and mux-only paths are not offered.")
+            val sourceIdentity = listOfNotNull(edited.sourceProvider, edited.sourceMediaId)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(" / ")
+            Text(
+                "Source: ${SourceMetadataPolicy.diagnostic(sourceIdentity ?: edited.sourceUrl)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Canonical URL: ${SourceMetadataPolicy.diagnostic(edited.sourceUrl)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Button(
             onClick = { onApply(edited) },
@@ -995,42 +1247,57 @@ private fun AdvancedDownloadOptions(
         ) { Text("Apply options") }
     }
 }
+/**
+ * Fills its parent with the real setup thumbnail when one decodes, otherwise a tinted
+ * gradient placeholder (the tint is decorative, so it is the one hard-coded colour here).
+ */
 @Composable
-private fun SetupThumbnailPreview(thumbnailUrl: String) {
+private fun SetupThumbnail(thumbnailUrl: String?, modifier: Modifier = Modifier) {
     val accepted = SetupThumbnailPolicy.acceptedUrl(thumbnailUrl)
     val bitmap by produceState<android.graphics.Bitmap?>(null, accepted) {
         value = if (accepted == null) null else withContext(Dispatchers.IO) {
             loadBoundedSetupThumbnail(accepted)
         }
     }
-    Text(
-        "Thumbnail preview",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     val loaded = bitmap
-    val thumbnailShape = RoundedCornerShape(MidnightTransit.SmallRadius)
     if (loaded == null) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(thumbnailShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
+        BoxWithConstraints(
+            modifier.background(SetupPlaceholderBase).semantics { contentDescription = "Preview unavailable" },
         ) {
-            Text(
-                "Preview unavailable",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val w = constraints.maxWidth.toFloat()
+            val h = constraints.maxHeight.toFloat()
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        listOf(SetupPlaceholderGlowA, Color.Transparent),
+                        center = Offset(w * 0.3f, h * 0.35f),
+                        radius = maxOf(w, h) * 0.5f,
+                    ),
+                ),
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        listOf(SetupPlaceholderGlowB, Color.Transparent),
+                        center = Offset(w * 0.8f, h * 0.75f),
+                        radius = maxOf(w, h) * 0.45f,
+                    ),
+                ),
             )
         }
     } else {
         Image(
             bitmap = loaded.asImageBitmap(),
             contentDescription = "Video thumbnail",
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(thumbnailShape),
+            modifier = modifier,
             contentScale = ContentScale.Crop,
         )
     }
 }
+
+private val SetupPlaceholderBase = Color(0xFF2A3550)
+private val SetupPlaceholderGlowA = Color(0xFF5B76B5)
+private val SetupPlaceholderGlowB = Color(0xFF276F68)
 
 private fun loadBoundedSetupThumbnail(url: String): android.graphics.Bitmap? = runCatching {
     val connection = URL(url).openConnection() as HttpURLConnection

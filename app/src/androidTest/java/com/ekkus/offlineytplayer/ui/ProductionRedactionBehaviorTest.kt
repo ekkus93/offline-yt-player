@@ -12,6 +12,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -250,7 +251,7 @@ class ProductionRedactionBehaviorTest {
         } }
         compose.onNodeWithText("Download $sanitizedUrl").assertIsDisplayed()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Pause").performClick()
+        compose.onNodeWithContentDescription("Pause").performClick()
         compose.runOnIdle { assertEquals(listOf("job-1"), controls.pausedJobIds) }
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
     }

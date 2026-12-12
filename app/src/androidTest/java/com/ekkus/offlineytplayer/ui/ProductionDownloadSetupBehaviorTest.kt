@@ -53,9 +53,9 @@ class ProductionDownloadSetupBehaviorTest {
         compose.runOnIdle {
             assertEquals(listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), source.analyzedUrls)
         }
-        compose.onNodeWithText("Download setup").assertIsDisplayed()
+        compose.onNodeWithText("Ready to download").assertIsDisplayed()
         compose.onNodeWithText("Fixture source").assertIsDisplayed()
-        compose.onNodeWithText("0:42 · 720p · 12.0 MB").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("About 12.0 MB").assertIsDisplayed()
         compose.onNodeWithText("Options").performClick()
         // Choices scroll in the bounded options list (ADR 0005 allows long
         // collections to scroll); Back and Apply options stay fixed.
@@ -66,7 +66,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.onNodeWithText("Select English").performScrollTo().performClick()
         compose.onNodeWithText("Select Audio only").performScrollTo().performClick()
         compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
-        compose.onNodeWithText("0:42 · Audio only · 2.0 MB").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("About 2.0 MB").assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { controls.enqueuedJobIds.isNotEmpty() }
         compose.runOnIdle {
@@ -105,9 +105,9 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Sensitive source").assertIsDisplayed() }.isSuccess
         }
-        // Setup details live in the bounded, scrollable detail region above the
-        // fixed Options/Download actions; on the compact CI profile they can sit
-        // below that region's fold.
+        // Source identity details live at the bottom of the bounded, scrollable
+        // options list.
+        compose.onNodeWithText("Options").performClick()
         compose.onNodeWithText("Canonical URL: https://youtu.be/dQw4w9WgXcQ?REDACTED")
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Source: fixture / https://example.test/id?REDACTED")
@@ -164,7 +164,8 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Sensitive provider options").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Quality options: 720p https://example.test/quality?REDACTED")
+        // The quality choice renders as a segmented-button label on the setup card.
+        compose.onNodeWithText("720p https://example.test/quality?REDACTED")
             .assertExists()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
         compose.onNodeWithText("Options").performClick()
@@ -215,7 +216,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("No compatible format fixture").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Download setup").assertIsDisplayed()
+        compose.onNodeWithText("Options").assertIsDisplayed()
         compose.onNodeWithText("Download").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(emptyList<String>(), controls.enqueuedJobIds) }
     }
