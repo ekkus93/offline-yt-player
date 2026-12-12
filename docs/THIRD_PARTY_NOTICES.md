@@ -49,6 +49,13 @@ It is a dependency inventory for engineering, release, and legal review; it does
 | `core/Cargo.toml` | `dev-dependencies` | `tiny_http` | `0.12` |
 | `tools/uniffi-bindgen/Cargo.toml` | `dependencies` | `uniffi` | `0.31` |
 
+## Bundled assets in `app/src/main/res`
+
+| Asset | Description | Source | Licence | Licence text |
+| --- | --- | --- | --- | --- |
+| `res/font/manrope.ttf` | Manrope variable font (wght 200-800), The Manrope Project Authors | https://github.com/google/fonts/tree/main/ofl/manrope | SIL Open Font License 1.1 | `docs/licenses/Manrope-OFL-1.1.txt` |
+| `res/drawable/` `ic_add_circle.xml`, `ic_add_circle_fill1.xml`, `ic_check.xml`, `ic_content_paste.xml`, `ic_download.xml`, `ic_download_fill1.xml`, `ic_link.xml`, `ic_settings.xml`, `ic_settings_fill1.xml`, `ic_tune.xml`, `ic_video_library.xml`, `ic_video_library_fill1.xml`, `ic_wifi.xml` | Material Symbols (Outlined, 24px), Google | https://github.com/google/material-design-icons | Apache License 2.0 | `docs/licenses/Material-Symbols-Apache-2.0.txt` |
+
 ## Review policy
 
 Dependency additions or version changes must keep this file reconciled and must pass the supply-chain workflow. Advisory or license exceptions must be documented in `docs/SUPPLY_CHAIN_POLICY.md` before release qualification.

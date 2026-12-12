@@ -54,6 +54,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import com.ekkus.offlineytplayer.R
 
 internal enum class LibraryLayout { List, Grid }
 internal enum class DownloadUiState { Active, Paused, Failed, Completed, Canceled }
@@ -517,6 +527,7 @@ private fun formatLibraryDuration(durationMs: Long): String {
     return "%d:%02d".format(seconds / 60L, seconds % 60L)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadsScreen(
     state: DownloadsScreenState = DownloadsScreenState.Unavailable("Downloads repository is not connected yet; no empty-queue claim is being made."),
@@ -528,14 +539,28 @@ internal fun DownloadsScreen(
     val rows = (state as? DownloadsScreenState.Ready)?.rows.orEmpty()
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
     Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+        // Material 3 filter chips wrap onto extra lines (never scroll sideways, ADR 0005).
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             DownloadScreenPolicy.Filters.forEach { value ->
-                OutlinedButton(onClick = { filter = value }, enabled = state is DownloadsScreenState.Ready, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) {
-                    Text(if (filter == value) "[$value]" else value)
-                }
+                val selected = filter == value
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = value },
+                    label = { Text(value) },
+                    enabled = state is DownloadsScreenState.Ready,
+                    leadingIcon = if (selected) {
+                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                )
             }
         }
-        message?.let { Text(it) }
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         when (state) {
             DownloadsScreenState.Loading -> RepositoryStatus("Loading download queue state…")
             is DownloadsScreenState.Unavailable -> RepositoryStatus(SourceMetadataPolicy.diagnostic(state.reason))
@@ -580,16 +605,37 @@ internal fun DownloadsScreen(
         }
     }
 }
+/** Narrow horizontal padding so three row actions fit side by side at 320 dp. */
+private val CompactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+
 @Composable private fun DownloadRow(row: DownloadRowModel, onAction: (DownloadRowAction) -> Unit, onDetails: (DownloadRowModel) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-        Text(SourceMetadataPolicy.title(row.title))
-        Text(DownloadScreenPolicy.detail(row))
-        row.error?.let { Text("Error: ${SourceMetadataPolicy.diagnostic(it)}") }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(SourceMetadataPolicy.title(row.title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            DownloadScreenPolicy.detail(row),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        row.error?.let {
+            Text(
+                "Error: ${SourceMetadataPolicy.diagnostic(it)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DownloadScreenPolicy.legalActions(row).forEach { action ->
-                OutlinedButton(onClick = { onAction(action) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text(action.name) }
+                OutlinedButton(
+                    onClick = { onAction(action) },
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                ) { Text(action.name, maxLines = 1) }
             }
-            OutlinedButton(onClick = { onDetails(row) }, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Details") }
+            OutlinedButton(
+                onClick = { onDetails(row) },
+                modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                contentPadding = CompactButtonPadding,
+            ) { Text("Details", maxLines = 1) }
         }
     }
 }

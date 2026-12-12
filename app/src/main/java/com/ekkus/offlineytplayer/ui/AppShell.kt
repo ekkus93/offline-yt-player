@@ -74,8 +74,32 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import androidx.annotation.DrawableRes
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import com.ekkus.offlineytplayer.R
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
 
-internal enum class AppDestination(val label: String, val accessibilityLabel: String) { Library("Library", "Open offline library"), Downloads("Downloads", "Open downloads"), Add("Add", "Add a video"), Settings("Settings", "Open settings") }
+internal enum class AppDestination(
+    val label: String,
+    val accessibilityLabel: String,
+    @param:DrawableRes val icon: Int,
+    @param:DrawableRes val selectedIcon: Int,
+) {
+    Library("Library", "Open offline library", R.drawable.ic_video_library, R.drawable.ic_video_library_fill1),
+    Downloads("Downloads", "Open downloads", R.drawable.ic_download, R.drawable.ic_download_fill1),
+    Add("Add", "Add a video", R.drawable.ic_add_circle, R.drawable.ic_add_circle_fill1),
+    Settings("Settings", "Open settings", R.drawable.ic_settings, R.drawable.ic_settings_fill1),
+}
 internal enum class SettingsSection(val label: String) { Downloads("Downloads"), Playback("Playback"), Storage("Storage"), Appearance("Appearance"), About("About") }
 
 @Composable
@@ -148,7 +172,7 @@ internal fun OfflineYTPlayerApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { Box(Modifier.sizeIn(minWidth = MidnightTransit.MinimumTouchTarget, minHeight = MidnightTransit.MinimumTouchTarget).semantics { contentDescription = item.accessibilityLabel }, contentAlignment = Alignment.Center) { Text(item.label.take(1)) } }, label = { Text(item.label) }) } } }, content = content) }
+@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { Box(Modifier.sizeIn(minWidth = MidnightTransit.MinimumTouchTarget, minHeight = MidnightTransit.MinimumTouchTarget).semantics { contentDescription = item.accessibilityLabel }, contentAlignment = Alignment.Center) { Icon(painterResource(if (destination == item) item.selectedIcon else item.icon), contentDescription = null) } }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
 @Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
 @Composable
 private fun SettingsScreen(
@@ -279,10 +303,28 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
     cleanupError?.let { Text(it) }
 }
 private fun formatStorageBytes(bytes: Long): String = when { bytes >= 1024L * 1024L * 1024L -> "%.1f GB".format(bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)); bytes >= 1024L * 1024L -> "%.1f MB".format(bytes.toDouble() / (1024.0 * 1024.0)); bytes >= 1024L -> "%.1f KB".format(bytes.toDouble() / 1024.0); else -> "$bytes B" }
-@Composable private fun SettingValue(label: String, value: String) { Row(Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label); Text(value, textAlign = TextAlign.End) } }
+@Composable private fun SettingValue(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+        )
+    }
+}
 @Composable private fun SettingToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) { Row(Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text(label); Switch(checked = checked, onCheckedChange = onCheckedChange) } }
 private fun nextPlaybackSettingSpeed(current: Float): Float = when { current < 1f -> 1f; current < 1.25f -> 1.25f; current < 1.5f -> 1.5f; current < 2f -> 2f; else -> 0.75f }
 private fun nextAppearanceSetting(current: AppearanceSetting): AppearanceSetting = when (current) { AppearanceSetting.System -> AppearanceSetting.Light; AppearanceSetting.Light -> AppearanceSetting.Dark; AppearanceSetting.Dark -> AppearanceSetting.System }
+
+/** Material 3 icon-button padding, narrowed so two icon buttons fit side by side at 320 dp. */
+private val IconButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
 
 @Composable
 private fun AddScreen(
@@ -341,8 +383,26 @@ private fun AddScreen(
         // ADR 0005: the intro and help lines only guide an empty Add screen. Once a
         // video is analyzed they would starve the setup details (and their fixed
         // Options/Download actions) of height on the compact portrait profile.
-        if (setup == null) Text("Download a supported video for offline playback.")
-        Text("Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}")
+        if (setup == null) {
+            Text(
+                "Download a supported video for offline playback.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                painterResource(R.drawable.ic_wifi),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (sourceGateway == null && sourceGatewayStartupError != null) {
             Text(sourceGatewayStartupError)
         }
@@ -356,6 +416,7 @@ private fun AddScreen(
             },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Video URL") },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
             singleLine = true,
             enabled = !scheduling,
         )
@@ -378,7 +439,12 @@ private fun AddScreen(
                 },
                 enabled = !scheduling,
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Paste") }
+                contentPadding = IconButtonPadding,
+            ) {
+                Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Paste")
+            }
             Button(
                 onClick = {
                     val useCase = sourceAnalysisUseCase
@@ -477,8 +543,14 @@ private fun AddScreen(
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
             ) { Text(if (analyzing) "Analyzing…" else "Analyze") }
         }
-        if (setup == null) Text("Supports recognized YouTube video URLs. Playlists and channel pages are not supported.")
-        status?.let { Text(it) }
+        if (setup == null) {
+            Text(
+                "Supports recognized YouTube video URLs. Playlists and channel pages are not supported.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         setup?.let { setupState ->
             DownloadSetupPreview(setupState, { advanced = true }, scheduling) {
                 if (scheduling) return@DownloadSetupPreview
@@ -552,18 +624,49 @@ private fun ColumnScope.DownloadSetupPreview(
     ) {
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
         ) {
-            Text("Download setup")
-            Text(SourceMetadataPolicy.title(SourceMetadataPolicy.diagnostic(setup.title)))
-            val sourceIdentity = listOfNotNull(setup.sourceProvider, setup.sourceMediaId)
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString(" / ")
-            Text("Source: ${SourceMetadataPolicy.diagnostic(sourceIdentity ?: setup.sourceUrl)}")
-            Text("Canonical URL: ${SourceMetadataPolicy.diagnostic(setup.sourceUrl)}")
-            setup.thumbnailUrl?.let { SetupThumbnailPreview(it) }
-            Text("Quality options: ${AddWorkflowPolicy.displaySummary(setup.qualityOptions, setup.qualityLabel)}")
-            Text("${setup.durationLabel} · ${AddWorkflowPolicy.displayLabel(setup.qualityLabel)} · ${setup.estimatedSizeLabel}")
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(MidnightTransit.LargeRadius),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Download setup",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        SourceMetadataPolicy.title(SourceMetadataPolicy.diagnostic(setup.title)),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        "${setup.durationLabel} · ${AddWorkflowPolicy.displayLabel(setup.qualityLabel)} · ${setup.estimatedSizeLabel}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    setup.thumbnailUrl?.let { SetupThumbnailPreview(it) }
+                    Text(
+                        "Quality options: ${AddWorkflowPolicy.displaySummary(setup.qualityOptions, setup.qualityLabel)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val sourceIdentity = listOfNotNull(setup.sourceProvider, setup.sourceMediaId)
+                        .takeIf { it.isNotEmpty() }
+                        ?.joinToString(" / ")
+                    Text(
+                        "Source: ${SourceMetadataPolicy.diagnostic(sourceIdentity ?: setup.sourceUrl)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "Canonical URL: ${SourceMetadataPolicy.diagnostic(setup.sourceUrl)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -573,12 +676,22 @@ private fun ColumnScope.DownloadSetupPreview(
                 onClick = onOptions,
                 enabled = !isScheduling,
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Options") }
+                contentPadding = IconButtonPadding,
+            ) {
+                Icon(painterResource(R.drawable.ic_tune), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Options")
+            }
             Button(
                 onClick = onDownload,
                 enabled = !isScheduling && setup.readyForDownload && !setup.selectedQualityChoiceId.isNullOrBlank(),
                 modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            ) { Text("Download") }
+                contentPadding = IconButtonPadding,
+            ) {
+                Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Download")
+            }
         }
     }
 }
@@ -693,18 +806,30 @@ private fun SetupThumbnailPreview(thumbnailUrl: String) {
             loadBoundedSetupThumbnail(accepted)
         }
     }
-    Text("Thumbnail preview")
+    Text(
+        "Thumbnail preview",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     val loaded = bitmap
+    val thumbnailShape = RoundedCornerShape(MidnightTransit.SmallRadius)
     if (loaded == null) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(thumbnailShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
-        ) { Text("Preview unavailable") }
+        ) {
+            Text(
+                "Preview unavailable",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     } else {
         Image(
             bitmap = loaded.asImageBitmap(),
             contentDescription = "Video thumbnail",
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(thumbnailShape),
             contentScale = ContentScale.Crop,
         )
     }

@@ -34,6 +34,7 @@ import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.compose.ui.test.isSelected
 
 class ProductionComposeLayoutAccessibilityTest {
     @get:Rule
@@ -123,7 +124,8 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        assertInsideRoot(compose.onNodeWithText("[All]"))
+        // The selected filter is a Material 3 FilterChip (selected state), not bracketed text.
+        assertInsideRoot(compose.onNode(hasText("All") and isSelected()))
         assertInsideRoot(compose.onNodeWithText("Paused"))
         assertInsideRoot(compose.onNodeWithText("Completed"))
         assertInsideRoot(compose.onNodeWithText("Pause"))

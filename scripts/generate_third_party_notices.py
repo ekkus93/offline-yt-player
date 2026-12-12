@@ -19,6 +19,23 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 NOTICE_PATH = ROOT / "docs" / "THIRD_PARTY_NOTICES.md"
 ANDROID_CATALOG = ROOT / "gradle" / "libs.versions.toml"
+APP_RES = ROOT / "app" / "src" / "main" / "res"
+# Bundled non-code assets: every font and Material Symbol drawable shipped in
+# the APK must be listed here with its source and licence, or generation fails.
+BUNDLED_FONTS = {
+    "manrope.ttf": (
+        "Manrope variable font (wght 200-800), The Manrope Project Authors",
+        "https://github.com/google/fonts/tree/main/ofl/manrope",
+        "SIL Open Font License 1.1",
+        "docs/licenses/Manrope-OFL-1.1.txt",
+    ),
+}
+MATERIAL_SYMBOLS = (
+    "Material Symbols (Outlined, 24px), Google",
+    "https://github.com/google/material-design-icons",
+    "Apache License 2.0",
+    "docs/licenses/Material-Symbols-Apache-2.0.txt",
+)
 RUST_MANIFESTS = [
     ROOT / "core" / "Cargo.toml",
     ROOT / "tools" / "uniffi-bindgen" / "Cargo.toml",
@@ -107,6 +124,26 @@ def generate() -> str:
             deps = data.get(scope, {})
             for name in sorted(deps):
                 lines.append(f"| `{rel}` | `{scope}` | `{name}` | `{rust_version(deps[name])}` |")
+
+    lines.extend([
+        "",
+        "## Bundled assets in `app/src/main/res`",
+        "",
+        "| Asset | Description | Source | Licence | Licence text |",
+        "| --- | --- | --- | --- | --- |",
+    ])
+    fonts = sorted(p.name for p in (APP_RES / "font").glob("*") if p.is_file())
+    unknown = [name for name in fonts if name not in BUNDLED_FONTS]
+    if unknown:
+        raise SystemExit(f"Unrecorded bundled font(s): {', '.join(unknown)}; add them to BUNDLED_FONTS")
+    for name in fonts:
+        description, source, licence, text = BUNDLED_FONTS[name]
+        lines.append(f"| `res/font/{name}` | {description} | {source} | {licence} | `{text}` |")
+    symbols = sorted(p.name for p in (APP_RES / "drawable").glob("ic_*.xml"))
+    if symbols:
+        description, source, licence, text = MATERIAL_SYMBOLS
+        listed = ", ".join(f"`{name}`" for name in symbols)
+        lines.append(f"| `res/drawable/` {listed} | {description} | {source} | {licence} | `{text}` |")
 
     lines.extend([
         "",

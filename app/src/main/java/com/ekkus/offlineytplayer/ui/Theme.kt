@@ -8,6 +8,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import com.ekkus.offlineytplayer.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -15,16 +19,16 @@ import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import kotlin.math.pow
 
 object MidnightTransit {
-    val Background = Color(0xFF0B0F17)
-    val Surface = Color(0xFF141B25)
-    val SurfaceElevated = Color(0xFF1C2633)
-    val TextPrimary = Color(0xFFF3F6FA)
-    val TextSecondary = Color(0xFFA8B3C2)
-    val Primary = Color(0xFF7AA2FF)
-    val Accent = Color(0xFF39D0C7)
+    val Background = Color(0xFF121319)
+    val Surface = Color(0xFF1E1F25)
+    val SurfaceElevated = Color(0xFF282A2F)
+    val TextPrimary = Color(0xFFE1E2EA)
+    val TextSecondary = Color(0xFFC3C6D5)
+    val Primary = Color(0xFFB4C5FE)
+    val Accent = Color(0xFF79D6CF)
     val Success = Color(0xFF4FD1A1)
     val Warning = Color(0xFFF2B66D)
-    val Error = Color(0xFFFF6B7A)
+    val Error = Color(0xFFFEB4A6)
     val DisabledContent = TextSecondary.copy(alpha = 0.38f)
     val DisabledContainer = TextSecondary.copy(alpha = 0.12f)
     val PressedOverlay = TextPrimary.copy(alpha = 0.12f)
@@ -37,43 +41,116 @@ object MidnightTransit {
     val MinimumTouchTarget = 48.dp
 }
 
+// Full Material 3 role sets, generated from the brand hues (transit blue
+// #7AA2FF primary, teal #39D0C7 tertiary, blue-tinted neutrals) as tonal
+// palettes; see docs/VISUAL_DESIGN_2026-12-11.md. Every role is explicit so
+// no component falls back to Material's baseline purple.
 private val DarkColors = darkColorScheme(
-    primary = MidnightTransit.Primary,
-    secondary = MidnightTransit.Accent,
-    background = MidnightTransit.Background,
-    surface = MidnightTransit.Surface,
-    surfaceVariant = MidnightTransit.SurfaceElevated,
-    onPrimary = MidnightTransit.Background,
-    onSecondary = MidnightTransit.Background,
-    onBackground = MidnightTransit.TextPrimary,
-    onSurface = MidnightTransit.TextPrimary,
-    onSurfaceVariant = MidnightTransit.TextSecondary,
-    error = MidnightTransit.Error,
-    errorContainer = MidnightTransit.ErrorContainer,
-    onError = MidnightTransit.Background,
-    onErrorContainer = MidnightTransit.TextPrimary,
+    primary = Color(0xFFB4C5FE),
+    onPrimary = Color(0xFF013063),
+    primaryContainer = Color(0xFF01468C),
+    onPrimaryContainer = Color(0xFFDBE1FF),
+    inversePrimary = Color(0xFF2B5DAB),
+    secondary = Color(0xFFBFC5E3),
+    onSecondary = Color(0xFF283047),
+    secondaryContainer = Color(0xFF3F465F),
+    onSecondaryContainer = Color(0xFFDBE1FF),
+    tertiary = Color(0xFF79D6CF),
+    onTertiary = Color(0xFF003734),
+    tertiaryContainer = Color(0xFF03504C),
+    onTertiaryContainer = Color(0xFF95F3EB),
+    error = Color(0xFFFEB4A6),
+    onError = Color(0xFF680102),
+    errorContainer = Color(0xFF8E1312),
+    onErrorContainer = Color(0xFFFFDBD3),
+    background = Color(0xFF121319),
+    onBackground = Color(0xFFE1E2EA),
+    surface = Color(0xFF121319),
+    onSurface = Color(0xFFE1E2EA),
+    surfaceVariant = Color(0xFF434653),
+    onSurfaceVariant = Color(0xFFC3C6D5),
+    surfaceTint = Color(0xFFB4C5FE),
+    inverseSurface = Color(0xFFE1E2EA),
+    inverseOnSurface = Color(0xFF2F3036),
+    outline = Color(0xFF8D909E),
+    outlineVariant = Color(0xFF434653),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF38393F),
+    surfaceDim = Color(0xFF121319),
+    surfaceContainerLowest = Color(0xFF0C0E15),
+    surfaceContainerLow = Color(0xFF1A1B21),
+    surfaceContainer = Color(0xFF1E1F25),
+    surfaceContainerHigh = Color(0xFF282A2F),
+    surfaceContainerHighest = Color(0xFF33343A),
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF315AA8),
-    secondary = Color(0xFF006B66),
-    background = Color(0xFFF7F9FC),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFE8EDF4),
-    onBackground = Color(0xFF101722),
-    onSurface = Color(0xFF101722),
-    onSurfaceVariant = Color(0xFF536174),
-    error = Color(0xFFBA1A1A),
+    primary = Color(0xFF2B5DAB),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDBE1FF),
+    onPrimaryContainer = Color(0xFF011B3D),
+    inversePrimary = Color(0xFFB4C5FE),
+    secondary = Color(0xFF565D77),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDBE1FF),
+    onSecondaryContainer = Color(0xFF121B30),
+    tertiary = Color(0xFF046A65),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF95F3EB),
+    onTertiaryContainer = Color(0xFF00201E),
+    error = Color(0xFFAC3327),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDBD3),
+    onErrorContainer = Color(0xFF380C01),
+    background = Color(0xFFF8F9FF),
+    onBackground = Color(0xFF1A1B21),
+    surface = Color(0xFFF8F9FF),
+    onSurface = Color(0xFF1A1B21),
+    surfaceVariant = Color(0xFFDFE2F1),
+    onSurfaceVariant = Color(0xFF434653),
+    surfaceTint = Color(0xFF2B5DAB),
+    inverseSurface = Color(0xFF2F3036),
+    inverseOnSurface = Color(0xFFEFF0F8),
+    outline = Color(0xFF747684),
+    outlineVariant = Color(0xFFC3C6D5),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFFF8F9FF),
+    surfaceDim = Color(0xFFD8DAE1),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF2F3FB),
+    surfaceContainer = Color(0xFFECEDF5),
+    surfaceContainerHigh = Color(0xFFE6E8EF),
+    surfaceContainerHighest = Color(0xFFE1E2EA),
 )
 
-private val MidnightTransitTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+/** Manrope (SIL OFL 1.1), bundled as one variable font so it works offline. */
+private val Manrope = FontFamily(
+    Font(R.font.manrope, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.manrope, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.manrope, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.manrope, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
 )
+
+private val MidnightTransitTypography = Typography().let { base ->
+    fun TextStyle.manrope(weight: FontWeight? = null) = copy(fontFamily = Manrope, fontWeight = weight ?: fontWeight)
+    Typography(
+        displayLarge = base.displayLarge.manrope(),
+        displayMedium = base.displayMedium.manrope(),
+        displaySmall = base.displaySmall.manrope(),
+        headlineLarge = base.headlineLarge.manrope(FontWeight.SemiBold),
+        headlineMedium = base.headlineMedium.manrope(FontWeight.SemiBold),
+        headlineSmall = TextStyle(fontFamily = Manrope, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+        titleLarge = TextStyle(fontFamily = Manrope, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
+        titleMedium = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.manrope(FontWeight.SemiBold),
+        bodyLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
+        bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
+        bodySmall = base.bodySmall.manrope(),
+        labelLarge = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+        labelMedium = base.labelMedium.manrope(FontWeight.SemiBold),
+        labelSmall = base.labelSmall.manrope(FontWeight.Medium),
+    )
+}
 
 @Deprecated("Use durable AppearanceSetting from AppSettingsSnapshot.")
 enum class ThemePreference { Dark, Light, System }

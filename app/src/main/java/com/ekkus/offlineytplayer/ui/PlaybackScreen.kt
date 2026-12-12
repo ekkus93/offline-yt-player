@@ -40,6 +40,8 @@ import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.dp
 
 internal object PlayerLayoutPolicy {
     const val VideoAspectRatio = 16f / 9f
@@ -150,11 +152,13 @@ internal fun PortraitPlayerScreen(
             Text("Some local subtitles are missing or invalid. Re-download subtitles.")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            OutlinedButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("-10s") }
-            Button(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }, enabled = controller != null, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("Play/Pause") }
-            OutlinedButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text("+10s") }
+            OutlinedButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("-10s", maxLines = 1) }
+            Button(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }, enabled = controller != null, modifier = Modifier.weight(1.4f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("Play/Pause", maxLines = 1) }
+            OutlinedButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.weight(0.8f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = PlayerButtonPadding) { Text("+10s", maxLines = 1) }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+        // One full-width control per line: labels such as "Subtitles: English" cannot
+        // fit three across on the compact portrait profile.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryControl("Speed ${settings.playbackSpeed}×", enabled = controller != null) { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } }
             SecondaryControl(subtitleControlLabel(subtitleLabels, selectedSubtitleIndex), controller != null && subtitleLabels.isNotEmpty()) {
                 selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
@@ -168,7 +172,16 @@ internal fun PortraitPlayerScreen(
     }
 }
 
-@Composable private fun androidx.compose.foundation.layout.RowScope.SecondaryControl(label: String, enabled: Boolean = true, onClick: () -> Unit) { OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget)) { Text(label) } }
+@Composable private fun SecondaryControl(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+    ) { Text(label, maxLines = 1) }
+}
+
+/** Narrow horizontal padding so the three transport buttons fit side by side at 320 dp. */
+private val PlayerButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 private fun subtitleControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Subtitles"; selectedIndex in labels.indices -> "Subtitles: ${labels[selectedIndex]}"; else -> "Subtitles: Off" }
 private fun audioControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Audio"; selectedIndex in labels.indices -> "Audio: ${labels[selectedIndex]}"; else -> "Audio" }
 private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, selectedIndex: Int) {
