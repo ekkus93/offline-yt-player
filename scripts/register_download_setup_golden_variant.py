@@ -15,6 +15,7 @@ import subprocess
 TARGET = Path("app/src/androidTest/java/com/ekkus/offlineytplayer/ui/ProductionComposeGoldenTest.kt")
 REVIEWED_HASHES = (
     "d35ca9968f5446a3b407e430be37e30022fd81d46705e59b4dc21074d6c01601",
+    "a5d73f400b065282f81c1473fec0bfb43f647e10a5121c2991c303bfd25f2123",
 )
 DOWNLOAD_SETUP_BLOCK = re.compile(r'"download_setup"\s+to\s+setOf\((?P<values>[^)]*)\)')
 DOWNLOAD_SETUP_READY = '        compose.onNodeWithText("Quality choices").assertIsDisplayed()\n'
