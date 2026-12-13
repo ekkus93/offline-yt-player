@@ -10,7 +10,7 @@ The qualification uses a completed local-file playback fixture. `LocalPlaybackPo
 
 ## Cold start and transport
 
-A persisted start position is carried into a newly constructed `LocalPlaybackAsset`; `LocalPlayerController` applies that position with `seekTo` before preparation. Media3 owns play/pause/resume and seeking once the local source is prepared. The deterministic tests also lock the skip interval and near-end completion behavior.
+A persisted start position is carried into a newly constructed `LocalPlaybackAsset`; `PortraitPlayerScreen` passes that position to the session controller with the media item before preparation. Media3 owns play/pause/resume and seeking once the local source is prepared. The deterministic tests also lock the skip interval and near-end completion behavior.
 
 ## Qualification boundary
 

@@ -8,7 +8,7 @@ It does not claim the later OYP-902 portrait player screen, OYP-903 lifecycle pe
 
 ## Implementation
 
-`LocalPlayerController` owns the Android player construction boundary. It accepts a `LocalPlaybackAsset`, validates it through `LocalPlaybackPolicy`, constructs a Media3 `MediaSource` from local file-backed media items, seeks to a persisted start position when present, and prepares the player.
+`PlaybackSessionService` owns the Android player construction boundary: it builds the Media3 `ExoPlayer` behind a `MediaSession`, with a media source factory that merges separate local audio and video files. `PortraitPlayerScreen` validates a `LocalPlaybackAsset` through `LocalPlaybackPolicy`, connects a `MediaController` to the session, sets the local media item with the persisted start position when present, and prepares playback. (An earlier `LocalPlayerController` class held this boundary; it was removed as unused in December 2026.)
 
 The implementation inherits the OYP-802 asset rules:
 
@@ -19,4 +19,4 @@ The implementation inherits the OYP-802 asset rules:
 
 ## Qualification
 
-`LocalPlaybackPolicyTest` now covers the deterministic player-planning seam used by `LocalPlayerController`, including preservation of the persisted start position. Full device/player behavior remains in OYP-905 and OYP-1900.
+`LocalPlaybackPolicyTest` now covers the deterministic player-planning seam used by `PlaybackSessionService` and `PortraitPlayerScreen`, including preservation of the persisted start position. Full device/player behavior remains in OYP-905 and OYP-1900.
