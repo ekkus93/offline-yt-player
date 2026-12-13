@@ -3,6 +3,8 @@ package com.ekkus.offlineytplayer
 import com.ekkus.offlineytplayer.coregateway.*
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +15,18 @@ class LibraryIdentityMappingTest {
         CoreGatewayResult(value = items, error = null).toLibraryScreenState(
             File("."), CoreGatewayResult(value = assets, error = null),
         )
+
+    // Deletes each temp file or directory tree without following symbolic links, so a
+    // link a test planted can never lead cleanup outside the tree it belongs to.
+    private fun deleteTree(vararg roots: File) {
+        for (root in roots) {
+            val path = root.toPath()
+            if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) continue
+            Files.walk(path).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+            }
+        }
+    }
 
     @Test fun duplicateLibraryIdsFailClosed() {
         assertTrue(map(listOf(item("same"), item("same")), listOf(asset("same"))) is LibraryScreenState.Failed)
@@ -52,9 +66,7 @@ class LibraryIdentityMappingTest {
                 ), error = null))
             assertTrue(result is LibraryScreenState.Failed)
         } finally {
-            link.delete()
-            outside.delete()
-            root.delete()
+            deleteTree(root, outside)
         }
     }
 
@@ -72,9 +84,7 @@ class LibraryIdentityMappingTest {
             assertTrue(mapped is LibraryScreenState.Failed)
             assertTrue(owned.readBytes().contentEquals(byteArrayOf(1, 2, 3)))
         } finally {
-            linked.delete()
-            owned.delete()
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -95,11 +105,7 @@ class LibraryIdentityMappingTest {
             assertTrue(mapped is LibraryScreenState.Failed)
             assertTrue(video.readBytes().contentEquals(byteArrayOf(4, 5, 6)))
         } finally {
-            linked.delete()
-            video.delete()
-            owned.delete()
-            items.delete()
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -119,10 +125,7 @@ class LibraryIdentityMappingTest {
             assertTrue(safeLocalPlaybackPath(linkedRoot, "video.mp4") == null)
             assertTrue(externalAsset.readBytes().contentEquals(byteArrayOf(10, 20, 30)))
         } finally {
-            linkedRoot.delete()
-            externalAsset.delete()
-            externalRoot.delete()
-            container.delete()
+            deleteTree(container, externalRoot)
         }
     }
 
@@ -131,7 +134,7 @@ class LibraryIdentityMappingTest {
         try {
             assertTrue(safeLocalPlaybackPath(root, "video.mp4") == null)
         } finally {
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -149,9 +152,7 @@ class LibraryIdentityMappingTest {
             assertTrue(result is LibraryScreenState.Ready)
             assertTrue(safeLocalPlaybackPath(root, path) == media.canonicalPath)
         } finally {
-            media.delete()
-            media.parentFile?.delete()
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -164,8 +165,7 @@ class LibraryIdentityMappingTest {
                 .toLibraryScreenState(root, CoreGatewayResult(value = listOf(asset("one")), error = null))
             assertTrue(mapped is LibraryScreenState.Ready)
         } finally {
-            media.delete()
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -177,7 +177,7 @@ class LibraryIdentityMappingTest {
                 .toLibraryScreenState(root, CoreGatewayResult(value = listOf(asset("one")), error = null))
             assertTrue(mapped is LibraryScreenState.Failed)
         } finally {
-            root.delete()
+            deleteTree(root)
         }
     }
 
@@ -191,8 +191,7 @@ class LibraryIdentityMappingTest {
                 .toLibraryScreenState(root, CoreGatewayResult(value = listOf(asset("one")), error = null))
             assertTrue(mapped is LibraryScreenState.Failed)
         } finally {
-            directory.delete()
-            root.delete()
+            deleteTree(root)
         }
     }
 }
