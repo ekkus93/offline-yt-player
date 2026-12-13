@@ -45,9 +45,6 @@ internal data class LocalPlaybackSourcePlan(
 ) {
     val usesSeparateAudioVideoAssets: Boolean
         get() = audioPath != null
-
-    val hasMultipleAudioTracks: Boolean
-        get() = audioTracks.size > 1
 }
 
 internal data class LocalPlaybackRequest(

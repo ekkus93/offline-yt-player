@@ -32,12 +32,6 @@ class GeneratedUniffiDownloadControlGateway private constructor(
 
     fun pauseAsync(jobId: String): Future<CoreGatewayResult<Boolean>> = dispatcher.submit { pause(jobId) }
 
-    fun resumeAsync(jobId: String): Future<CoreGatewayResult<Boolean>> = dispatcher.submit { resume(jobId) }
-
-    fun cancelAsync(jobId: String): Future<CoreGatewayResult<Boolean>> = dispatcher.submit { cancel(jobId) }
-
-    fun retryAsync(jobId: String): Future<CoreGatewayResult<Boolean>> = dispatcher.submit { retry(jobId) }
-
     override fun enqueue(jobId: String): CoreGatewayResult<Boolean> = control("enqueue", jobId)
 
     override fun enqueue(jobId: String, choiceId: String?): CoreGatewayResult<Boolean> =

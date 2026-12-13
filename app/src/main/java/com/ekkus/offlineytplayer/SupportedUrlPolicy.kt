@@ -46,8 +46,6 @@ internal object SupportedUrlPolicy {
             .mapNotNull { token -> normalizeSupportedUrl(token.trimSharePunctuation()) }
             .distinct()
 
-    fun firstSupportedUrlFromText(text: String): String? = supportedUrlsFromText(text).firstOrNull()
-
     fun singleSupportedUrlFromText(text: String): String? = supportedUrlsFromText(text).singleOrNull()
 
     private fun shortVideoId(uri: URI): String? {

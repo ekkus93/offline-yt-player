@@ -21,12 +21,6 @@ The screen uses the Midnight Transit spacing and minimum-touch-target tokens fro
 
 ## Qualification
 
-`PlayerScreenLayoutPolicyTest` verifies the deterministic parts of the screen contract:
-
-- fixed 16:9 video aspect ratio;
-- explicit transport and secondary control labels/counts;
-- absence of a landscape action;
-- no scroll-dependent primary controls; and
-- compact portrait budget coverage at normal and large font scale.
+The former `PlayerScreen`/`PlayerScreenLayoutPolicy` (and its unit test) were removed as dead code; the live screen is `PortraitPlayerScreen` in `ui/PlaybackScreen.kt`. Its portrait/no-scroll contract is covered by `ProductionComposeLayoutAccessibilityTest` and the golden tests.
 
 Exact-head CI must pass before this milestone is reconciled in the canonical TODO.

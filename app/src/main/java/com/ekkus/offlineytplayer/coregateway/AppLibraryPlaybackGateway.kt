@@ -88,17 +88,6 @@ class GeneratedUniffiLibraryPlaybackGateway private constructor(
     }
 }
 
-class FakeLibraryPlaybackGateway(
-    initialAssets: List<CoreLibraryPlaybackAsset> = emptyList(),
-) : AppLibraryPlaybackGateway {
-    private val assets = initialAssets.associateBy { it.itemId }
-
-    override fun listPlaybackAssets(): CoreGatewayResult<List<CoreLibraryPlaybackAsset>> =
-        CoreGatewayResult(value = assets.values.sortedBy { it.itemId }, error = null)
-
-    override fun close() = Unit
-}
-
 private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibraryPlaybackAsset(
     itemId = readString(record, "itemId", "item_id"),
     videoRelativePath = readNullable(record, "videoRelativePath", "video_relative_path") as String?,

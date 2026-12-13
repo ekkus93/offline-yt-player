@@ -132,9 +132,6 @@ class GeneratedUniffiCoreGateway private constructor(
     private val ffiStartupReconciliationService: Any,
     private val dispatcher: CoreCallDispatcher,
 ) : AppCoreGateway {
-    fun reconcileStartupAsync(): Future<CoreGatewayResult<CoreStartupReconciliation>> =
-        dispatcher.submit { reconcileStartup() }
-
     fun listLibraryAsync(query: String? = null): Future<CoreGatewayResult<List<CoreLibraryItem>>> =
         dispatcher.submit { listLibrary(query) }
 
