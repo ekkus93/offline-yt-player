@@ -552,7 +552,7 @@ internal fun List<LibraryRowModel>.continueWatchingCandidate(): LibraryRowModel?
     firstOrNull { it.resumePositionMs > 0 && LibraryPlaybackRoute.assetFor(it) != null &&
         (it.durationMs == null || it.resumePositionMs < it.durationMs) }
 
-private fun LibraryRowModel.watchedFraction(): Float? =
+internal fun LibraryRowModel.watchedFraction(): Float? =
     durationMs?.takeIf { it > 0 && resumePositionMs > 0 }?.let { (resumePositionMs.toFloat() / it).coerceIn(0f, 1f) }
 
 @Composable
@@ -753,7 +753,7 @@ private val ListThumbnailWidth = 120.dp
 private val MinListThumbnailWidth = 80.dp
 
 private fun Modifier.weightedCollectionRegion() = fillMaxWidth()
-private fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
+internal fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
     val normalized = query.trim()
     return normalized.isBlank() || title.contains(normalized, ignoreCase = true) || detail.contains(normalized, ignoreCase = true)
 }
@@ -791,7 +791,7 @@ private fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
         }
     }
 }
-private fun RecoveryUiAction.label(): String = when (this) {
+internal fun RecoveryUiAction.label(): String = when (this) {
     RecoveryUiAction.RetryStartup -> "Retry recovery"
     RecoveryUiAction.ExportDiagnostics -> "Export diagnostics"
     RecoveryUiAction.OpenSupport -> "Support"
@@ -1159,7 +1159,7 @@ private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
     DownloadRowAction.Cancel -> R.drawable.ic_close
 }
 
-private fun libraryDetailsSummary(details: CoreLibraryDetails): String {
+internal fun libraryDetailsSummary(details: CoreLibraryDetails): String {
     val title = SourceMetadataPolicy.title(details.displayTitle)
     val duration = details.durationMs?.let(DisplayFormat::duration) ?: "Unknown duration"
     val assetCount = details.assets.size
