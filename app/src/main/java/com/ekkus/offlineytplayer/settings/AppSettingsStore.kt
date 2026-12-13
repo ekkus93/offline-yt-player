@@ -75,7 +75,7 @@ object AppSettingsDefaults {
 
 const val APP_SETTINGS_SCHEMA_VERSION = 1
 
-class SharedPreferencesAppSettingsStore private constructor(
+class SharedPreferencesAppSettingsStore internal constructor(
     private val preferences: SharedPreferences,
 ) : AppSettingsStore {
     private val observers = CopyOnWriteArraySet<(AppSettingsSnapshot) -> Unit>()
