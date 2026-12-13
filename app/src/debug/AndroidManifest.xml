@@ -1,13 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
-        <!-- Debug-only host for Player fullscreen tests: like MainActivity it handles rotation
-             itself, so tests can enter and leave landscape without the content being rebuilt.
-             Same theme as the Compose test ComponentActivity, so existing goldens render alike. -->
+        <!-- Debug-only host for Player fullscreen tests: like MainActivity it is portrait in the
+             manifest and handles rotation itself, so tests can enter and leave landscape (requested
+             at runtime) without the content being rebuilt. Same theme as the Compose test
+             ComponentActivity, so existing goldens render alike. -->
         <activity
             android:name=".ui.FullscreenTestHostActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
+            android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+        <!-- The host activity createComposeRule() launches (declared by ui-test-manifest). Lock
+             it to portrait like the production UI (ADR 0005), so a device held sideways or a
+             landscape app left in the foreground cannot turn screen tests into landscape tests. -->
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:screenOrientation="portrait"
+            tools:node="merge" />
     </application>
 </manifest>

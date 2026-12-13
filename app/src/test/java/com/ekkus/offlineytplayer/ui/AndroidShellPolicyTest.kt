@@ -28,6 +28,24 @@ class AndroidShellPolicyTest {
     }
 
     @Test
+    fun debugTestHostActivitiesAreLockedToPortraitLikeTheProductionUi() {
+        // Screen tests run in these hosts, not in MainActivity. Unlocked, they follow the
+        // device's rotation, so a phone held sideways (or a landscape app left in front)
+        // turned a portrait screen test into a landscape one on real hardware.
+        val manifest = File("src/debug/AndroidManifest.xml").readText()
+        val activities = Regex("<activity\\b[^>]*>", RegexOption.DOT_MATCHES_ALL).findAll(manifest)
+            .associateBy { Regex("android:name=\"([^\"]+)\"").find(it.value)?.groupValues?.get(1) }
+        for (host in listOf(".ui.FullscreenTestHostActivity", "androidx.activity.ComponentActivity")) {
+            val declaration = activities[host]?.value
+            assertTrue("Debug manifest must declare $host", declaration != null)
+            assertTrue(
+                "$host must be locked to portrait: $declaration",
+                declaration!!.contains("android:screenOrientation=\"portrait\""),
+            )
+        }
+    }
+
+    @Test
     fun fullscreenControlsAutoHideOnlyWhilePlayingUntouchedWithoutTouchExploration() {
         assertTrue(FullscreenControlsPolicy.shouldAutoHide(visible = true, playing = true, seeking = false, touchExploration = false))
         assertFalse(FullscreenControlsPolicy.shouldAutoHide(visible = false, playing = true, seeking = false, touchExploration = false))

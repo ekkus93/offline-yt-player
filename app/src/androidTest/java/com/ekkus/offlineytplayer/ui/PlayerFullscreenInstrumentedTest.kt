@@ -65,6 +65,9 @@ class PlayerFullscreenInstrumentedTest {
     @Test
     fun enteringAndLeavingFullscreenKeepsPositionAndPlayState() {
         val audio = waveFixture("fullscreen-continuity.wav", seconds = 45)
+        // The host's own request (portrait, like MainActivity) must come back after exit.
+        val hostOrientation = compose.activity.requestedOrientation
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, hostOrientation)
         compose.setContent { Player(audio) }
         awaitPlaying(audio)
         instrumentation.runOnMainSync { observer.seekTo(20_000L) }
@@ -86,7 +89,7 @@ class PlayerFullscreenInstrumentedTest {
         compose.onNodeWithText("Fullscreen fixture").assertIsDisplayed()
         assertSystemBarsVisible(true)
         awaitObserver { !playWhenReady && kotlin.math.abs(currentPosition - pausedAt) < 1_000L }
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+        assertEquals(hostOrientation, compose.activity.requestedOrientation)
     }
 
     @Test
@@ -153,6 +156,7 @@ class PlayerFullscreenInstrumentedTest {
     fun removingThePlayerWhileFullscreenRestoresTheWindow() {
         val audio = waveFixture("fullscreen-leave.wav", seconds = 45)
         var showPlayer by mutableStateOf(true)
+        val hostOrientation = compose.activity.requestedOrientation
         compose.setContent { if (showPlayer) Player(audio) }
         awaitPlaying(audio)
         compose.onNodeWithContentDescription("Fullscreen").performClick()
@@ -161,7 +165,7 @@ class PlayerFullscreenInstrumentedTest {
         showPlayer = false
         awaitOrientation(Configuration.ORIENTATION_PORTRAIT)
         assertSystemBarsVisible(true)
-        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+        assertEquals(hostOrientation, compose.activity.requestedOrientation)
     }
 
     @androidx.compose.runtime.Composable
