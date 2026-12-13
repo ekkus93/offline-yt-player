@@ -276,7 +276,8 @@ class FakeCoreGateway(
 }
 
 internal fun checkNotMainThread() {
-    check(Looper.myLooper() != Looper.getMainLooper()) {
+    // A null looper is never the main thread (also true for plain JVM unit tests).
+    check(Looper.myLooper()?.let { it == Looper.getMainLooper() } != true) {
         "Core gateway calls are blocking and must be dispatched off the Android main thread"
     }
 }

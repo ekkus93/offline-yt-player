@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import com.ekkus.offlineytplayer.core.FfiPlaybackPositionResult
 import com.ekkus.offlineytplayer.core.ffiSavePlaybackPosition
 import java.io.Closeable
 
@@ -17,8 +18,9 @@ interface AppPlaybackPositionGateway : Closeable {
  * Use the Kotlin binding directly: ULong / ULong? arguments generate mangled JVM
  * method names, so reflective lookup by an unmangled name fails at runtime.
  */
-class GeneratedUniffiPlaybackPositionGateway private constructor(
+class GeneratedUniffiPlaybackPositionGateway internal constructor(
     private val databasePath: String,
+    private val save: (String, String, ULong, ULong?) -> FfiPlaybackPositionResult = ::ffiSavePlaybackPosition,
 ) : AppPlaybackPositionGateway {
     override fun savePlaybackPosition(
         itemId: String,
@@ -26,7 +28,7 @@ class GeneratedUniffiPlaybackPositionGateway private constructor(
         durationMs: Long?,
     ): CoreGatewayResult<Boolean> {
         checkNotMainThread()
-        val result = ffiSavePlaybackPosition(
+        val result = save(
             databasePath,
             itemId,
             positionMs.coerceAtLeast(0L).toULong(),
