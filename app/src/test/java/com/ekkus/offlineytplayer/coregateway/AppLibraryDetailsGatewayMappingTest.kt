@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +9,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppLibraryDetailsGatewayMappingTest {
+    private val realMainThreadCheck = isOnMainThread
+
+    // Plain JVM: no Android looper, so these calls count as off the main thread.
+    @Before
+    fun runOffMainThread() {
+        isOnMainThread = { false }
+    }
+
+    @After
+    fun restoreMainThreadCheck() {
+        isOnMainThread = realMainThreadCheck
+    }
+
     class AssetRecord(
         val assetId: String,
         val kind: String,

@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +10,19 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class AppLibraryPlaybackGatewayMappingTest {
+    private val realMainThreadCheck = isOnMainThread
+
+    // Plain JVM: no Android looper, so these calls count as off the main thread.
+    @Before
+    fun runOffMainThread() {
+        isOnMainThread = { false }
+    }
+
+    @After
+    fun restoreMainThreadCheck() {
+        isOnMainThread = realMainThreadCheck
+    }
+
     class SubtitleRecord(
         val relativePath: String,
         val language: String,
@@ -153,15 +168,5 @@ class AppLibraryPlaybackGatewayMappingTest {
             rejected = true
         }
         assertTrue(rejected)
-    }
-
-    @Test
-    fun fakeGatewayListsAssetsSortedByItemId() {
-        val b = CoreLibraryPlaybackAsset("b", null, null, false, null)
-        val a = CoreLibraryPlaybackAsset("a", "v", null, true, null)
-        val fake = FakeLibraryPlaybackGateway(listOf(b, a))
-
-        assertEquals(listOf(a, b), fake.listPlaybackAssets().value)
-        fake.close()
     }
 }

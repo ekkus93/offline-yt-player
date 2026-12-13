@@ -275,9 +275,15 @@ class FakeCoreGateway(
     override fun close() = Unit
 }
 
+/**
+ * Whether the caller is on the Android main thread. JVM unit tests have no Android looper,
+ * so they replace this (and restore it) instead of relying on stubbed framework defaults.
+ */
+@Volatile
+internal var isOnMainThread: () -> Boolean = { Looper.myLooper() == Looper.getMainLooper() }
+
 internal fun checkNotMainThread() {
-    // A null looper is never the main thread (also true for plain JVM unit tests).
-    check(Looper.myLooper()?.let { it == Looper.getMainLooper() } != true) {
+    check(!isOnMainThread()) {
         "Core gateway calls are blocking and must be dispatched off the Android main thread"
     }
 }

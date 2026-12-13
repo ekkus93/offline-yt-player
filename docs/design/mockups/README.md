@@ -24,7 +24,6 @@ chromium --headless=new --hide-scrollbars --force-device-scale-factor=1 \
 
 These are design references, not specs. The app keeps these differences on purpose:
 
-- The Library search placeholder reads "Search your library".
 - The Player has no overflow (⋮) menu.
 - The Player's Audio control is disabled when the video has a single audio track.
 - On narrow phones the Add quality buttons drop the check mark so four labels fit.

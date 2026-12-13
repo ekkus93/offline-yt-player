@@ -93,11 +93,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    testOptions {
-        // Lets gateway unit tests call android.os.Looper stubs (myLooper() returns null off-device).
-        unitTests.isReturnDefaultValues = true
-    }
-
     // Only the dedicated API 29 instrumentation coverage job enables bytecode
     // coverage. Keep regular smoke APKs and release builds uninstrumented.
     buildTypes {

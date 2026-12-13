@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +11,19 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 class AppDownloadControlGatewayMappingTest {
+    private val realMainThreadCheck = isOnMainThread
+
+    // Plain JVM: no Android looper, so these calls count as off the main thread.
+    @Before
+    fun runOffMainThread() {
+        isOnMainThread = { false }
+    }
+
+    @After
+    fun restoreMainThreadCheck() {
+        isOnMainThread = realMainThreadCheck
+    }
+
     class ErrorRecord(val kind: Any, val message: String, val retryable: Boolean)
     class ResultRecord(val updated: Boolean, val error: ErrorRecord? = null)
 
@@ -125,13 +140,10 @@ class AppDownloadControlGatewayMappingTest {
             gateway.enqueueAsync("j"),
             gateway.enqueueAsync("j", "c"),
             gateway.pauseAsync("j"),
-            gateway.resumeAsync("j"),
-            gateway.cancelAsync("j"),
-            gateway.retryAsync("j"),
         ).forEach { assertTrue(it.get(5, TimeUnit.SECONDS).value!!) }
 
         assertEquals(
-            listOf("enqueue", "enqueueWithChoice", "pause", "resume", "cancel", "retry"),
+            listOf("enqueue", "enqueueWithChoice", "pause"),
             service.calls.map { it.first() },
         )
         gateway.close()

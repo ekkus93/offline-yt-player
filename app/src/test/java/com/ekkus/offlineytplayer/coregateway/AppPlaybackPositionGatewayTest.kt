@@ -3,6 +3,8 @@ package com.ekkus.offlineytplayer.coregateway
 import com.ekkus.offlineytplayer.core.FfiError
 import com.ekkus.offlineytplayer.core.FfiErrorKind
 import com.ekkus.offlineytplayer.core.FfiPlaybackPositionResult
+import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,6 +12,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppPlaybackPositionGatewayTest {
+    private val realMainThreadCheck = isOnMainThread
+
+    // Plain JVM: no Android looper, so these calls count as off the main thread.
+    @Before
+    fun runOffMainThread() {
+        isOnMainThread = { false }
+    }
+
+    @After
+    fun restoreMainThreadCheck() {
+        isOnMainThread = realMainThreadCheck
+    }
+
     private class Call(val db: String, val item: String, val position: ULong, val duration: ULong?)
 
     private fun gateway(
