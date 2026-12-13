@@ -40,6 +40,8 @@ class AppShellLogicTest {
     @Test
     fun setupProviderLabelNormalizesProviderNames() {
         assertNull(setupProviderLabel(null))
+        assertNull(setupProviderLabel(""))
+        assertNull(setupProviderLabel("   "))
         assertEquals("YouTube", setupProviderLabel("youtube"))
         assertEquals("YouTube", setupProviderLabel("  YOUTUBE "))
         assertEquals("Vimeo", setupProviderLabel("vimeo"))

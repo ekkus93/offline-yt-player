@@ -1,6 +1,5 @@
 package com.ekkus.offlineytplayer.ui
 
-import java.util.Locale
 
 /**
  * Pure helpers for the player seek bar and its secondary info line. Kept free of
@@ -49,16 +48,10 @@ internal object PlayerSeekPolicy {
     }
 
     /** "1.2 GB on this device"; null when no size is known. */
+    /** Decimal units, so the Player agrees with the Library row for the same video. */
     fun sizeOnDeviceLabel(totalBytes: Long): String? {
         if (totalBytes <= 0L) return null
-        val kib = 1024.0
-        val value = totalBytes.toDouble()
-        val text = when {
-            value >= kib * kib * kib -> String.format(Locale.US, "%.1f GB", value / (kib * kib * kib))
-            value >= kib * kib -> String.format(Locale.US, "%.1f MB", value / (kib * kib))
-            else -> String.format(Locale.US, "%.0f KB", (value / kib).coerceAtLeast(1.0))
-        }
-        return "$text on this device"
+        return "${DisplayFormat.bytes(totalBytes)} on this device"
     }
 
     /** Playback speed shown in the bottom panel, e.g. "1.0×" or "1.25×". */

@@ -56,9 +56,11 @@ class PlayerSeekPolicyTest {
     @Test
     fun sizeLabelUsesBinaryUnitsAndHidesUnknown() {
         assertNull(PlayerSeekPolicy.sizeOnDeviceLabel(0L))
-        assertEquals("1 KB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(1L))
-        assertEquals("2.0 MB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(2L * 1024 * 1024))
-        assertEquals("1.2 GB on this device", PlayerSeekPolicy.sizeOnDeviceLabel((1.2 * 1024 * 1024 * 1024).toLong()))
+        assertEquals("999 B on this device", PlayerSeekPolicy.sizeOnDeviceLabel(999L))
+        assertEquals("2.0 MB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(2_000_000L))
+        assertEquals("1.2 GB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(1_200_000_000L))
+        // The same file reads the same as its Library row: 1.2 GiB is 1.3 GB.
+        assertEquals("1.3 GB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(1_288_490_188L))
     }
 
     @Test

@@ -861,7 +861,8 @@ internal fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = w
 
 /** Decimal units, matching the Library ("412 MB"); tiny sizes stay in plain bytes. */
 internal fun setupProviderLabel(provider: String?): String? {
-    val clean = provider?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    // Check for blank first: the diagnostic redactor turns blank input into "Unknown error".
+    val clean = provider?.takeIf { it.isNotBlank() }?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return if (clean.equals("youtube", ignoreCase = true)) "YouTube" else clean.replaceFirstChar { it.uppercase() }
 }
 
