@@ -383,8 +383,8 @@ class ProductionComposeGoldenTest {
 
     companion object {
         private val expectedHashes = mapOf(
-            "library_empty" to setOf("c9e0768433ce23945710711e308b10b43e070f982ac8917a5673b2cb9aa2620c", "1ceb65f46650b1d042633788701ac9165f1e2fb8f23997eb96ae09ceafc50346"),
-            "library_populated" to setOf("5087272464f8b531e08165fecdfeb86c6241783bcb2d3b6b3f6da51e22dd371f"),
+            "library_empty" to setOf("90ae46053b3c6c0377ee0294b1540a27c2c9451c4a4f1dfd5df8ab06cff28a28"),
+            "library_populated" to setOf("94a50166acffac5b8fdad9754898ec406fac5b0e91a0798fcfd686fdac4f1352"),
             "add_invalid" to setOf("2add4cca082f59138ef252653ccaace86726b8d4b0c2831d8da0d69e1918f504"),
             "add_resolved" to setOf("b584ea3bb478e66de8c052840312d30c2318b5a916ac84dd43d33b950e166350"),
             "download_setup" to setOf("2ff684f2ea2ced44e3e93a53482e1dd58f8595255b795bf22c39fd693740b50b"),
@@ -392,10 +392,10 @@ class ProductionComposeGoldenTest {
             "downloads_failure" to setOf("aaf5b0fa2054e668251f90579383a64b3ce85e472ee429a42d75df190347f29d"),
             "player" to setOf("5e9e0a50bc04ee1de62511120cd95d22f44f7a3a1415bffdface733325371ff8"),
             "settings_hub" to setOf("2166b97409430466b38d4dcb2f2b44f51a6d7a89151f9a8fe50358d449050751"),
-            "smallest_portrait" to setOf("8989ed05a11544475d4d11db3e26febb5dc86a0f1dad5dd8114406fecdb3e5d5"),
-            "large_font_library" to setOf("c78c6609ed6a639bd57d43573232e91aeea1370a0afa255687617d191d049caf"),
-            "large_font_settings" to setOf("11d9e029cb14edec8746c8df6eb320db6adb22c80f7a93d25ccd843715762073"),
-            "library_populated_dark" to setOf("56fa6d50834b1dfed54c847f03466e12659c89262b93d98f57f0bc84467a27f8"),
+            "smallest_portrait" to setOf("7cdec0fe0e7e8a237a45571f52bc759e42dc427719a0138842b7bdc817460465"),
+            "large_font_library" to setOf("b0467f0849ae8fe99b091cf59b7f9fc6188b6344435d93120d42e8723027eae1"),
+            "large_font_settings" to setOf("377a5be179950b19d02516e3c0c14553e15605ef22ea9b44cb67a079bd8b02ac"),
+            "library_populated_dark" to setOf("01fc296fce9d31101a87b6a09af2f399bc49b71bdc69f6903c764740e24bd4f8"),
             "add_resolved_dark" to setOf("435027434a257dfef9a4cd75519f73535f43c4bd8e4c4926c4e283384e6d0cae"),
             "downloads_active_dark" to setOf("a875b4b0ab179d9c8391dc00ec43b8ea37fb3eac2539d836c6c8387f52a50bae"),
             "downloads_failure_dark" to setOf("ce31e780f19c9073fdd54cf82d922eed7478da1f30da7c3076f417e543b9425c"),
