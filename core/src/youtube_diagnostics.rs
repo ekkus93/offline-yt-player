@@ -53,6 +53,15 @@ pub fn youtube_diagnostic(error: &CoreError) -> YouTubeDiagnostic {
             user_message: "YouTube changed how this video is delivered. An app update may be required.",
             retryable: false,
         },
+        ErrorKind::NoCompatibleFormat
+            if error.message == crate::youtube_source::STREAMING_ONLY_MESSAGE =>
+        {
+            YouTubeDiagnostic {
+                code: "youtube.streaming_only",
+                user_message: "YouTube is not offering a downloadable version of this video to the app.",
+                retryable: false,
+            }
+        }
         ErrorKind::NoCompatibleFormat => YouTubeDiagnostic {
             code: "youtube.no_compatible_format",
             user_message: "No supported downloadable format was found for this video.",

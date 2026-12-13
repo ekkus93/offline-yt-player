@@ -79,9 +79,13 @@ impl YouTubeSource {
             // `serverAbrStreamingUrl`. Both leave nothing the downloader can fetch, so ask
             // the Innertube player endpoint as the Android app does. Report the original
             // watch-page error if that also fails.
-            Err(error) if error.kind == ErrorKind::SourceChanged => self
-                .fetch_innertube_android(&recognized.video_id)
-                .map_err(|_| error),
+            Err(error)
+                if error.kind == ErrorKind::SourceChanged
+                    || error.message == STREAMING_ONLY_MESSAGE =>
+            {
+                self.fetch_innertube_android(&recognized.video_id)
+                    .map_err(|_| error)
+            }
             other => other,
         }
     }
@@ -383,6 +387,10 @@ fn asset(
         mime_type: stream.mime_type.clone(),
     })
 }
+/// Fixed message for a playable provider response that offers no direct media URL.
+pub(crate) const STREAMING_ONLY_MESSAGE: &str =
+    "YouTube offered only streaming formats without direct media URLs";
+
 fn source_changed(message: &str) -> CoreError {
     CoreError::new(ErrorKind::SourceChanged, message, false)
 }

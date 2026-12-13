@@ -73,7 +73,16 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
         )
         .take(MAX_PROVIDER_STREAMS);
     let mut streams = Vec::new();
+    // Well-formed format entries (a real positive `itag`) seen without a direct URL.
+    let mut listed_formats = 0usize;
     for format in formats {
+        if format
+            .get("itag")
+            .and_then(Value::as_u64)
+            .is_some_and(|id| id > 0)
+        {
+            listed_formats += 1;
+        }
         if let Some(stream) = parse_stream(format)? {
             if streams
                 .iter()
@@ -87,6 +96,17 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
         }
     }
     if streams.is_empty() {
+        // A playable response that lists formats (or only a server-driven streaming
+        // session) without a direct URL for any of them is not a parsing failure: the
+        // provider is not offering a downloadable form to this client. Report it as
+        // such so the app does not suggest that analyzing again could help.
+        if listed_formats > 0 || v.pointer("/streamingData/serverAbrStreamingUrl").is_some() {
+            return Err(CoreError::new(
+                ErrorKind::NoCompatibleFormat,
+                STREAMING_ONLY_MESSAGE,
+                false,
+            ));
+        }
         return Err(source_changed(
             "YouTube watch response exposed no direct media URLs",
         ));

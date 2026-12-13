@@ -56,10 +56,25 @@ class SourceAnalysisUseCaseTest {
     }
 
     @Test
+    fun noDownloadableFormatIsAFinalFailureThatDoesNotSuggestAnalyzingAgain() {
+        val state = analyzeError("NO_COMPATIBLE_FORMAT")
+
+        assertTrue(state is SourceAnalysisState.Failed)
+        val failed = state as SourceAnalysisState.Failed
+        assertEquals(NO_DOWNLOADABLE_FORMAT_MESSAGE, failed.error.message)
+        assertEquals("NO_COMPATIBLE_FORMAT", failed.error.kind)
+        assertTrue(!failed.error.retryable)
+        assertTrue(!failed.error.message.contains("Analyze again"))
+    }
+
+    @Test
     fun providerErrorsNeverExposeSecretsInPresentationState() {
         val leaked = "Authorization: Bearer PRIVATE-TOKEN; Cookie: session=PRIVATE-COOKIE; " +
             "https://cdn.example.invalid/video?signature=PRIVATE-SIGNATURE"
-        val kinds = listOf("UNSUPPORTED_SOURCE", "NETWORK_TIMEOUT", "SOURCE_CHANGED", "PARSER_ERROR", "UNKNOWN_FAILURE")
+        val kinds = listOf(
+            "UNSUPPORTED_SOURCE", "NETWORK_TIMEOUT", "SOURCE_CHANGED", "PARSER_ERROR",
+            "NO_COMPATIBLE_FORMAT", "UNKNOWN_FAILURE",
+        )
         kinds.forEach { kind ->
             val state = SourceAnalysisUseCase(
                 RecordingSourceGateway(

@@ -346,12 +346,43 @@ fn sabr_only_response_does_not_fabricate_downloadable_formats() {
         }
     });
     let err = parse_player(&player).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoCompatibleFormat);
+    assert_eq!(err.message, STREAMING_ONLY_MESSAGE);
+    assert!(!err.retryable);
+    assert!(!err.message.contains("SECRET_TOKEN"));
+    let diagnostic = crate::youtube_diagnostics::youtube_diagnostic(&err);
+    assert_eq!(diagnostic.code, "youtube.streaming_only");
+    assert!(!diagnostic.retryable);
+    assert!(!diagnostic.user_message.contains("SECRET_TOKEN"));
+}
+
+#[test]
+fn listed_formats_without_any_direct_url_are_streaming_only_even_without_sabr_url() {
+    let player = serde_json::json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"title": "Fixture", "lengthSeconds": "60"},
+        "streamingData": {
+            "formats": [{"itag": 18, "mimeType": "video/mp4"}],
+            "adaptiveFormats": [{"itag": 140, "mimeType": "audio/mp4"}]
+        }
+    });
+    let err = parse_player(&player).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NoCompatibleFormat);
+    assert_eq!(err.message, STREAMING_ONLY_MESSAGE);
+}
+
+#[test]
+fn playable_response_without_streaming_data_is_still_a_source_change() {
+    let player = serde_json::json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"title": "Fixture", "lengthSeconds": "60"}
+    });
+    let err = parse_player(&player).unwrap_err();
     assert_eq!(err.kind, ErrorKind::SourceChanged);
     assert_eq!(
         err.message,
         "YouTube watch response exposed no direct media URLs"
     );
-    assert!(!err.message.contains("SECRET_TOKEN"));
 }
 
 #[test]

@@ -98,6 +98,12 @@ class SourceAnalysisUseCase(
                 SourceAnalysisState.Unsupported("This source is not supported.")
             normalizedKind.contains("NETWORK") || normalizedKind.contains("TIMEOUT") ->
                 SourceAnalysisState.NetworkFailure(error.copy(message = "Source network request failed. Try again."))
+            // The source lists the media but offers no format the app can download (for
+            // example a streaming-only provider response). Analyzing again cannot help.
+            normalizedKind.contains("NO_COMPATIBLE_FORMAT") || normalizedKind.contains("NOCOMPATIBLEFORMAT") ->
+                SourceAnalysisState.Failed(
+                    error.copy(message = NO_DOWNLOADABLE_FORMAT_MESSAGE, retryable = false),
+                )
             normalizedKind.contains("SOURCE_CHANGED") || normalizedKind.contains("SOURCECHANGE") ||
                 normalizedKind.contains("PARSER") ->
                 SourceAnalysisState.SourceChanged(error.copy(message = "Source metadata changed or could not be parsed. Analyze again."))
@@ -108,6 +114,9 @@ class SourceAnalysisUseCase(
         }
     }
 }
+
+internal const val NO_DOWNLOADABLE_FORMAT_MESSAGE =
+    "This video isn't available in a downloadable format right now. Analyzing again won't help."
 
 data class SourceAnalysisTicket(
     val id: Long,
