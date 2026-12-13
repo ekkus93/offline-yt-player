@@ -89,21 +89,21 @@ class SharedPreferencesAppSettingsStore internal constructor(
     }
 
     override fun snapshot(): AppSettingsSnapshot = AppSettingsSnapshot(
-        schemaVersion = preferences.getInt(Keys.SchemaVersion, APP_SETTINGS_SCHEMA_VERSION),
-        defaultQuality = preferences.getString(Keys.DefaultQuality, AppSettingsDefaults.DefaultQuality)
+        schemaVersion = preferences.intOr(Keys.SchemaVersion, APP_SETTINGS_SCHEMA_VERSION),
+        defaultQuality = preferences.stringOr(Keys.DefaultQuality, AppSettingsDefaults.DefaultQuality)
             ?: AppSettingsDefaults.DefaultQuality,
-        wifiOnlyDownloads = preferences.getBoolean(Keys.WifiOnlyDownloads, AppSettingsDefaults.WifiOnlyDownloads),
+        wifiOnlyDownloads = preferences.booleanOr(Keys.WifiOnlyDownloads, AppSettingsDefaults.WifiOnlyDownloads),
         maxConcurrentDownloads = preferences
-            .getInt(Keys.MaxConcurrentDownloads, AppSettingsDefaults.MaxConcurrentDownloads)
+            .intOr(Keys.MaxConcurrentDownloads, AppSettingsDefaults.MaxConcurrentDownloads)
             .coerceIn(1, AppSettingsDefaults.MaxConcurrentDownloadsUpperBound),
-        subtitleDefault = preferences.getString(Keys.SubtitleDefault, AppSettingsDefaults.SubtitleDefault)
+        subtitleDefault = preferences.stringOr(Keys.SubtitleDefault, AppSettingsDefaults.SubtitleDefault)
             ?: AppSettingsDefaults.SubtitleDefault,
-        rememberPlaybackPosition = preferences.getBoolean(
+        rememberPlaybackPosition = preferences.booleanOr(
             Keys.RememberPlaybackPosition,
             AppSettingsDefaults.RememberPlaybackPosition,
         ),
         playbackSpeed = preferences
-            .getFloat(Keys.PlaybackSpeed, AppSettingsDefaults.PlaybackSpeed)
+            .floatOr(Keys.PlaybackSpeed, AppSettingsDefaults.PlaybackSpeed)
             .takeIf { it.isFinite() }
             ?.coerceIn(0.25f, 3.0f)
             ?: AppSettingsDefaults.PlaybackSpeed,
@@ -171,6 +171,20 @@ private object Keys {
 }
 
 private inline fun <reified T : Enum<T>> SharedPreferences.enumValue(key: String, defaultValue: T): T {
-    val stored = getString(key, defaultValue.name) ?: return defaultValue
+    val stored = stringOr(key, defaultValue.name) ?: return defaultValue
     return enumValues<T>().firstOrNull { it.name == stored } ?: defaultValue
 }
+
+// A value stored with the wrong type (corruption, or an older build that used another type)
+// reads as the default instead of throwing on every launch; the next update() rewrites it.
+private fun SharedPreferences.intOr(key: String, defaultValue: Int): Int =
+    try { getInt(key, defaultValue) } catch (_: ClassCastException) { defaultValue }
+
+private fun SharedPreferences.booleanOr(key: String, defaultValue: Boolean): Boolean =
+    try { getBoolean(key, defaultValue) } catch (_: ClassCastException) { defaultValue }
+
+private fun SharedPreferences.floatOr(key: String, defaultValue: Float): Float =
+    try { getFloat(key, defaultValue) } catch (_: ClassCastException) { defaultValue }
+
+private fun SharedPreferences.stringOr(key: String, defaultValue: String): String? =
+    try { getString(key, defaultValue) } catch (_: ClassCastException) { defaultValue }

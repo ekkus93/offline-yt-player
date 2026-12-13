@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 class SharedPreferencesAppSettingsStoreTest {
@@ -212,30 +211,31 @@ class SharedPreferencesAppSettingsStoreTest {
     }
 
     @Test
-    fun wrongTypeStoredValueCrashesStoreOpenWhenSchemaVersionIsMissing() {
-        // Documents current behaviour: a wrong-typed legacy value is not tolerated. Opening a store
-        // without a schema version writes it, which fires the change listener, which calls
-        // snapshot() and hits the ClassCastException from SharedPreferences.
+    fun wrongTypeStoredValuesOpenWithoutCrashingAndReadAsDefaults() {
+        // Opening without a schema version writes it, which fires the change listener and
+        // reads a snapshot: that path must tolerate wrong-typed values too.
         prefs.seed("download.max_concurrent", "three")
-        try {
-            store()
-            fail("expected ClassCastException")
-        } catch (expected: ClassCastException) {
-            // expected
-        }
+        prefs.seed("download.wifi_only", "yes")
+        prefs.seed("playback.speed", "fast")
+        prefs.seed("playback.remember_position", 1)
+        prefs.seed("download.default_quality", 720)
+        prefs.seed("appearance.theme", true)
+        val store = store()
+        assertEquals(AppSettingsSnapshot(), store.snapshot())
     }
 
     @Test
-    fun wrongTypeStoredValueCrashesSnapshotWhenSchemaVersionPresent() {
-        prefs.seed("schema_version", 1)
+    fun wrongTypeSchemaVersionReadsAsCurrentAndUpdateRepairsStoredTypes() {
+        prefs.seed("schema_version", "1")
         prefs.seed("download.max_concurrent", "three")
         val store = store()
-        try {
-            store.snapshot()
-            fail("expected ClassCastException")
-        } catch (expected: ClassCastException) {
-            // expected
-        }
+        assertEquals(APP_SETTINGS_SCHEMA_VERSION, store.snapshot().schemaVersion)
+
+        val next = store.update { wifiOnlyDownloads = false }
+
+        assertEquals(AppSettingsDefaults.MaxConcurrentDownloads, prefs.rawValue("download.max_concurrent"))
+        assertEquals(APP_SETTINGS_SCHEMA_VERSION, prefs.rawValue("schema_version"))
+        assertEquals(next, store.snapshot())
     }
 
     @Test
