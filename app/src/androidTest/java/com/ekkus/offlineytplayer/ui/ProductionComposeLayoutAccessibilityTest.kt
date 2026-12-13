@@ -80,7 +80,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        assertInsideRoot(compose.onNodeWithText("Search library"))
+        assertInsideRoot(compose.onNodeWithText("Search your library"))
         assertInsideRoot(compose.onNodeWithContentDescription("Show as grid"))
         assertInsideRoot(compose.onNodeWithText("Add video"))
     }

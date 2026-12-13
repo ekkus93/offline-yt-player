@@ -93,6 +93,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,7 +199,7 @@ internal fun OfflineYTPlayerApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) }, label = { Text(item.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (destination == item) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
+@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) }, label = { Text(item.label, style = MaterialTheme.typography.labelMedium, fontSize = navLabelFontSize(), fontWeight = if (destination == item) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
 /** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
 @Composable private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int) {
     val icon = @Composable { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = item.accessibilityLabel) }
@@ -1377,3 +1378,10 @@ internal fun setupWithQuality(setup: DownloadSetupState, qualityLabel: String): 
     selectedQualityChoiceId = AddWorkflowPolicy.selectedQuality(setup.qualityChoiceIdsByLabel, qualityLabel).choiceId,
     readyForDownload = AddWorkflowPolicy.selectedQuality(setup.qualityChoiceIdsByLabel, qualityLabel).readyForDownload,
 )
+
+/** labelMedium size, but never larger than 13 dp on screen, so "Downloads" fits a 320 dp bar at large font scales. */
+@Composable
+private fun navLabelFontSize(): TextUnit {
+    val base = MaterialTheme.typography.labelMedium.fontSize
+    return with(LocalDensity.current) { minOf(base.toDp().value, 13f).dp.toSp() }
+}

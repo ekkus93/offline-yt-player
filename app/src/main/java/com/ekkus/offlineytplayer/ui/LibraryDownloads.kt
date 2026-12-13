@@ -257,7 +257,7 @@ internal fun LibraryScreen(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text("Search your library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
             singleLine = true,
             enabled = state is LibraryScreenState.Ready,

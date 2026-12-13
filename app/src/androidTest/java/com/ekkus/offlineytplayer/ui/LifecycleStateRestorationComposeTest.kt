@@ -31,7 +31,7 @@ class LifecycleStateRestorationComposeTest {
             )
         }
 
-        compose.onNodeWithText("Search library").performTextInput("Alpha")
+        compose.onNodeWithText("Search your library").performTextInput("Alpha")
         compose.onNodeWithText("Alpha fixture").assertIsDisplayed()
         compose.onNodeWithText("Beta fixture").assertDoesNotExist()
 

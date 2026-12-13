@@ -20,9 +20,9 @@ class MainActivityQueryRecreationInstrumentedTest {
     @Test
     fun realActivityRecreationRestoresLibrarySearchDraft() {
         compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Search library").assertExists() }.isSuccess
+            runCatching { compose.onNodeWithText("Search your library").assertExists() }.isSuccess
         }
-        compose.onNodeWithText("Search library").performTextInput("Alpha")
+        compose.onNodeWithText("Search your library").performTextInput("Alpha")
         compose.onNodeWithText("Alpha").assertExists()
 
         compose.activityRule.scenario.recreate()
