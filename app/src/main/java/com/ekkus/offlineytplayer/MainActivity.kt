@@ -43,7 +43,7 @@ import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
-import com.ekkus.offlineytplayer.ui.formatLibraryBytes
+import com.ekkus.offlineytplayer.ui.DisplayFormat
 import com.ekkus.offlineytplayer.ui.DownloadRowModel
 import com.ekkus.offlineytplayer.ui.DownloadUiState
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
@@ -405,7 +405,7 @@ internal fun safeLocalPlaybackPath(libraryRoot: File, relativePath: String): Str
 // design), falling back to the duration when the size is not known.
 private fun CoreLibraryItem.libraryDetail(playback: CoreLibraryPlaybackAsset?): String = listOfNotNull(
     qualityLabel.let(SourceMetadataPolicy::qualityLabel),
-    playback?.totalBytes?.takeIf { it > 0L }?.let(::formatLibraryBytes) ?: durationMs?.let(::formatDuration),
+    playback?.totalBytes?.takeIf { it > 0L }?.let(DisplayFormat::bytes) ?: durationMs?.let(DisplayFormat::duration),
     playback?.takeUnless { it.playable }?.unavailableReason?.let(SourceMetadataPolicy::diagnostic),
 ).joinToString(" · ")
 
@@ -432,7 +432,7 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
             state = snapshot.state.toUiState(),
             percent = percent,
             // Human units, like the Library ("540 MB of 1.2 GB"); raw counters stay in Details.
-            size = if (total == null || total <= 0L) formatLibraryBytes(snapshot.bytesDownloaded) else "${formatLibraryBytes(snapshot.bytesDownloaded)} of ${formatLibraryBytes(total)}",
+            size = if (total == null || total <= 0L) DisplayFormat.bytes(snapshot.bytesDownloaded) else "${DisplayFormat.bytes(snapshot.bytesDownloaded)} of ${DisplayFormat.bytes(total)}",
             error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
             speedLabel = formatDownloadSpeed(liveMetrics[snapshot.jobId]),
             etaLabel = formatDownloadEta(liveMetrics[snapshot.jobId]),
@@ -457,10 +457,5 @@ private fun CoreDownloadState.toUiState(): DownloadUiState = when (this) {
 
 private fun CoreGatewayError.startupReconciliationDiagnostic(): String =
     SourceMetadataPolicy.diagnostic("Startup reconciliation failed: $message")
-
-private fun formatDuration(durationMs: Long): String {
-    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
-    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
-}
 
 private fun Throwable?.safeUiMessage(): String = this?.message?.take(256) ?: this?.javaClass?.simpleName ?: "Unknown core startup failure"

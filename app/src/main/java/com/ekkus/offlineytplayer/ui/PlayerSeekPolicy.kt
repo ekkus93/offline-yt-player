@@ -8,17 +8,7 @@ import java.util.Locale
  */
 internal object PlayerSeekPolicy {
     /** `m:ss`, or `h:mm:ss` from one hour up. Negative input clamps to zero. */
-    fun formatClock(positionMs: Long): String {
-        val totalSeconds = positionMs.coerceAtLeast(0L) / 1_000L
-        val hours = totalSeconds / 3_600L
-        val minutes = (totalSeconds % 3_600L) / 60L
-        val seconds = totalSeconds % 60L
-        return if (hours > 0L) {
-            "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
-        } else {
-            "${totalSeconds / 60L}:${seconds.toString().padStart(2, '0')}"
-        }
-    }
+    fun formatClock(positionMs: Long): String = DisplayFormat.duration(positionMs)
 
     /** `-35:00` style remaining time, or a placeholder when duration is unknown. */
     fun remainingLabel(positionMs: Long, durationMs: Long?): String {

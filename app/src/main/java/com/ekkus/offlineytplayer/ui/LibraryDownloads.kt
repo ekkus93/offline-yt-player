@@ -595,7 +595,7 @@ private fun ContinueWatchingCard(item: LibraryRowModel, onPlay: (LocalPlaybackAs
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(
-                            remaining?.let { "${formatLibraryDuration(it)} left" } ?: "Resume at ${formatLibraryDuration(item.resumePositionMs)}",
+                            remaining?.let { "${DisplayFormat.duration(it)} left" } ?: "Resume at ${DisplayFormat.duration(item.resumePositionMs)}",
                             item.quality?.takeIf { it.isNotBlank() },
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
@@ -632,7 +632,7 @@ private fun LibraryThumbnail(item: LibraryRowModel, modifier: Modifier, showDura
         if (showDuration) {
             item.durationMs?.let { duration ->
                 Text(
-                    formatLibraryDuration(duration),
+                    DisplayFormat.duration(duration),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
                         .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 1.dp),
@@ -834,7 +834,7 @@ private fun LibraryDetailsPanel(details: CoreLibraryDetails, modifier: Modifier 
             ) {
                 Text(SourceMetadataPolicy.title(details.displayTitle), style = MaterialTheme.typography.titleMedium)
                 LibraryDetailsFact("Quality", SourceMetadataPolicy.qualityLabel(details.qualityLabel))
-                LibraryDetailsFact("Duration", details.durationMs?.let(::formatLibraryDuration) ?: "Unknown")
+                LibraryDetailsFact("Duration", details.durationMs?.let(DisplayFormat::duration) ?: "Unknown")
                 LibraryDetailsFact("Managed size", "${details.totalBytes} bytes")
                 LibraryDetailsFact("Resume position", "${details.playbackPositionMs} ms")
                 LibraryDetailsNote("Source: ${SourceMetadataPolicy.diagnostic("${details.provider} / ${details.mediaId}")}")
@@ -872,11 +872,6 @@ private fun LibraryDetailsNote(text: String) {
 
 private val LibraryPanelRadius = 24.dp
 private val LibraryPanelPadding = 12.dp
-
-private fun formatLibraryDuration(durationMs: Long): String {
-    val seconds = durationMs.coerceAtLeast(0L) / 1000L
-    return "%d:%02d".format(seconds / 60L, seconds % 60L)
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1166,10 +1161,7 @@ private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
 
 private fun libraryDetailsSummary(details: CoreLibraryDetails): String {
     val title = SourceMetadataPolicy.title(details.displayTitle)
-    val duration = details.durationMs?.let { durationMs ->
-        val seconds = durationMs.coerceAtLeast(0L) / 1000L
-        "%d:%02d".format(seconds / 60L, seconds % 60L)
-    } ?: "Unknown duration"
+    val duration = details.durationMs?.let(DisplayFormat::duration) ?: "Unknown duration"
     val assetCount = details.assets.size
     return "$title · ${SourceMetadataPolicy.qualityLabel(details.qualityLabel)} · $duration · ${details.totalBytes} bytes · $assetCount ${if (assetCount == 1) "asset" else "assets"}"
 }

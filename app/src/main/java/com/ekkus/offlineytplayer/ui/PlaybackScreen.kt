@@ -396,7 +396,7 @@ internal fun PortraitPlayerScreen(
                         description = "Speed $speedText",
                         enabled = controller != null,
                         modifier = Modifier.weight(1f),
-                        onClick = { val speed = nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
+                        onClick = { val speed = DisplayFormat.nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
                     ) {
                         Text(speedText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         Text("Speed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -497,7 +497,6 @@ private fun MediaController.applyAudioSelection(asset: LocalPlaybackAsset, selec
         .setPreferredAudioLanguage(language)
         .build()
 }
-private fun nextSpeed(current: Float): Float = when { current < 1f -> 1f; current < 1.25f -> 1.25f; current < 1.5f -> 1.5f; current < 2f -> 2f; else -> 0.75f }
 private fun playbackPersistenceExecutor(): ExecutorService = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "offline-yt-playback-position").apply { isDaemon = true } }
 private fun MediaController.knownPositionMs(): Long = currentPosition.coerceAtLeast(0L)
 private fun MediaController.knownDurationMs(): Long? = duration.takeIf { value -> value > 0L && value != C.TIME_UNSET }

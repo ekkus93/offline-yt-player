@@ -292,7 +292,7 @@ private fun settingsSectionSummary(section: SettingsSection): String = when (sec
             }; SettingsSection.Playback -> ActionListGroup {
                 ActionListToggleRow("Remember position", R.drawable.ic_play_circle, settings.rememberPlaybackPosition) { checked -> onUpdateSettings { rememberPlaybackPosition = checked } }
                 ActionListDivider()
-                ActionListRow("Default speed: ${settings.playbackSpeed}×", R.drawable.ic_speed) { onUpdateSettings { playbackSpeed = nextPlaybackSettingSpeed(settings.playbackSpeed) } }
+                ActionListRow("Default speed: ${settings.playbackSpeed}×", R.drawable.ic_speed) { onUpdateSettings { playbackSpeed = DisplayFormat.nextSpeed(settings.playbackSpeed) } }
             }; SettingsSection.Storage -> StorageSettingsPage(); SettingsSection.Appearance -> ActionListGroup {
                 ActionListRow("Theme: ${settings.appearance.name}", R.drawable.ic_palette) { onUpdateSettings { appearance = nextAppearanceSetting(settings.appearance) } }
                 ActionListDivider()
@@ -331,15 +331,15 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
     } else {
         summary?.let { current ->
             ActionListGroup {
-                ActionListStatRow("Managed media", formatStorageBytes(current.mediaBytes))
+                ActionListStatRow("Managed media", DisplayFormat.bytes(current.mediaBytes))
                 ActionListDivider(startInset = 16.dp)
-                ActionListStatRow("Database", formatStorageBytes(current.databaseBytes))
+                ActionListStatRow("Database", DisplayFormat.bytes(current.databaseBytes))
                 ActionListDivider(startInset = 16.dp)
-                ActionListStatRow("Incomplete", formatStorageBytes(current.partialBytes))
+                ActionListStatRow("Incomplete", DisplayFormat.bytes(current.partialBytes))
                 ActionListDivider(startInset = 16.dp)
-                ActionListStatRow("Cache", formatStorageBytes(current.cacheBytes))
+                ActionListStatRow("Cache", DisplayFormat.bytes(current.cacheBytes))
                 ActionListDivider(startInset = 16.dp)
-                ActionListStatRow("Free", formatStorageBytes(current.freeBytes))
+                ActionListStatRow("Free", DisplayFormat.bytes(current.freeBytes))
             }
         }
     }
@@ -418,7 +418,6 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null) {
     }
     cleanupError?.let { Text(it) }
 }
-private fun formatStorageBytes(bytes: Long): String = when { bytes >= 1024L * 1024L * 1024L -> "%.1f GB".format(bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)); bytes >= 1024L * 1024L -> "%.1f MB".format(bytes.toDouble() / (1024.0 * 1024.0)); bytes >= 1024L -> "%.1f KB".format(bytes.toDouble() / 1024.0); else -> "$bytes B" }
 @Composable private fun SettingValue(label: String, value: String) {
     Row(
         Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
@@ -435,7 +434,6 @@ private fun formatStorageBytes(bytes: Long): String = when { bytes >= 1024L * 10
         )
     }
 }
-private fun nextPlaybackSettingSpeed(current: Float): Float = when { current < 1f -> 1f; current < 1.25f -> 1.25f; current < 1.5f -> 1.5f; current < 2f -> 2f; else -> 0.75f }
 private fun nextAppearanceSetting(current: AppearanceSetting): AppearanceSetting = when (current) { AppearanceSetting.System -> AppearanceSetting.Light; AppearanceSetting.Light -> AppearanceSetting.Dark; AppearanceSetting.Dark -> AppearanceSetting.System }
 
 /** Material 3 icon-button padding, narrowed so two icon buttons fit side by side at 320 dp. */
@@ -722,11 +720,11 @@ private fun AddScreen(
                             setup = DownloadSetupState(
                                 sourceUrl = analysis.sourceUrl,
                                 title = analysis.title,
-                                durationLabel = analysis.durationMs?.let(::formatSetupDuration)
+                                durationLabel = analysis.durationMs?.let(DisplayFormat::duration)
                                     ?: "Unknown duration",
                                 qualityLabel = preferredQualityLabel,
                                 estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
-                                    ?.let(::formatSetupBytes) ?: "Size unavailable",
+                                    ?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
                                 // A resolver with no executable quality/format choice
                                 // must not expose an enabled action that only fails on enqueue.
                                 readyForDownload = !qualityChoiceIdsByLabel[preferredQualityLabel].isNullOrBlank(),
@@ -861,9 +859,7 @@ private fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = wh
     is SourceAnalysisState.Superseded -> "Source analysis was superseded."
 }
 
-private fun formatSetupDuration(durationMs: Long): String { val seconds = durationMs / 1000; return "%d:%02d".format(seconds / 60, seconds % 60) }
 /** Decimal units, matching the Library ("412 MB"); tiny sizes stay in plain bytes. */
-private fun formatSetupBytes(bytes: Long): String = if (bytes < 1_000L) "$bytes bytes" else formatLibraryBytes(bytes)
 private fun setupProviderLabel(provider: String?): String? {
     val clean = provider?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return if (clean.equals("youtube", ignoreCase = true)) "YouTube" else clean.replaceFirstChar { it.uppercase() }
@@ -1374,7 +1370,7 @@ private fun sourceSubtitleLabel(label: String?, language: String, autoGenerated:
 
 internal fun setupWithQuality(setup: DownloadSetupState, qualityLabel: String): DownloadSetupState = setup.copy(
     qualityLabel = qualityLabel,
-    estimatedSizeLabel = setup.qualityEstimatedBytesByLabel[qualityLabel]?.let(::formatSetupBytes) ?: "Size unavailable",
+    estimatedSizeLabel = setup.qualityEstimatedBytesByLabel[qualityLabel]?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
     selectedQualityChoiceId = AddWorkflowPolicy.selectedQuality(setup.qualityChoiceIdsByLabel, qualityLabel).choiceId,
     readyForDownload = AddWorkflowPolicy.selectedQuality(setup.qualityChoiceIdsByLabel, qualityLabel).readyForDownload,
 )
