@@ -15,6 +15,7 @@ NAMES = (
     "settings_hub", "smallest_portrait", "large_font_library", "large_font_settings",
     "library_populated_dark", "add_resolved_dark", "downloads_active_dark",
     "downloads_failure_dark", "player_dark", "settings_hub_dark",
+    "player_fullscreen", "player_fullscreen_hidden",
 )
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

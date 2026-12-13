@@ -12,6 +12,12 @@ class AndroidShellPolicyTest {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:name=\".MainActivity\""))
         assertTrue(manifest.contains("android:screenOrientation=\"portrait\""))
+        // Player fullscreen (ADR 0006) rotates at runtime: MainActivity must handle the rotation
+        // itself so the Activity, the playback session and the Player's state survive it.
+        val configChanges = Regex("android:configChanges=\"([^\"]*)\"").find(manifest)?.groupValues?.get(1).orEmpty().split('|')
+        for (change in listOf("orientation", "screenSize", "screenLayout", "smallestScreenSize")) {
+            assertTrue("MainActivity must handle $change itself: $configChanges", change in configChanges)
+        }
 
         val landscapeDirectories = File("src/main/res")
             .walkTopDown()
@@ -19,6 +25,15 @@ class AndroidShellPolicyTest {
             .map { it.relativeTo(File("src/main/res")).path }
             .toList()
         assertTrue("Landscape resources are not allowed: $landscapeDirectories", landscapeDirectories.isEmpty())
+    }
+
+    @Test
+    fun fullscreenControlsAutoHideOnlyWhilePlayingUntouchedWithoutTouchExploration() {
+        assertTrue(FullscreenControlsPolicy.shouldAutoHide(visible = true, playing = true, seeking = false, touchExploration = false))
+        assertFalse(FullscreenControlsPolicy.shouldAutoHide(visible = false, playing = true, seeking = false, touchExploration = false))
+        assertFalse(FullscreenControlsPolicy.shouldAutoHide(visible = true, playing = false, seeking = false, touchExploration = false))
+        assertFalse(FullscreenControlsPolicy.shouldAutoHide(visible = true, playing = true, seeking = true, touchExploration = false))
+        assertFalse(FullscreenControlsPolicy.shouldAutoHide(visible = true, playing = true, seeking = false, touchExploration = true))
     }
 
     @Test

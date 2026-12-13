@@ -25,7 +25,8 @@ for required_class in \
     com.ekkus.offlineytplayer.ui.StorageSettingsRecoveryInstrumentedTest#cleanupRefreshFailureInvalidatesStaleSummaryAndCanRetry \
     com.ekkus.offlineytplayer.ui.DuplicateProviderOptionsInstrumentedTest#duplicateAudioAndSubtitleLabelsEnqueueSelectedOriginalIds \
     com.ekkus.offlineytplayer.ui.DuplicateProviderOptionsInstrumentedTest#duplicateQualityLabelsEnqueueTheSelectedOriginalChoiceId \
-    com.ekkus.offlineytplayer.ui.DownloadSetupSingleFlightInstrumentedTest#enqueueCannotBeSubmittedTwiceWhileFirstRequestIsPending
+    com.ekkus.offlineytplayer.ui.DownloadSetupSingleFlightInstrumentedTest#enqueueCannotBeSubmittedTwiceWhileFirstRequestIsPending \
+    com.ekkus.offlineytplayer.ui.PlayerFullscreenInstrumentedTest
 do
     class_ref=${required_class%%#*}
     class_name=${class_ref##*.}

@@ -77,8 +77,8 @@ if name != '__OMITTED__':
     def test_all_required_classes_run_individually_and_keep_evidence(self):
         result, calls, reports = self.run_driver()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(19, len(calls))
-        self.assertEqual(19, len(set(calls)))
+        self.assertEqual(20, len(calls))
+        self.assertEqual(20, len(set(calls)))
         self.assertTrue(any("GeneratedUniffiCoreGatewaySmokeTest" in c for c in calls))
         self.assertTrue(any("GeneratedUniffiSourceGatewaySmokeTest#packagedYouTubeResolverInitializesWithoutNetwork" in c for c in calls))
         self.assertTrue(any("AddResolverAvailabilityInstrumentedTest#validYouTubeUrlCanShowUnavailableResolverError" in c for c in calls))
@@ -92,7 +92,8 @@ if name != '__OMITTED__':
         self.assertTrue(any("DuplicateProviderOptionsInstrumentedTest#duplicateAudioAndSubtitleLabelsEnqueueSelectedOriginalIds" in c for c in calls))
         self.assertTrue(any("DuplicateProviderOptionsInstrumentedTest#duplicateQualityLabelsEnqueueTheSelectedOriginalChoiceId" in c for c in calls))
         self.assertTrue(any("DownloadSetupSingleFlightInstrumentedTest#enqueueCannotBeSubmittedTwiceWhileFirstRequestIsPending" in c for c in calls))
-        self.assertEqual(19, len(reports))
+        self.assertTrue(any(c.endswith("PlayerFullscreenInstrumentedTest") for c in calls))
+        self.assertEqual(20, len(reports))
 
     def test_missing_packaged_resolver_preflight_fails_closed(self):
         selector = (

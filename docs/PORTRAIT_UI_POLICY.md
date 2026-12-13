@@ -2,8 +2,9 @@
 
 Offline YT Player supports Android portrait windows only for v1.
 
-- `MainActivity` is locked to `portrait` in the manifest.
-- No `layout-land`, `values-land`, landscape navigation, rotate-to-landscape, or landscape-only feature may be introduced.
+- `MainActivity` is locked to `portrait` in the manifest. It handles orientation and screen-size changes itself so Player fullscreen can rotate without rebuilding the Activity.
+- Exception: Player fullscreen shows the video in landscape while it is on ([ADR 0006](adr/0006-landscape-fullscreen-playback.md)). It is entered and left only by explicit controls, and is built in Compose without landscape resources.
+- No `layout-land`, `values-land`, landscape navigation, rotate-to-landscape, or landscape-only feature may be introduced, other than Player fullscreen.
 - Primary screens use a fixed top region and fixed bottom navigation. Primary actions remain in a fixed action region when present.
 - Only naturally unbounded content such as library/download lists may scroll.
 - If controls cannot fit on a supported portrait profile, move secondary controls to a focused subpage rather than requiring discovery scrolling.

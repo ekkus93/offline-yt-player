@@ -1,6 +1,6 @@
 # ADR 0005: Portrait-only fixed-region Android UI
 
-Status: accepted for v1
+Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback)
 
 ## Decision
 
@@ -8,7 +8,7 @@ Offline YT Player supports Android portrait orientation only for v1. The main Ac
 
 Primary screens use fixed regions: a fixed top application/control region, a bounded content region, fixed primary actions when present, and the fixed four-destination bottom navigation (`Library`, `Downloads`, `Add`, `Settings`). Primary actions must be discoverable and reachable without scrolling. Only naturally unbounded collections or long detail content may scroll.
 
-If a set of controls cannot fit the supported compact portrait profile, it must be split into a focused subpage/tab rather than placed below the fold. There is no horizontal control carousel, navigation drawer, rotate/fullscreen-landscape action, or gesture-only important action.
+If a set of controls cannot fit the supported compact portrait profile, it must be split into a focused subpage/tab rather than placed below the fold. There is no horizontal control carousel, navigation drawer, rotate action, or gesture-only important action. The Player's fullscreen mode (ADR 0006) is the only landscape surface.
 
 ## Accessibility and insets
 
@@ -23,4 +23,4 @@ A single orientation reduces layout permutations and makes the product's fixed-c
 - New screens must use/reuse fixed-region layout primitives.
 - UI tests/goldens target compact and large portrait profiles, including text scaling.
 - Landscape resources/features are a regression unless this ADR is explicitly superseded.
-- Playback remains portrait; a fullscreen-landscape affordance is intentionally absent.
+- Playback remains portrait outside fullscreen. ADR 0006 adds the one exception: an explicit Player fullscreen mode that shows the video in landscape.

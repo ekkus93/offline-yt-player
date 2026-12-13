@@ -19,11 +19,16 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.filters.SdkSuppress
@@ -48,7 +53,9 @@ import org.junit.Test
 @SdkSuppress(minSdkVersion = 29, maxSdkVersion = 29)
 class ProductionComposeGoldenTest {
     @get:Rule
-    val compose = createComposeRule()
+    // Same theme as the Compose test ComponentActivity, and it handles rotation itself, which the
+    // fullscreen goldens need.
+    val compose = createAndroidComposeRule<FullscreenTestHostActivity>()
 
     private val lightSettings = AppSettingsSnapshot(appearance = AppearanceSetting.Light)
     private val darkSettings = AppSettingsSnapshot(appearance = AppearanceSetting.Dark)
@@ -213,6 +220,44 @@ class ProductionComposeGoldenTest {
         compose.onNodeWithText("Lisbon walking tour, Alfama at dawn").assertIsDisplayed()
         compose.waitForIdle()
         assertGolden(name)
+    }
+
+    // Fullscreen (ADR 0006): the host rotates to landscape and hides the system bars. The video
+    // looks the same in both themes, so one theme is enough. Missing media: playback never
+    // starts, so the controls stay up until tapped away.
+    @Test
+    fun golden_player_fullscreen() {
+        setFullscreenPlayer()
+        compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
+        assertGolden("player_fullscreen")
+    }
+
+    @Test
+    fun golden_player_fullscreen_hidden() {
+        setFullscreenPlayer()
+        // Left of centre: the centre of the screen is the play/pause button.
+        compose.onNodeWithTag(FullscreenVideoTag).performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.15f, height * 0.5f)) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Exit fullscreen")).fetchSemanticsNodes().isEmpty() }
+        assertGolden("player_fullscreen_hidden")
+    }
+
+    private fun setFullscreenPlayer() {
+        setGoldenContent {
+            PortraitPlayerScreen(
+                asset = LocalPlaybackAsset(
+                    videoPath = "/data/local/tmp/golden-video.mp4",
+                    audioPath = "/data/local/tmp/golden-audio.m4a",
+                    title = "Lisbon walking tour, Alfama at dawn",
+                ),
+                settings = lightSettings, onUpdateSettings = {}, onBack = {},
+                initialFullscreen = true,
+            )
+        }
+        compose.waitUntil(10_000) {
+            compose.activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                compose.activity.window.decorView.let { it.width > it.height }
+        }
+        compose.waitForIdle()
     }
 
     @Test
@@ -390,7 +435,7 @@ class ProductionComposeGoldenTest {
             "download_setup" to setOf("2ff684f2ea2ced44e3e93a53482e1dd58f8595255b795bf22c39fd693740b50b", "ffe290ef9f0e8b5c30cfc7500caecbfc12c6ee368f5b968d35735e0f517e3283"),
             "downloads_active" to setOf("bdfe6f9ab6df3ef04ff8518b90fb6582a326eacd8161decec2b06a3894d8c0ba", "f145d81ae0b4580c1fa7af557c3f74ad679e3d4313697c7eacb56d33ab5681d5"),
             "downloads_failure" to setOf("aaf5b0fa2054e668251f90579383a64b3ce85e472ee429a42d75df190347f29d", "2a6bbcdc087610ebc0f284f7bbd0fe7f2097f2ffe98236e2e6abb7e58dd6c0e8"),
-            "player" to setOf("5e9e0a50bc04ee1de62511120cd95d22f44f7a3a1415bffdface733325371ff8", "b2eb876611ade3d7d1aa4ca8d493a31b5303658a6fe123f1032024c43448d5a9"),
+            "player" to setOf("060282c533f9d2395ddecc0a3bfe7f89440fc957bcd4fd2635e83e3c7b00bf59"),
             "settings_hub" to setOf("2166b97409430466b38d4dcb2f2b44f51a6d7a89151f9a8fe50358d449050751"),
             "smallest_portrait" to setOf("7cdec0fe0e7e8a237a45571f52bc759e42dc427719a0138842b7bdc817460465", "f738d8c9802238622de8e05f9206d9981a395b46226f7431d2275606ee3f948a"),
             "large_font_library" to setOf("b0467f0849ae8fe99b091cf59b7f9fc6188b6344435d93120d42e8723027eae1", "9cb853dab30cb27a557603c617d12bf01e85b1905c6393da3cca1356c892e4a0"),
@@ -399,8 +444,10 @@ class ProductionComposeGoldenTest {
             "add_resolved_dark" to setOf("435027434a257dfef9a4cd75519f73535f43c4bd8e4c4926c4e283384e6d0cae", "4931f48fe068434c3743fb15a00bf8f48bd8ae1610644b456bc173c97a22d39c"),
             "downloads_active_dark" to setOf("a875b4b0ab179d9c8391dc00ec43b8ea37fb3eac2539d836c6c8387f52a50bae", "549ddd80b57602b6ac3979b367b78e036d6f185f2813e61f1b5c707c229cd5a4"),
             "downloads_failure_dark" to setOf("ce31e780f19c9073fdd54cf82d922eed7478da1f30da7c3076f417e543b9425c", "b2c9179c6356116fbc8cf538375a42e6c43cdd1cd7afed99a528aa3029e2703d"),
-            "player_dark" to setOf("86e482950017542d7bd6ff7cd2fd6692ea0174c1902ab0a102ae880cc9c655e7", "c3ed387ae8934c730d6ed4b0beb7b622f41a53a46ceedec880c9bfaa681a8d9a"),
+            "player_dark" to setOf("e6d4dacde34fd3183a075a6d53d86bd6970b088b5a7c430896f3a73ab8d327ca"),
             "settings_hub_dark" to setOf("70949a252934e6a09af8d378d3db22ed261070aa5a4be41df355257c32d5c6fc"),
+            "player_fullscreen" to setOf("4a4ae64f665b5f7187148312cc88e825982dddbf381c1f346297fa6c54aabd15"),
+            "player_fullscreen_hidden" to setOf("95690d70db37deb20d39b15cc3e4f284368603c738e6c1003d7b18f02c40a27f"),
         )
     }
 }

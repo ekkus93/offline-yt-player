@@ -29,6 +29,12 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderColors
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +100,8 @@ internal fun PortraitPlayerScreen(
     settings: AppSettingsSnapshot,
     onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit,
     positionGatewayFactory: (databasePath: String) -> AppPlaybackPositionGateway = GeneratedUniffiPlaybackPositionGateway::open,
+    fullscreenWindow: PlayerFullscreenWindow? = null,
+    initialFullscreen: Boolean = false,
     onBack: () -> Unit,
 ) {
     val validated = remember(asset) { LocalPlaybackPolicy.validate(asset) }
@@ -132,6 +140,7 @@ internal fun PortraitPlayerScreen(
     var displayedPositionMs by remember(asset) { mutableLongStateOf(validated.startPositionMs) }
     var displayedDurationMs by remember(asset) { mutableStateOf<Long?>(null) }
     var isPlaying by remember(asset) { mutableStateOf(false) }
+    var playbackEnded by remember(asset) { mutableStateOf(false) }
 
     DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
@@ -175,6 +184,7 @@ internal fun PortraitPlayerScreen(
                     displayedPositionMs = active.currentPosition.coerceAtLeast(0L)
                     displayedDurationMs = active.knownDurationMs()
                     isPlaying = active.isPlaying
+                    playbackEnded = active.playbackState == androidx.media3.common.Player.STATE_ENDED
                     displayedTitle = active.currentMediaItem?.mediaMetadata?.title?.toString()
                         ?.takeIf { it.isNotBlank() } ?: validated.title
                 }
@@ -199,7 +209,62 @@ internal fun PortraitPlayerScreen(
     val audioLabel = audioControlLabel(audioLabels, selectedAudioIndex)
     val speedText = PlayerSeekPolicy.speedLabel(settings.playbackSpeed)
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Fullscreen (ADR 0006): landscape with hidden system bars while on; Back, Exit fullscreen,
+    // leaving the Player and the end of playback all return to the portrait Player.
+    var fullscreen by remember(asset) { mutableStateOf(initialFullscreen) }
+    var controlsVisible by remember(asset) { mutableStateOf(true) }
+    var controlsInteraction by remember(asset) { mutableIntStateOf(0) }
+    val window = fullscreenWindow ?: remember(context) { ActivityPlayerFullscreenWindow(context) }
+    val touchExploration = rememberTouchExplorationEnabled()
+    if (fullscreen) {
+        DisposableEffect(window) {
+            window.enter()
+            onDispose { window.exit() }
+        }
+        BackHandler { fullscreen = false }
+    }
+    LaunchedEffect(playbackEnded) { if (playbackEnded) fullscreen = false }
+    val autoHide = fullscreen && FullscreenControlsPolicy.shouldAutoHide(controlsVisible, isPlaying, seekDragValue != null, touchExploration)
+    LaunchedEffect(autoHide, controlsInteraction) {
+        if (autoHide) {
+            delay(FullscreenControlsPolicy.AutoHideDelayMs)
+            controlsVisible = false
+        }
+    }
+    // The same PlayerView moves between the portrait and fullscreen layouts, so the video
+    // surface (and the frame on it) is kept rather than rebuilt.
+    val videoSurface = remember { movableContentOf { activeController: MediaController?, modifier: Modifier -> PlayerVideoSurface(activeController, modifier) } }
+    val onSeekFinished = {
+        seekDragValue?.let { dragged ->
+            val target = PlayerSeekPolicy.seekTargetMs(dragged, displayedDurationMs)
+            controller?.seekTo(target)
+            displayedPositionMs = target
+        }
+        seekDragValue = null
+    }
+
+    if (fullscreen) {
+        FullscreenPlayerLayout(
+            title = displayedTitle,
+            controlsVisible = controlsVisible,
+            controllerReady = controller != null,
+            isPlaying = isPlaying,
+            seekValue = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
+            seekRangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
+            seekEnabled = controller != null && seekable,
+            spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
+            positionLabel = PlayerSeekPolicy.formatClock(shownPositionMs),
+            remainingLabel = PlayerSeekPolicy.remainingLabel(shownPositionMs, displayedDurationMs),
+            onToggleControls = { controlsVisible = !controlsVisible; controlsInteraction++ },
+            onExit = { fullscreen = false },
+            onSeekBack = { controller?.seekBack(); controlsInteraction++ },
+            onPlayPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() }; controlsInteraction++ },
+            onSeekForward = { controller?.seekForward(); controlsInteraction++ },
+            onSeekChange = { seekDragValue = it },
+            onSeekFinished = { onSeekFinished(); controlsInteraction++ },
+            video = { modifier -> videoSurface(controller, modifier) },
+        )
+    } else BoxWithConstraints(Modifier.fillMaxSize()) {
         val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.30f)
         Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,25 +306,15 @@ internal fun PortraitPlayerScreen(
                         .clip(RoundedCornerShape(VideoRadius))
                         .background(videoArtBrush()),
                 ) {
-                    // Media3 shows its shutter until the first frame renders; painting the soft art on
-                    // the shutter keeps the video area from being a black box before playback starts.
-                    val artColors = videoArtColors()
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { viewContext ->
-                            PlayerView(viewContext).apply {
-                                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                                useController = false
-                                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_shutter)?.background =
-                                    android.graphics.drawable.GradientDrawable(
-                                        android.graphics.drawable.GradientDrawable.Orientation.BL_TR,
-                                        artColors.map { it.toArgb() }.toIntArray(),
-                                    )
-                                player = controller
-                            }
-                        },
-                        update = { it.player = controller },
-                    )
+                    videoSurface(controller, Modifier.fillMaxSize())
+                    IconButton(
+                        onClick = { controlsVisible = true; fullscreen = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(MidnightTransit.MinimumTouchTarget),
+                    ) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_fullscreen), contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                    }
                     if (subtitleSelected) {
                         Surface(
                             Modifier.align(Alignment.BottomStart).padding(10.dp),
@@ -301,49 +356,18 @@ internal fun PortraitPlayerScreen(
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                val seekInteraction = remember { MutableInteractionSource() }
-                val seekColors = SliderDefaults.colors(
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    disabledThumbColor = MaterialTheme.colorScheme.outlineVariant,
-                )
-                Slider(
+                PlayerSeekSlider(
                     value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
-                    onValueChange = { seekDragValue = it },
-                    onValueChangeFinished = {
-                        seekDragValue?.let { dragged ->
-                            val target = PlayerSeekPolicy.seekTargetMs(dragged, displayedDurationMs)
-                            controller?.seekTo(target)
-                            displayedPositionMs = target
-                        }
-                        seekDragValue = null
-                    },
-                    valueRange = 0f..PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
+                    rangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
                     enabled = controller != null && seekable,
-                    interactionSource = seekInteraction,
-                    thumb = {
-                        SliderDefaults.Thumb(
-                            interactionSource = seekInteraction,
-                            colors = seekColors,
-                            enabled = controller != null && seekable,
-                            thumbSize = DpSize(4.dp, 22.dp),
-                        )
-                    },
-                    track = { state ->
-                        SliderDefaults.Track(
-                            sliderState = state,
-                            modifier = Modifier.height(6.dp),
-                            colors = seekColors,
-                            enabled = controller != null && seekable,
-                            thumbTrackGapSize = 0.dp,
-                            drawStopIndicator = null,
-                        )
-                    },
-                    colors = seekColors,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "Seek"
-                        stateDescription = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs)
-                    },
+                    spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
+                    colors = SliderDefaults.colors(
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledThumbColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    onValueChange = { seekDragValue = it },
+                    onValueChangeFinished = onSeekFinished,
                 )
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -445,6 +469,199 @@ internal fun PortraitPlayerScreen(
     }
 }
 
+/** Media3's PlayerView without its own controls; the app draws every control in Compose. */
+@Composable
+private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier) {
+    // Media3 shows its shutter until the first frame renders; painting the soft art on
+    // the shutter keeps the video area from being a black box before playback starts.
+    val artColors = videoArtColors()
+    AndroidView(
+        modifier = modifier,
+        factory = { viewContext ->
+            PlayerView(viewContext).apply {
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                useController = false
+                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_shutter)?.background =
+                    android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.BL_TR,
+                        artColors.map { it.toArgb() }.toIntArray(),
+                    )
+                player = controller
+            }
+        },
+        update = { it.player = controller },
+        onRelease = { it.player = null },
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerSeekSlider(
+    value: Float,
+    rangeEnd: Float,
+    enabled: Boolean,
+    spokenProgress: String,
+    colors: SliderColors,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    val seekInteraction = remember { MutableInteractionSource() }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = 0f..rangeEnd,
+        enabled = enabled,
+        interactionSource = seekInteraction,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = seekInteraction,
+                colors = colors,
+                enabled = enabled,
+                thumbSize = DpSize(4.dp, 22.dp),
+            )
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                modifier = Modifier.height(6.dp),
+                colors = colors,
+                enabled = enabled,
+                thumbTrackGapSize = 0.dp,
+                drawStopIndicator = null,
+            )
+        },
+        colors = colors,
+        modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = "Seek"
+            stateDescription = spokenProgress
+        },
+    )
+}
+
+/**
+ * Landscape fullscreen (ADR 0006): the video fills the screen, letterboxed by PlayerView, and a
+ * tap shows or hides the overlay with Exit fullscreen, the transport buttons and the seek bar.
+ */
+@Composable
+private fun FullscreenPlayerLayout(
+    title: String,
+    controlsVisible: Boolean,
+    controllerReady: Boolean,
+    isPlaying: Boolean,
+    seekValue: Float,
+    seekRangeEnd: Float,
+    seekEnabled: Boolean,
+    spokenProgress: String,
+    positionLabel: String,
+    remainingLabel: String,
+    onToggleControls: () -> Unit,
+    onExit: () -> Unit,
+    onSeekBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekForward: () -> Unit,
+    onSeekChange: (Float) -> Unit,
+    onSeekFinished: () -> Unit,
+    video: @Composable (Modifier) -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        video(Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .matchParentSize()
+                .testTag(FullscreenVideoTag)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = if (controlsVisible) "Hide controls" else "Show controls",
+                    onClick = onToggleControls,
+                )
+                .semantics { contentDescription = "Video" },
+        )
+        if (controlsVisible) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.6f),
+                            0.3f to Color.Transparent,
+                            0.6f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.7f),
+                        ),
+                    ),
+                )
+                Row(
+                    Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onExit, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
+                        Icon(painterResource(R.drawable.ic_fullscreen_exit), contentDescription = "Exit fullscreen")
+                    }
+                    Text(
+                        title,
+                        Modifier.weight(1f).padding(start = 4.dp, end = 16.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(40.dp),
+                ) {
+                    val scrim = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White)
+                    FilledIconButton(onClick = onSeekBack, enabled = controllerReady, modifier = Modifier.size(SideTransportSize), colors = scrim) {
+                        Icon(painterResource(R.drawable.ic_replay_10), contentDescription = "-10s", modifier = Modifier.size(30.dp))
+                    }
+                    FilledIconButton(onClick = onPlayPause, enabled = controllerReady, modifier = Modifier.size(FullscreenPlayButtonSize), colors = scrim) {
+                        Icon(
+                            painterResource(if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
+                            contentDescription = "Play/Pause",
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                    FilledIconButton(onClick = onSeekForward, enabled = controllerReady, modifier = Modifier.size(SideTransportSize), colors = scrim) {
+                        Icon(painterResource(R.drawable.ic_forward_10), contentDescription = "+10s", modifier = Modifier.size(30.dp))
+                    }
+                }
+                Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 8.dp)) {
+                    PlayerSeekSlider(
+                        value = seekValue,
+                        rangeEnd = seekRangeEnd,
+                        enabled = seekEnabled,
+                        spokenProgress = spokenProgress,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                            disabledThumbColor = Color.White.copy(alpha = 0.5f),
+                            disabledActiveTrackColor = Color.White.copy(alpha = 0.5f),
+                            disabledInactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                        ),
+                        onValueChange = onSeekChange,
+                        onValueChangeFinished = onSeekFinished,
+                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            positionLabel,
+                            modifier = Modifier.semantics { contentDescription = "Position $positionLabel" },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        Text(remainingLabel, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal const val FullscreenVideoTag = "player-fullscreen-video"
+
 /** One equal-width segment of the bottom control panel; exposed as a single button node. */
 @Composable
 private fun PlayerSegment(
@@ -476,6 +693,7 @@ private fun PlayerSegment(
 private const val LargeFontScale = 1.5f
 private val SideTransportSize = 56.dp
 private val PlayButtonSize = 88.dp
+private val FullscreenPlayButtonSize = 72.dp
 private val SegmentMinHeight = 64.dp
 private val VideoRadius = 24.dp
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only host for Player fullscreen tests: like MainActivity it handles rotation
+             itself, so tests can enter and leave landscape without the content being rebuilt.
+             Same theme as the Compose test ComponentActivity, so existing goldens render alike. -->
+        <activity
+            android:name=".ui.FullscreenTestHostActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>
