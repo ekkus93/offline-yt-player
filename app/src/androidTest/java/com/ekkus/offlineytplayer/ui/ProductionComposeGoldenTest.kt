@@ -435,7 +435,7 @@ class ProductionComposeGoldenTest {
             "download_setup" to setOf("2ff684f2ea2ced44e3e93a53482e1dd58f8595255b795bf22c39fd693740b50b", "ffe290ef9f0e8b5c30cfc7500caecbfc12c6ee368f5b968d35735e0f517e3283"),
             "downloads_active" to setOf("bdfe6f9ab6df3ef04ff8518b90fb6582a326eacd8161decec2b06a3894d8c0ba", "f145d81ae0b4580c1fa7af557c3f74ad679e3d4313697c7eacb56d33ab5681d5"),
             "downloads_failure" to setOf("aaf5b0fa2054e668251f90579383a64b3ce85e472ee429a42d75df190347f29d", "2a6bbcdc087610ebc0f284f7bbd0fe7f2097f2ffe98236e2e6abb7e58dd6c0e8"),
-            "player" to setOf("060282c533f9d2395ddecc0a3bfe7f89440fc957bcd4fd2635e83e3c7b00bf59"),
+            "player" to setOf("060282c533f9d2395ddecc0a3bfe7f89440fc957bcd4fd2635e83e3c7b00bf59", "7d87fd3a55970ecad01c42a09be5c45c4980c6bef70cf9766ef8ba8de96552e6"),
             "settings_hub" to setOf("2166b97409430466b38d4dcb2f2b44f51a6d7a89151f9a8fe50358d449050751"),
             "smallest_portrait" to setOf("7cdec0fe0e7e8a237a45571f52bc759e42dc427719a0138842b7bdc817460465", "f738d8c9802238622de8e05f9206d9981a395b46226f7431d2275606ee3f948a"),
             "large_font_library" to setOf("b0467f0849ae8fe99b091cf59b7f9fc6188b6344435d93120d42e8723027eae1", "9cb853dab30cb27a557603c617d12bf01e85b1905c6393da3cca1356c892e4a0"),
@@ -444,9 +444,9 @@ class ProductionComposeGoldenTest {
             "add_resolved_dark" to setOf("435027434a257dfef9a4cd75519f73535f43c4bd8e4c4926c4e283384e6d0cae", "4931f48fe068434c3743fb15a00bf8f48bd8ae1610644b456bc173c97a22d39c"),
             "downloads_active_dark" to setOf("a875b4b0ab179d9c8391dc00ec43b8ea37fb3eac2539d836c6c8387f52a50bae", "549ddd80b57602b6ac3979b367b78e036d6f185f2813e61f1b5c707c229cd5a4"),
             "downloads_failure_dark" to setOf("ce31e780f19c9073fdd54cf82d922eed7478da1f30da7c3076f417e543b9425c", "b2c9179c6356116fbc8cf538375a42e6c43cdd1cd7afed99a528aa3029e2703d"),
-            "player_dark" to setOf("e6d4dacde34fd3183a075a6d53d86bd6970b088b5a7c430896f3a73ab8d327ca"),
+            "player_dark" to setOf("e6d4dacde34fd3183a075a6d53d86bd6970b088b5a7c430896f3a73ab8d327ca", "8db8ead8a552aef3820e0bc46662364c1ad12c8477054601111f1eea613438f6"),
             "settings_hub_dark" to setOf("70949a252934e6a09af8d378d3db22ed261070aa5a4be41df355257c32d5c6fc"),
-            "player_fullscreen" to setOf("4a4ae64f665b5f7187148312cc88e825982dddbf381c1f346297fa6c54aabd15"),
+            "player_fullscreen" to setOf("4a4ae64f665b5f7187148312cc88e825982dddbf381c1f346297fa6c54aabd15", "ec3b6932331cf4da0d127373a227ea98503e6415899cde75e1a11077dfe3c447"),
             "player_fullscreen_hidden" to setOf("95690d70db37deb20d39b15cc3e4f284368603c738e6c1003d7b18f02c40a27f"),
         )
     }
