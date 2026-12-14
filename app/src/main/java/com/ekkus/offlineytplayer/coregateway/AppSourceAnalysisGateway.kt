@@ -65,12 +65,11 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
                 ),
             )
         val token = FfiCancellationToken()
-        val resolved = sourceService.resolve(normalized, token)
-        readSourceError(resolved)?.let { return CoreGatewayResult(null, it) }
-        val media = readSourceRequired(resolved, "media")
-        val choicesResult = sourceService.listChoices(normalized, token)
-        readSourceError(choicesResult)?.let { return CoreGatewayResult(null, it) }
-        val choices = readSourceList(choicesResult, "choices")
+        // One core call resolves the source once for both the media summary and its choices.
+        val analyzed = sourceService.analyze(normalized, token)
+        readSourceError(analyzed)?.let { return CoreGatewayResult(null, it) }
+        val media = readSourceRequired(analyzed, "media")
+        val choices = readSourceList(analyzed, "choices")
         val qualityOptions = disambiguateSourceQualityLabels(choices.map { choice ->
             CoreSourceQualityChoice(
                 label = SourceMetadataPolicy.qualityLabel(readSourceString(choice, "label")),

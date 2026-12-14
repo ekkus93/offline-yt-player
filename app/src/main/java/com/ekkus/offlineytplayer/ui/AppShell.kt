@@ -721,7 +721,7 @@ private fun AddScreen(
                                 sourceUrl = analysis.sourceUrl,
                                 title = analysis.title,
                                 durationLabel = analysis.durationMs?.let(DisplayFormat::duration)
-                                    ?: "Unknown duration",
+                                    ?: UnknownDurationLabel,
                                 qualityLabel = preferredQualityLabel,
                                 estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
                                     ?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
@@ -859,6 +859,8 @@ internal fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = w
     is SourceAnalysisState.Superseded -> "Source analysis was superseded."
 }
 
+internal const val UnknownDurationLabel = "Unknown duration"
+
 /** Decimal units, matching the Library ("412 MB"); tiny sizes stay in plain bytes. */
 internal fun setupProviderLabel(provider: String?): String? {
     // Check for blank first: the diagnostic redactor turns blank input into "Unknown error".
@@ -952,7 +954,10 @@ private fun SetupPreviewCard(
                             if (thumbnailShown && setup.readyForDownload) {
                                 ReadyToDownloadBadge(Modifier.align(Alignment.TopStart).padding(10.dp))
                             }
-                            DurationBadge(setup.durationLabel, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                            // An unknown length is already stated under the title; don't repeat it on the picture.
+                            if (setup.durationLabel != UnknownDurationLabel) {
+                                DurationBadge(setup.durationLabel, Modifier.align(Alignment.BottomEnd).padding(10.dp))
+                            }
                         }
                     }
                     Column(Modifier.layoutId(SetupCardDetailsId).padding(16.dp)) {

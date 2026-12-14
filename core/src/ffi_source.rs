@@ -28,6 +28,14 @@ pub struct FfiChoiceListResult {
     pub error: Option<FfiError>,
 }
 
+/// Media summary and quality choices from one resolution of the source.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAnalyzeResult {
+    pub media: Option<FfiMediaSummary>,
+    pub choices: Vec<FfiQualityChoice>,
+    pub error: Option<FfiError>,
+}
+
 /// Coarse source-operation boundary used by Android through `CoreCallDispatcher`.
 ///
 /// The deterministic fixture constructor makes resolve/list-choice behavior executable in CI
@@ -222,6 +230,31 @@ impl FfiProductionSourceService {
                 error: None,
             },
             Err(error) => FfiChoiceListResult {
+                choices: Vec::new(),
+                error: Some(FfiError::from(&error)),
+            },
+        }
+    }
+
+    /// Resolves the source once and returns both the media summary and its quality
+    /// choices, so Analyze makes one provider round trip and both halves describe the
+    /// same resolution.
+    pub fn analyze(&self, url: String, cancel: Arc<FfiCancellationToken>) -> FfiAnalyzeResult {
+        match self
+            .resolve_media(&url, &cancel)
+            .and_then(|(source, media)| {
+                cancel.check()?;
+                let choices = block_on(source.choices(&media))?;
+                cancel.check()?;
+                Ok((media, choices))
+            }) {
+            Ok((media, choices)) => FfiAnalyzeResult {
+                media: Some(FfiMediaSummary::from(&media)),
+                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                error: None,
+            },
+            Err(error) => FfiAnalyzeResult {
+                media: None,
                 choices: Vec::new(),
                 error: Some(FfiError::from(&error)),
             },
@@ -487,8 +520,15 @@ mod tests {
         ] {
             let token = FfiCancellationToken::new();
             token.cancel();
-            let result = service.resolve(url.into(), token);
+            let result = service.resolve(url.into(), Arc::clone(&token));
             assert_eq!(result.error.unwrap().kind, FfiErrorKind::Canceled, "{url}");
+            let analyzed = service.analyze(url.into(), token);
+            assert_eq!(
+                analyzed.error.unwrap().kind,
+                FfiErrorKind::Canceled,
+                "{url}"
+            );
+            assert!(analyzed.media.is_none() && analyzed.choices.is_empty());
         }
     }
 

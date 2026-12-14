@@ -1,7 +1,7 @@
 use super::*;
 use futures::executor::block_on;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 use tiny_http::{Header, Method, Response, Server, StatusCode as TinyStatus};
@@ -19,6 +19,7 @@ enum Behaviour {
 
 struct FixtureServer {
     base: String,
+    requests: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -31,11 +32,14 @@ impl FixtureServer {
         let base = format!("http://{}", server.server_addr());
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = Arc::clone(&stop);
+        let requests = Arc::new(AtomicUsize::new(0));
+        let requests_thread = Arc::clone(&requests);
         let handle = thread::spawn(move || {
             while !stop_thread.load(Ordering::Relaxed) {
                 let Ok(Some(request)) = server.recv_timeout(Duration::from_millis(50)) else {
                     continue;
                 };
+                requests_thread.fetch_add(1, Ordering::SeqCst);
                 let is_head = *request.method() == Method::Head;
                 let response = match behaviour {
                     Behaviour::Media(content_type) => Response::from_data(vec![7u8; BODY_LEN])
@@ -59,6 +63,7 @@ impl FixtureServer {
         });
         Self {
             base,
+            requests,
             stop,
             handle: Some(handle),
         }
@@ -250,4 +255,25 @@ fn enqueued_direct_link_downloads_into_the_library_through_the_production_pipeli
     assert_eq!(item.assets[0].bytes, BODY_LEN as u64);
     let file = dir.path().join(&item.assets[0].relative_path);
     assert_eq!(std::fs::read(file).unwrap(), vec![7u8; BODY_LEN]);
+}
+
+#[test]
+fn production_analyze_probes_a_direct_link_once_and_returns_media_with_choices() {
+    let server = FixtureServer::start(Behaviour::Media("video/mp4"));
+    let service = crate::ffi_source::FfiProductionSourceService::new();
+    let result = service.analyze(
+        server.url("/films/Evening_Walk.mp4"),
+        crate::FfiCancellationToken::new(),
+    );
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!("Evening Walk", result.media.unwrap().title);
+    assert_eq!(
+        vec!["Original file".to_string()],
+        result
+            .choices
+            .iter()
+            .map(|c| c.label.clone())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(1, server.requests.load(Ordering::SeqCst));
 }
