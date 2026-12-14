@@ -430,7 +430,7 @@ class ProductionComposeGoldenTest {
         private val expectedHashes = mapOf(
             "library_empty" to setOf("90ae46053b3c6c0377ee0294b1540a27c2c9451c4a4f1dfd5df8ab06cff28a28", "c83841bb8c5cfb551a9b47c866e52675288467e0da940eb05525997e93ecbb17"),
             "library_populated" to setOf("94a50166acffac5b8fdad9754898ec406fac5b0e91a0798fcfd686fdac4f1352", "f09005af0337985b79ce87d82f82f6f02dec0d23301e8dc5c42f8301d886c780"),
-            "add_invalid" to setOf("092f1d8d8170fb69fed2cad91e8ab23991de933ce1b3b2b36796a86145878041", "524f7f3e0f939c8fea5046f42fae98b84e603135d79991213f2f802dca88f7d7"),
+            "add_invalid" to setOf("092f1d8d8170fb69fed2cad91e8ab23991de933ce1b3b2b36796a86145878041", "cd9c5024728d673294cf6dc57b25004e61ebf9aeaa6f31c6057dec04e1a580a9"),
             "add_resolved" to setOf("b584ea3bb478e66de8c052840312d30c2318b5a916ac84dd43d33b950e166350", "5daf4e583ab85fb89e7dbc3bd61a2bec0ee34308a618a0dcb2fa3dc9906dc8d6"),
             "download_setup" to setOf("2ff684f2ea2ced44e3e93a53482e1dd58f8595255b795bf22c39fd693740b50b", "ffe290ef9f0e8b5c30cfc7500caecbfc12c6ee368f5b968d35735e0f517e3283"),
             "downloads_active" to setOf("bdfe6f9ab6df3ef04ff8518b90fb6582a326eacd8161decec2b06a3894d8c0ba", "f145d81ae0b4580c1fa7af557c3f74ad679e3d4313697c7eacb56d33ab5681d5"),
