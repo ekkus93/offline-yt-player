@@ -107,7 +107,7 @@ jobs:
             python3 scripts/verify_android_golden_exports.py app/build/reports/androidGoldens || status=1;
             echo "Golden raster SHA-256 manifest:";
             cat app/build/reports/androidGoldens/golden-raster-sha256.txt || true;
-            if [ "$golden_status" -ne 0 ]; then echo "Golden Gradle log:"; cat app/build/reports/androidSmokeLogs/golden-gradle.log || true; echo "Golden failure summary:"; python3 scripts/summarize_android_test_failures.py || true; status=$golden_status; fi;
+            if [ "$golden_status" -ne 0 ]; then echo "Golden Gradle log:"; cat app/build/reports/androidSmokeLogs/golden-gradle.log || true; echo "Golden failure summary:"; python3 scripts/summarize_android_test_failures.py || true; echo "Changed golden PNGs (rebuild with scripts/extract_golden_pngs_from_log.py):"; python3 scripts/print_changed_golden_pngs.py app/build/outputs/androidTest-results app/build/reports/androidGoldens || true; status=$golden_status; fi;
             layout_status=0;
             ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.ekkus.offlineytplayer.ui.ProductionComposeLayoutAccessibilityTest > app/build/reports/androidSmokeLogs/layout-accessibility-gradle.log 2>&1 || layout_status=$?;
             if [ "$layout_status" -ne 0 ]; then echo "Layout/accessibility Gradle log:"; cat app/build/reports/androidSmokeLogs/layout-accessibility-gradle.log || true; echo "Layout/accessibility failure summary:"; python3 scripts/summarize_android_test_failures.py || true; status=$layout_status; fi;

@@ -8,6 +8,10 @@ but no routine CI job invokes an artifact upload.
   Even failure-evidence uploads are skipped for branch/PR runs.
 - Workflows that upload artifacts also accept pushed Git tags via
   `push.tags: ['**']`; regular branch/PR triggers remain unchanged.
+- When a Compose golden changes, Android smoke prints each changed golden's PNG
+  (fixture data only, at most six, 512 KiB each) into the job log as base64, so
+  it can be reviewed on any ref without an artifact. Save the job log and run
+  `python3 scripts/extract_golden_pngs_from_log.py <job-log> <output-dir>`.
 - The deterministic Rust fixture workflow always writes its test summary to
   the job log and step summary. On tagged runs it may upload the compact summary.
   Uploading its large compiled dependencies requires an explicit
