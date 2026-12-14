@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.downloads
 
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,5 +100,23 @@ class DownloadForegroundServicePolicyTest {
         assertTrue(manifest.contains("android:name=\".downloads.DownloadForegroundService\""))
         assertTrue(manifest.contains("android:exported=\"false\""))
         assertTrue(manifest.contains("android:foregroundServiceType=\"dataSync\""))
+    }
+
+    @Test
+    fun serviceKeepsObservingWhileWorkOnlyWaitsForTheNetwork() {
+        // API 29 E2E 2026-12-14: the service stopped with the job QUEUED during a network
+        // loss, so nothing observed the network coming back.
+        val pause = DownloadNetworkDecision.PauseForConnectivity
+        val allow = DownloadNetworkDecision.Allow
+        assertTrue(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.QUEUED, pause, false))
+        assertTrue(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.RETRY_WAIT, pause, false))
+        assertTrue(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.PAUSED, allow, true))
+        assertTrue(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.PAUSED, pause, true))
+        // A user pause, an allowed-but-unclaimed job and settled outcomes still stop it.
+        assertFalse(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.PAUSED, pause, false))
+        assertFalse(ForegroundServiceStopPolicy.keepWaitingForConnectivity(CoreDownloadState.QUEUED, allow, false))
+        for (state in listOf(CoreDownloadState.COMPLETED, CoreDownloadState.FAILED, CoreDownloadState.CANCELED, null)) {
+            assertFalse(ForegroundServiceStopPolicy.keepWaitingForConnectivity(state, pause, false))
+        }
     }
 }

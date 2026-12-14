@@ -149,6 +149,24 @@ internal object ForegroundWorkerRelaunchPolicy {
 }
 
 /**
+ * The foreground service owns the only connectivity observer on this path. Stopping
+ * while work still waits for the network would leave nothing to see it return.
+ */
+internal object ForegroundServiceStopPolicy {
+    fun keepWaitingForConnectivity(
+        state: CoreDownloadState?,
+        decision: DownloadNetworkDecision,
+        pausedByConnectivity: Boolean,
+    ): Boolean = when (state) {
+        CoreDownloadState.PAUSED -> pausedByConnectivity
+        CoreDownloadState.QUEUED,
+        CoreDownloadState.RETRY_WAIT,
+        -> decision == DownloadNetworkDecision.PauseForConnectivity
+        else -> false
+    }
+}
+
+/**
  * Foreground-service network callbacks and worker settlement execute on plain
  * threads. An uncaught gateway/SQLite exception on those threads would crash
  * the entire Android process. Keep the durable queue authoritative and report
@@ -424,8 +442,14 @@ class DownloadForegroundService : Service() {
             return
         }
 
+        // Settle against one connectivity snapshot. Callback threads update the
+        // volatile fields before their handler runs, so reading them again below could
+        // resume on Allow, then skip the relaunch on Pause and stop the service with the
+        // job QUEUED and no observer left (API 29 E2E, 2026-12-14).
+        val connectivity = lastConnectivity
+        val decision = DownloadNetworkPolicy.decision(activeNetworkPreference, connectivity)
         if (
-            lastNetworkDecision == DownloadNetworkDecision.PauseForConnectivity &&
+            decision == DownloadNetworkDecision.PauseForConnectivity &&
             currentDownloadState(queueItemId)?.let { state ->
                 state == CoreDownloadState.QUEUED ||
                     state == CoreDownloadState.RESOLVING ||
@@ -434,16 +458,16 @@ class DownloadForegroundService : Service() {
                     state == CoreDownloadState.VERIFYING
             } == true
         ) {
-            runConnectivityCoordinator(lastConnectivity)
+            runConnectivityCoordinator(connectivity)
         }
 
         var state = currentDownloadState(queueItemId)
         if (
             state == CoreDownloadState.PAUSED &&
             connectivityPauseRegistry.wasPausedByConnectivity(queueItemId) &&
-            lastNetworkDecision == DownloadNetworkDecision.Allow
+            decision == DownloadNetworkDecision.Allow
         ) {
-            runConnectivityCoordinator(lastConnectivity)
+            runConnectivityCoordinator(connectivity)
             state = currentDownloadState(queueItemId)
         }
 
@@ -452,14 +476,14 @@ class DownloadForegroundService : Service() {
         val reconnectWasDeferred = deferredReconnectWhileWorkerRunning
         deferredReconnectWhileWorkerRunning = false
         logTransition(
-            "worker settled claimed=$claimed state=$state decision=$lastNetworkDecision " +
+            "worker settled claimed=$claimed state=$state decision=$decision " +
                 "deferredReconnect=$reconnectWasDeferred",
         )
         if (
             ForegroundWorkerRelaunchPolicy.shouldRelaunch(
                 claimed = claimed,
                 state = state,
-                decision = lastNetworkDecision,
+                decision = decision,
                 deferredReconnect = reconnectWasDeferred,
             )
         ) {
@@ -467,11 +491,16 @@ class DownloadForegroundService : Service() {
             return
         }
         // A no-claim result must not hot-loop on the same unexecutable/stale queue
-        // identity. Leave durable state to the next legal scheduling/recovery event.
+        // identity. Leave durable state to the next legal scheduling/recovery event,
+        // but keep observing while the job only waits for the network.
         if (
-            state == CoreDownloadState.PAUSED &&
-            connectivityPauseRegistry.wasPausedByConnectivity(queueItemId)
+            ForegroundServiceStopPolicy.keepWaitingForConnectivity(
+                state = state,
+                decision = decision,
+                pausedByConnectivity = connectivityPauseRegistry.wasPausedByConnectivity(queueItemId),
+            )
         ) {
+            logTransition("service waiting for connectivity with state=$state")
             return
         }
 
