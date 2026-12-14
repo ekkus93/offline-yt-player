@@ -330,10 +330,14 @@ class DownloadForegroundService : Service() {
         // ConnectivityManager callbacks are ordered, but each event is dispatched onto a
         // separate worker thread. Ignore a superseded event rather than letting an old
         // network-loss task pause a transfer after a newer eligible-network callback.
-        if (connectivity != lastConnectivity) return
+        if (connectivity != lastConnectivity) {
+            logTransition("connectivity $connectivity superseded by $lastConnectivity")
+            return
+        }
         val queueItemId = activeQueueItemId ?: return
         val decision = DownloadNetworkPolicy.decision(activeNetworkPreference, connectivity)
         lastNetworkDecision = decision
+        logTransition("connectivity $connectivity decision=$decision workerRunning=${workerRunning.get()}")
 
         // Never resume a connectivity pause before the active transfer thread has observed the
         // durable PAUSED state and returned. Resuming too early could race the worker's pause check.
@@ -373,8 +377,15 @@ class DownloadForegroundService : Service() {
 
     private fun launchWorkerIfEligible(queueItemId: String) {
         if (workerOwnership.isStopped || serviceDestroyed) return
-        if (lastNetworkDecision != DownloadNetworkDecision.Allow) return
-        if (!workerRunning.compareAndSet(false, true)) return
+        if (lastNetworkDecision != DownloadNetworkDecision.Allow) {
+            logTransition("worker launch skipped: decision=$lastNetworkDecision")
+            return
+        }
+        if (!workerRunning.compareAndSet(false, true)) {
+            logTransition("worker launch skipped: worker already running")
+            return
+        }
+        logTransition("worker launched")
 
         val execution = DownloadWorkerExecution()
         val stopWorker: () -> Unit = { execution.requestStop() }
@@ -440,6 +451,10 @@ class DownloadForegroundService : Service() {
         // one failed/stale attempt must never schedule itself indefinitely.
         val reconnectWasDeferred = deferredReconnectWhileWorkerRunning
         deferredReconnectWhileWorkerRunning = false
+        logTransition(
+            "worker settled claimed=$claimed state=$state decision=$lastNetworkDecision " +
+                "deferredReconnect=$reconnectWasDeferred",
+        )
         if (
             ForegroundWorkerRelaunchPolicy.shouldRelaunch(
                 claimed = claimed,
@@ -460,8 +475,15 @@ class DownloadForegroundService : Service() {
             return
         }
 
+        logTransition("service stopping with state=$state")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    // Fixed-format state transitions only: enum names and booleans, never job ids, URLs,
+    // paths or FFI messages (RMD-1302 log hygiene). Used to diagnose network-recovery runs.
+    private fun logTransition(message: String) {
+        android.util.Log.i("OfflineYTDownload", message)
     }
 
     private fun currentDownloadState(queueItemId: String): CoreDownloadState? =

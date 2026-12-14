@@ -62,6 +62,13 @@ internal class DownloadWorkerExecution {
                 System.currentTimeMillis().toULong(),
                 maxConcurrentDownloads,
             )
+            if (result.error != null || !result.executed) {
+                // Error kind only (an enum name); the FFI message may carry paths.
+                android.util.Log.i(
+                    "OfflineYTDownload",
+                    "worker claimed nothing: errorKind=${result.error?.kind}",
+                )
+            }
             result.error == null && result.executed
         } finally {
             stopGate.detach(service)

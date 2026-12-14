@@ -37,8 +37,36 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+# Print the app's download-service transitions (fixed-format, no ids or URLs) and
+# the platform's service lifecycle lines when a step fails. Printed to the job log
+# only: artifacts are uploaded on tag runs alone.
+dump_download_diagnostics() {
+    echo "--- device diagnostics: OfflineYTDownload and service lifecycle ---"
+    adb logcat -d -v time -s OfflineYTDownload:V AndroidRuntime:E 2>/dev/null | tail -n 300 || true
+    adb logcat -d -v time ActivityManager:I '*:S' 2>/dev/null \
+        | grep -E 'offlineytplayer/.downloads|Process com\.ekkus\.offlineytplayer' | tail -n 80 || true
+    echo "--- end device diagnostics ---"
+}
+# A fixed sleep is not enough: Wi-Fi can reconnect several seconds after
+# restore_network, switching Android's default network in the middle of the
+# test. Wait until Wi-Fi is connected and is the default network.
+wait_for_default_wifi() {
+    local i out id
+    for ((i=0;i<60;i++)); do
+        out=$(adb shell dumpsys connectivity 2>/dev/null | tr -d '\r')
+        id=$(sed -n 's/.*Active default network: \([0-9][0-9]*\).*/\1/p' <<<"$out" | head -n 1)
+        if [[ -n "$id" ]] && grep -q "type: WIFI.*state: CONNECTED/CONNECTED.*network{$id}" <<<"$out"; then
+            echo "Wi-Fi is the default network (netId $id) after ${i}s"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "WARNING: Wi-Fi did not become the default network within 60s"
+}
 restore_network
-sleep 4
+wait_for_default_wifi
+sleep 2
+adb logcat -c || true
 adb shell am instrument -w -e rmdHostNetworkTransitions true \
     -e class 'com.ekkus.offlineytplayer.downloads.Rmd1506ConnectivityE2EInstrumentedTest#hostDrivenOsConnectivityLossPausesAndRestoresForegroundTransfer' \
     "$INSTRUMENTATION" > "$LOG" 2>&1 &
@@ -50,12 +78,14 @@ wait_signal() {
         if ! kill -0 "$INST_PID" 2>/dev/null; then
             echo "Instrumentation ended before $marker marker"
             cat "$failure_log"
+            dump_download_diagnostics
             return 1
         fi
         sleep 0.5
     done
     echo "Timed out waiting for actual Android $marker transition"
     cat "$failure_log"
+    dump_download_diagnostics
     return 1
 }
 wait_signal ready
@@ -79,6 +109,7 @@ INST_PID=""
 cat "$LOG"
 grep -q 'OK (1 test)' "$LOG" || {
     echo "The OS-network qualification must run one non-skipped instrumented test."
+    dump_download_diagnostics
     exit 1
 }
 
