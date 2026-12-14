@@ -1,10 +1,22 @@
 #!/bin/sh
-# Execute mandatory behavioral tests in separate fresh instrumentation invocations.
+# Execute mandatory behavioral tests in separate fresh instrumentation invocations:
+# one fresh install and `am instrument` process per entry via
+# scripts/run_instrumentation_class.py (which mirrors connectedDebugAndroidTest
+# without Gradle's per-invocation startup). The APKs are built once up front.
 # The Compose ACTION_SEND/settings tests have also intermittently hit
 # SnapshotStateObserver cross-thread state in the bulk suite; isolate their
 # ActivityScenario lifecycle and require executable-method evidence.
 # Each fresh XML report must prove a non-skipped test from that exact class.
 set -eu
+
+mkdir -p app/build/reports/androidSmokeLogs
+if ! ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest \
+    > app/build/reports/androidSmokeLogs/required-build.log 2>&1
+then
+    echo "ANDROID_SMOKE_BUILD_FAILED"
+    tail -n 80 app/build/reports/androidSmokeLogs/required-build.log || true
+    exit 1
+fi
 
 for required_class in \
     com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGatewaySmokeTest \
@@ -43,14 +55,13 @@ do
     while :; do
         # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
         rm -rf app/build/outputs/androidTest-results/connected
-        if ./gradlew --no-daemon connectedDebugAndroidTest \
-            "-Pandroid.testInstrumentationRunnerArguments.class=$required_class" > "$log" 2>&1
+        if python3 scripts/run_instrumentation_class.py --class "$required_class" > "$log" 2>&1
         then
             break
         fi
         # Opt-in for local devices only (CI leaves it at 0): Samsung's install
-        # verification can make Gradle report "Failed to install APK" although no
-        # test ran. Retry only that case, never a test failure.
+        # verification can make the install fail ("Failed to install APK") although
+        # no test ran. Retry only that case, never a test failure.
         if [ "$install_attempt" -lt "${ANDROID_SMOKE_INSTALL_RETRIES:-0}" ] \
             && grep -q "Failed to install APK" "$log" \
             && [ -z "$(find app/build/outputs/androidTest-results/connected -name '*.xml' 2>/dev/null)" ]

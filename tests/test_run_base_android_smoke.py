@@ -13,15 +13,24 @@ DRIVER = REPO / "scripts/run_base_android_smoke.sh"
 CHECKER = REPO / "scripts/assert_android_smoke_execution.py"
 WORKFLOW = REPO / ".github/workflows/android-smoke.yml"
 
-# The fake gradlew writes one executed test for the requested class unless that
-# class is listed as failing (non-zero exit) or as producing no XML (skipped).
+# The fake gradlew only records the one up-front APK build.
 FAKE_GRADLEW = """#!/usr/bin/env python3
 import pathlib
 import sys
+assert sys.argv[1:] == ['--no-daemon', 'assembleDebug', 'assembleDebugAndroidTest'], sys.argv
+with pathlib.Path('build-calls.log').open('a') as out:
+    out.write('build\\n')
+"""
+
+# The fake runner writes one executed test for the requested class unless that
+# class is listed as failing (non-zero exit) or as producing no XML (skipped).
+FAKE_RUNNER = """#!/usr/bin/env python3
+import pathlib
+import sys
 import xml.etree.ElementTree as ET
-args = [arg for arg in sys.argv if arg.startswith('-Pandroid.testInstrumentationRunnerArguments.class=')]
-assert len(args) == 1, sys.argv
-name = args[0].split('=', 1)[1]
+assert pathlib.Path('build-calls.log').exists(), 'APKs must be built before any class runs'
+assert len(sys.argv) == 3 and sys.argv[1] == '--class', sys.argv
+name = sys.argv[2]
 # AGP runs only the first class of a comma-delimited list; the driver must never use one.
 assert ',' not in name and '#' not in name, name
 with pathlib.Path('gradle-calls.log').open('a') as out:
@@ -51,12 +60,12 @@ class BaseSmokeDriverTests(unittest.TestCase):
             shutil.copy2(DRIVER, scripts / DRIVER.name)
             shutil.copy2(CHECKER, scripts / CHECKER.name)
             (scripts / "summarize_android_test_failures.py").write_text("print('summary')\n")
-            (root / "gradlew").write_text(
-                FAKE_GRADLEW.replace("__FAILING__", failing).replace("__NO_XML__", no_xml),
+            (root / "gradlew").write_text(FAKE_GRADLEW, encoding="utf-8")
+            (root / "gradlew").chmod(0o755)
+            (scripts / "run_instrumentation_class.py").write_text(
+                FAKE_RUNNER.replace("__FAILING__", failing).replace("__NO_XML__", no_xml),
                 encoding="utf-8",
             )
-            (root / "gradlew").chmod(0o755)
-            (root / "app/build/reports/androidSmokeLogs").mkdir(parents=True)
             result = subprocess.run(
                 ["sh", "scripts/run_base_android_smoke.sh"],
                 cwd=root,
@@ -65,6 +74,7 @@ class BaseSmokeDriverTests(unittest.TestCase):
                 check=False,
             )
             calls = (root / "gradle-calls.log").read_text().splitlines()
+            self.assertEqual(["build"], (root / "build-calls.log").read_text().splitlines())
             kept = list((root / "app/build/reports/androidSmokeLogs").rglob("TEST-mock.xml"))
             return result, calls, kept
 

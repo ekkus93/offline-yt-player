@@ -32,10 +32,21 @@ class RequiredSmokeDriverTests(unittest.TestCase):
                 """#!/usr/bin/env python3
 import pathlib
 import sys
+assert sys.argv[1:] == ['--no-daemon', 'assembleDebug', 'assembleDebugAndroidTest'], sys.argv
+with pathlib.Path('build-calls.log').open('a') as out:
+    out.write('build\\n')
+""",
+                encoding="utf-8",
+            )
+            (root / "gradlew").chmod(0o755)
+            (scripts / "run_instrumentation_class.py").write_text(
+                """#!/usr/bin/env python3
+import pathlib
+import sys
 import xml.etree.ElementTree as ET
-args = [arg for arg in sys.argv if arg.startswith('-Pandroid.testInstrumentationRunnerArguments.class=')]
-assert len(args) == 1, sys.argv
-name = args[0].split('=', 1)[1]
+assert pathlib.Path('build-calls.log').exists(), 'APKs must be built before any class runs'
+assert len(sys.argv) == 3 and sys.argv[1] == '--class', sys.argv
+name = sys.argv[2]
 classname, _, selected_method = name.partition('#')
 with pathlib.Path('gradle-calls.log').open('a') as out:
     out.write(name + '\\n')
@@ -83,7 +94,6 @@ if name != '__OMITTED__':
             ),
                 encoding="utf-8",
             )
-            (root / "gradlew").chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k != "ANDROID_SMOKE_INSTALL_RETRIES"}
             if install_retries is not None:
                 env["ANDROID_SMOKE_INSTALL_RETRIES"] = install_retries
@@ -96,6 +106,7 @@ if name != '__OMITTED__':
                 check=False,
             )
             calls = (root / "gradle-calls.log").read_text().splitlines()
+            self.assertEqual(["build"], (root / "build-calls.log").read_text().splitlines())
             kept = list((root / "app/build/reports/androidSmokeLogs").rglob("TEST-mock.xml"))
             return result, calls, kept
 

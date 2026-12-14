@@ -1,16 +1,26 @@
 #!/bin/sh
-# Execute the base Android smoke classes, one fresh connectedDebugAndroidTest
-# invocation per class.
+# Execute the base Android smoke classes, one fresh install and instrumentation
+# run per class (scripts/run_instrumentation_class.py, which mirrors what
+# connectedDebugAndroidTest does per invocation without Gradle's startup cost).
+# The APKs are built once up front.
 #
-# Do not pass these as one comma-delimited
-# -Pandroid.testInstrumentationRunnerArguments.class list: the Android Gradle
-# Plugin runs only the first class of such a list and still reports success,
-# so every other class was silently skipped. Each class must also leave a
-# fresh JUnit XML report proving at least one executed, non-skipped test.
+# Never pass a comma-delimited class list: the Android Gradle Plugin ran only
+# the first class of such a list and still reported success, so every other
+# class was silently skipped. Each class must also leave a fresh JUnit XML
+# report proving at least one executed, non-skipped test.
 #
 # Every class runs even after a failure so one CI run reports all failing
 # classes; the script exits non-zero if any class failed or did not execute.
 set -u
+
+mkdir -p app/build/reports/androidSmokeLogs
+if ! ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest \
+    > app/build/reports/androidSmokeLogs/base-build.log 2>&1
+then
+    echo "ANDROID_BASE_SMOKE_BUILD_FAILED"
+    tail -n 80 app/build/reports/androidSmokeLogs/base-build.log || true
+    exit 1
+fi
 
 failed=""
 for base_class in \
@@ -42,8 +52,7 @@ do
 
     # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
     rm -rf app/build/outputs/androidTest-results/connected
-    if ! ./gradlew --no-daemon connectedDebugAndroidTest \
-        "-Pandroid.testInstrumentationRunnerArguments.class=$base_class" > "$log" 2>&1
+    if ! python3 scripts/run_instrumentation_class.py --class "$base_class" > "$log" 2>&1
     then
         echo "ANDROID_BASE_SMOKE_FAILED $base_class"
         tail -n 80 "$log" || true
