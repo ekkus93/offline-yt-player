@@ -14,7 +14,7 @@ Android direct dependencies are AndroidX Activity Compose, Compose Foundation/UI
 
 ## OSS license inventory
 
-The application packages third-party OSS components from the Rust and Android dependency graphs. Before public distribution, the release process must generate/preserve the notices required by the resolved versions and the repository's own pending license decision must be finalized. The root package metadata deliberately uses `LicenseRef-OYP-Pending`; that placeholder is a release blocker, not an assertion that the project itself is already licensed for redistribution.
+The application packages third-party OSS components from the Rust and Android dependency graphs. Before public distribution, the release process must generate/preserve the notices required by the resolved versions. The project's own licence is Apache-2.0 (decided 2026-12-13, see `docs/LICENSE_DECISION.md`), and the root package metadata declares `Apache-2.0`.
 
 For dependency review, maintainers must inspect the exact locked/resolved graph rather than infer licenses from this direct-dependency summary. Deterministic review inputs are `Cargo.lock`, `cargo tree --locked`, `gradle/libs.versions.toml`, and `./gradlew :app:dependencies`. A dependency change that adds copyleft/native redistribution obligations must be reviewed before release. These commands are inventory inputs; they do not replace a vulnerability-advisory scan when preparing a public release.
 
@@ -26,5 +26,5 @@ There is currently no extractor or muxer dependency to approve. If one is propos
 
 - Rust dependency audit: complete for the current direct/locked dependency surface.
 - Android dependency audit: complete for the current direct/resolved dependency surface.
-- OSS license inventory: documented here, with final generated notices and the project's own license decision remaining part of the public-release gate.
+- OSS license inventory: documented here, with final generated notices remaining part of the public-release gate; the project's own licence is Apache-2.0.
 - Extractor/muxer review: complete for current state because neither class of dependency is present; any future introduction reopens this gate.

@@ -107,7 +107,7 @@ For core changes, prefer deterministic fixture sources and the local HTTP fixtur
 - The authoritative engineering tracker is `docs/OFFLINE_YT_PLAYER_REMEDIATION_TODO_2026-09-17.md`; unchecked items are intentionally unresolved and must not be inferred complete from implementation or policy constants alone.
 - Public/app-store distribution remains blocked pending the documented source-service terms/policy/legal review. That approval is external to engineering and must be made by an appropriate human authority.
 - Provider extraction remains behind the `MediaSource` abstraction and must be treated as replaceable; live external-service behavior is not a deterministic CI dependency.
-- The license decision is still represented as `LicenseRef-OYP-Pending`; do not treat the repository as carrying a finalized distribution license until that decision is made.
+- The project is licensed under Apache-2.0 (`LICENSE`, decision recorded in `docs/LICENSE_DECISION.md`). The licence does not approve public distribution; the release gate above still applies.
 - Android is the only required v1 UI. iOS/desktop UI is out of scope, although the Rust core is intended to remain portable.
 - Device/emulator-only acceptance cases remain explicit remediation gates until exact-head evidence is recorded.
 

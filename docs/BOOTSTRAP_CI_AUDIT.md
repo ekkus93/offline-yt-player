@@ -4,7 +4,7 @@ This document qualifies OYP-001 through OYP-003 against the current repository s
 
 ## OYP-001 — Repository structure
 
-The repository has a Rust workspace at the root (`Cargo.toml`) with the portable `core/` crate and the pinned `tools/uniffi-bindgen/` utility, plus the Android `app/` Gradle module and `docs/` documentation boundary. Repository policy/support files include `.editorconfig`, `.gitignore`, a pending license decision represented by `LicenseRef-OYP-Pending`, and README bootstrap/build/test notes.
+The repository has a Rust workspace at the root (`Cargo.toml`) with the portable `core/` crate and the pinned `tools/uniffi-bindgen/` utility, plus the Android `app/` Gradle module and `docs/` documentation boundary. Repository policy/support files include `.editorconfig`, `.gitignore`, the project licence (originally a pending decision, `LicenseRef-OYP-Pending`; Apache-2.0 since 2026-12-13, see `docs/LICENSE_DECISION.md`), and README bootstrap/build/test notes.
 
 A clean checkout is documented in `README.md`. CI independently builds/tests the Rust workspace and lints/tests/builds the Android application, so the two required skeletons are continuously qualified.
 
