@@ -18,7 +18,10 @@ import android.os.PersistableBundle
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ekkus.offlineytplayer.MainActivity
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import kotlin.math.absoluteValue
+import java.io.File
 import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -343,6 +346,26 @@ internal class UidtJobAttemptRegistry<Params : Any> {
     }
 }
 
+/**
+ * Whether a UIDT job whose worker returned normally must run again.
+ *
+ * A worker can return with the download still owed work: a retryable failure leaves it in
+ * RETRY_WAIT (for example the first connect after Wi-Fi returns fails before the network is
+ * usable), and a worker that could not claim it leaves it QUEUED. Finishing the job without
+ * a reschedule then strands the download, because nothing else schedules it until the app
+ * restarts. Rescheduling hands the wait to JobScheduler: its backoff and the job's network
+ * constraint decide when the next attempt runs.
+ *
+ * Any other state needs no new attempt: PAUSED, FAILED, COMPLETED and CANCELED are settled by
+ * the user or the core, and RESOLVING/DOWNLOADING/VERIFYING after this worker returned belong
+ * to another worker or to an interrupted one that startup recovery reconciles. An unreadable
+ * queue (null) also defers to startup recovery rather than looping.
+ */
+internal object UidtJobSettlePolicy {
+    fun wantsReschedule(stateAfterWorker: CoreDownloadState?): Boolean =
+        stateAfterWorker == CoreDownloadState.QUEUED || stateAfterWorker == CoreDownloadState.RETRY_WAIT
+}
+
 internal object UidtJobStopPolicy {
     fun shouldReschedule(stopReason: Int): Boolean =
         stopReason != JobParameters.STOP_REASON_USER &&
@@ -387,13 +410,15 @@ class DownloadUserInitiatedJobService : JobService() {
             }
             Thread {
                 try {
+                    var wantsReschedule = false
                     runAndSettleDownloadJobSafely(
                         work = {
                             if (attempt.awaitPredecessor(predecessor)) {
                                 execution.execute(this, queueItemId)
+                                wantsReschedule = UidtJobSettlePolicy.wantsReschedule(durableState(queueItemId))
                             }
                         },
-                        settle = { attempt.finishIfRunning { jobFinished(params, false) } },
+                        settle = { attempt.finishIfRunning { jobFinished(params, wantsReschedule) } },
                         onUnexpectedFailure = {
                             android.util.Log.w(
                                 "OfflineYTDownload",
@@ -425,6 +450,16 @@ class DownloadUserInitiatedJobService : JobService() {
             else JobParameters.STOP_REASON_UNDEFINED,
         )
     }
+
+    private fun durableState(queueItemId: String): CoreDownloadState? =
+        try {
+            GeneratedUniffiCoreGateway.open(File(filesDir, "offline-yt-player.sqlite3").absolutePath).use { core ->
+                core.listDownloadQueue().value?.firstOrNull { it.jobId == queueItemId }?.state
+            }
+        } catch (_: Exception) {
+            // Never log raw FFI diagnostics; startup recovery owns an unreadable queue.
+            null
+        }
 
     private fun downloadExecutionNotification(): Notification {
         val openApp = PendingIntent.getActivity(

@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.downloads
 
 import android.app.job.JobParameters
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,5 +63,41 @@ class UidtJobAttemptTest {
         assertFalse(UidtJobStopPolicy.shouldReschedule(JobParameters.STOP_REASON_CANCELLED_BY_APP))
         assertTrue(UidtJobStopPolicy.shouldReschedule(JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY))
         assertTrue(UidtJobStopPolicy.shouldReschedule(JobParameters.STOP_REASON_TIMEOUT))
+    }
+
+    @Test
+    fun aWorkerThatLeavesTheDownloadWaitingReschedulesTheJob() {
+        // A54 2026-12-14: Wi-Fi returned, the first connect failed and left RETRY_WAIT, and
+        // jobFinished(false) stranded the download with no further attempt.
+        assertTrue(UidtJobSettlePolicy.wantsReschedule(CoreDownloadState.RETRY_WAIT))
+        assertTrue(UidtJobSettlePolicy.wantsReschedule(CoreDownloadState.QUEUED))
+    }
+
+    @Test
+    fun settledOrOtherwiseOwnedDownloadsDoNotRescheduleTheJob() {
+        for (state in listOf(
+            CoreDownloadState.COMPLETED,
+            CoreDownloadState.FAILED,
+            CoreDownloadState.CANCELED,
+            CoreDownloadState.PAUSED,
+            CoreDownloadState.RESOLVING,
+            CoreDownloadState.DOWNLOADING,
+            CoreDownloadState.VERIFYING,
+        )) {
+            assertFalse(state.name, UidtJobSettlePolicy.wantsReschedule(state))
+        }
+        assertFalse(UidtJobSettlePolicy.wantsReschedule(null))
+    }
+
+    @Test
+    fun everyDownloadStateHasAnExplicitRescheduleDecision() {
+        // A new core state must be classified here on purpose, not fall through by accident.
+        assertEquals(
+            setOf(
+                "QUEUED", "RESOLVING", "DOWNLOADING", "RETRY_WAIT", "VERIFYING",
+                "PAUSED", "FAILED", "COMPLETED", "CANCELED",
+            ),
+            CoreDownloadState.entries.map { it.name }.toSet(),
+        )
     }
 }
