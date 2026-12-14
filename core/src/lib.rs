@@ -5,6 +5,7 @@
 pub mod asset_validation;
 pub mod concurrency;
 pub mod deletion;
+pub mod direct_link_source;
 pub mod domain;
 pub mod download;
 pub mod durable_work;

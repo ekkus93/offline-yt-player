@@ -300,12 +300,31 @@ impl From<&MediaInfo> for FfiMediaSummary {
                 })
                 .collect(),
             container_options: {
-                let mut containers = value
+                // Video containers; a direct link may not know its video details, so a
+                // Combined stream counts even without `video` metadata. An audio-only
+                // source (e.g. a direct .mp3 link) lists its audio container instead.
+                let video_containers = value
                     .formats
                     .iter()
-                    .filter(|format| format.video.is_some() && format.compatible_direct_play)
+                    .filter(|format| {
+                        (format.video.is_some() || format.role == crate::StreamRole::Combined)
+                            && format.compatible_direct_play
+                    })
                     .map(|format| format.container.clone())
                     .collect::<Vec<_>>();
+                let mut containers = if video_containers.is_empty() {
+                    value
+                        .formats
+                        .iter()
+                        .filter(|format| {
+                            format.role == crate::StreamRole::AudioOnly
+                                && format.compatible_direct_play
+                        })
+                        .map(|format| format.container.clone())
+                        .collect::<Vec<_>>()
+                } else {
+                    video_containers
+                };
                 containers.sort();
                 containers.dedup();
                 containers
@@ -620,7 +639,37 @@ mod tests {
             converted.audio_options[0].label,
             converted.audio_options[1].label
         );
-        assert!(converted.container_options.is_empty());
+        // An audio-only source lists its audio container rather than nothing.
+        assert_eq!(converted.container_options, vec!["m4a".to_string()]);
+    }
+
+    #[test]
+    fn combined_stream_without_video_details_still_lists_its_container() {
+        let media = MediaInfo {
+            source: SourceIdentity {
+                provider: "direct-link".into(),
+                media_id: "abc".into(),
+                canonical_url: None,
+            },
+            title: "Direct".into(),
+            duration_ms: None,
+            thumbnail_url: None,
+            formats: vec![MediaFormat {
+                format_id: "original".into(),
+                container: "webm".into(),
+                mime_type: Some("video/webm".into()),
+                role: StreamRole::Combined,
+                bitrate_bps: None,
+                content_length: Some(10),
+                video: None,
+                audio: None,
+                compatible_direct_play: true,
+            }],
+            subtitles: Vec::new(),
+        };
+        let converted = FfiMediaSummary::from(&media);
+        assert_eq!(converted.container_options, vec!["webm".to_string()]);
+        assert!(converted.audio_options.is_empty());
     }
 
     #[test]

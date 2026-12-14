@@ -168,6 +168,81 @@ impl FfiYouTubeSourceService {
     }
 }
 
+/// Production source boundary for Android: every production adapter, selected per URL.
+///
+/// YouTube is tried first, then direct media links (ADR 0007). A URL no adapter claims is
+/// rejected as `UnsupportedSource` before any network request.
+#[derive(uniffi::Object)]
+pub struct FfiProductionSourceService {
+    registry: crate::SourceRegistry,
+}
+
+impl std::fmt::Debug for FfiProductionSourceService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FfiProductionSourceService")
+            .finish_non_exhaustive()
+    }
+}
+
+#[uniffi::export]
+impl FfiProductionSourceService {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            registry: crate::SourceRegistry::production(),
+        })
+    }
+
+    pub fn resolve(&self, url: String, cancel: Arc<FfiCancellationToken>) -> FfiResolveResult {
+        match self.resolve_media(&url, &cancel) {
+            Ok((_, media)) => FfiResolveResult {
+                media: Some(FfiMediaSummary::from(&media)),
+                error: None,
+            },
+            Err(error) => FfiResolveResult {
+                media: None,
+                error: Some(FfiError::from(&error)),
+            },
+        }
+    }
+
+    pub fn list_choices(
+        &self,
+        url: String,
+        cancel: Arc<FfiCancellationToken>,
+    ) -> FfiChoiceListResult {
+        match self
+            .resolve_media(&url, &cancel)
+            .and_then(|(source, media)| {
+                cancel.check()?;
+                block_on(source.choices(&media))
+            }) {
+            Ok(choices) => FfiChoiceListResult {
+                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                error: None,
+            },
+            Err(error) => FfiChoiceListResult {
+                choices: Vec::new(),
+                error: Some(FfiError::from(&error)),
+            },
+        }
+    }
+}
+
+impl FfiProductionSourceService {
+    fn resolve_media(
+        &self,
+        url: &str,
+        cancel: &FfiCancellationToken,
+    ) -> Result<(Arc<dyn MediaSource>, crate::MediaInfo), CoreError> {
+        cancel.check()?;
+        let source = self.registry.select(url)?;
+        let media = block_on(source.resolve(url))?;
+        cancel.check()?;
+        Ok((source, media))
+    }
+}
+
 fn resolve_source<S: MediaSource>(
     source: &S,
     url: &str,
@@ -384,6 +459,56 @@ mod tests {
             FfiCancellationToken::new(),
         );
         assert_eq!(result.error.unwrap().kind, FfiErrorKind::UnsupportedSource);
+    }
+
+    #[test]
+    fn production_service_rejects_unclaimed_urls_without_network_access() {
+        let service = FfiProductionSourceService::new();
+        for url in [
+            "https://unsupported.invalid/watch?v=dQw4w9WgXcQ",
+            "https://example.invalid/not-youtube",
+            "https://example.invalid/page.html",
+        ] {
+            let result = service.resolve(url.into(), FfiCancellationToken::new());
+            assert_eq!(
+                result.error.unwrap().kind,
+                FfiErrorKind::UnsupportedSource,
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn production_service_honors_pre_cancellation_for_both_sources() {
+        let service = FfiProductionSourceService::new();
+        for url in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://example.invalid/clip.mp4",
+        ] {
+            let token = FfiCancellationToken::new();
+            token.cancel();
+            let result = service.resolve(url.into(), token);
+            assert_eq!(result.error.unwrap().kind, FfiErrorKind::Canceled, "{url}");
+        }
+    }
+
+    #[test]
+    fn production_service_routes_media_links_to_the_direct_link_adapter() {
+        // An unroutable host: the direct-link adapter claims the URL and fails on the network,
+        // proving it was selected instead of being rejected as unsupported.
+        let service = FfiProductionSourceService::new();
+        let result = service.resolve(
+            "http://127.0.0.1:9/clip.mp4".into(),
+            FfiCancellationToken::new(),
+        );
+        let kind = result.error.unwrap().kind;
+        assert!(
+            matches!(
+                kind,
+                FfiErrorKind::NetworkUnavailable | FfiErrorKind::NetworkTimeout
+            ),
+            "{kind:?}"
+        );
     }
 
     #[test]

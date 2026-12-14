@@ -58,6 +58,11 @@ impl SourceRegistry {
     pub fn production() -> Self {
         let mut registry = Self::new();
         registry.register(Arc::new(crate::YouTubeSource::default()));
+        // Direct links claim only URLs ending in a supported media extension (ADR 0007),
+        // so every other URL is still rejected offline.
+        registry.register(Arc::new(
+            crate::direct_link_source::DirectLinkSource::default(),
+        ));
         registry
     }
 
