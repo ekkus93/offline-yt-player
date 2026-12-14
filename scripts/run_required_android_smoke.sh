@@ -37,15 +37,33 @@ do
     report_dir="app/build/reports/androidSmokeLogs/required-${report_tag}-results"
     log="app/build/reports/androidSmokeLogs/required-${report_tag}.log"
 
-    # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
-    rm -rf app/build/outputs/androidTest-results/connected
-    if ! ./gradlew --no-daemon connectedDebugAndroidTest \
-        "-Pandroid.testInstrumentationRunnerArguments.class=$required_class" > "$log" 2>&1
-    then
+    mkdir -p "$(dirname "$log")"
+    install_attempt=0
+    while :; do
+        # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
+        rm -rf app/build/outputs/androidTest-results/connected
+        if ./gradlew --no-daemon connectedDebugAndroidTest \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$required_class" > "$log" 2>&1
+        then
+            break
+        fi
+        # Opt-in for local devices only (CI leaves it at 0): Samsung's install
+        # verification can make Gradle report "Failed to install APK" although no
+        # test ran. Retry only that case, never a test failure.
+        if [ "$install_attempt" -lt "${ANDROID_SMOKE_INSTALL_RETRIES:-0}" ] \
+            && grep -q "Failed to install APK" "$log" \
+            && [ -z "$(find app/build/outputs/androidTest-results/connected -name '*.xml' 2>/dev/null)" ]
+        then
+            install_attempt=$((install_attempt + 1))
+            echo "ANDROID_SMOKE_INSTALL_RETRY $required_class attempt=$install_attempt"
+            mv "$log" "$log.install-failure-$install_attempt"
+            sleep 5
+            continue
+        fi
         cat "$log"
         python3 scripts/summarize_android_test_failures.py || true
         exit 1
-    fi
+    done
 
     mkdir -p "$report_dir"
     cp -R app/build/outputs/androidTest-results/connected/. "$report_dir"/
