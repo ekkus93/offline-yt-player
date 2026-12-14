@@ -2,6 +2,10 @@ package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.downloads.DownloadConnectivity
+import com.ekkus.offlineytplayer.downloads.DownloadNetworkDecision
+import com.ekkus.offlineytplayer.downloads.DownloadNetworkPolicy
+import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
 
 internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry }
 internal enum class DownloadVisualState { Active, Paused, Failed, Completed }
@@ -81,18 +85,43 @@ internal object DownloadRowControlBinding {
     }
 }
 
+/**
+ * Why a download that the core holds in RETRY_WAIT is not moving. On Android 14+ JobScheduler
+ * stops the transfer job when the allowed network goes away and the core records RETRY_WAIT,
+ * so without this the row kept saying it was downloading with frozen progress.
+ * Unknown connectivity (null) never claims a network cause.
+ */
+internal object DownloadWaitPolicy {
+    const val WaitingForWifi = "Waiting for Wi-Fi"
+    const val WaitingForConnection = "Waiting for a connection"
+    const val WaitingToRetry = "Waiting to retry"
+
+    fun label(preference: DownloadNetworkPreference, connectivity: DownloadConnectivity?): String {
+        if (connectivity == null) return WaitingToRetry
+        return when (DownloadNetworkPolicy.decision(preference, connectivity)) {
+            DownloadNetworkDecision.Allow -> WaitingToRetry
+            DownloadNetworkDecision.PauseForConnectivity -> when (preference) {
+                DownloadNetworkPreference.WifiOnly -> WaitingForWifi
+                DownloadNetworkPreference.AnyNetwork -> WaitingForConnection
+            }
+        }
+    }
+}
+
 /** Pure presentation rules for the Downloads screen (summary line, status text, friendly errors). */
 internal object DownloadPresentationPolicy {
     private const val SpeedUnavailable = "Speed unavailable"
     private const val EtaUnavailable = "ETA unavailable"
 
-    /** One-line queue summary, e.g. "1 downloading · 1 paused · 1 needs attention"; null when nothing to summarise. */
+    /** One-line queue summary, e.g. "1 downloading · 1 waiting · 1 paused · 1 needs attention"; null when nothing to summarise. */
     fun summary(rows: List<DownloadRowModel>): String? {
-        val downloading = rows.count { it.state == DownloadUiState.Active }
+        val downloading = rows.count { it.state == DownloadUiState.Active && it.waitingLabel == null }
+        val waiting = rows.count { it.state == DownloadUiState.Active && it.waitingLabel != null }
         val paused = rows.count { it.state == DownloadUiState.Paused }
         val failed = rows.count { it.state == DownloadUiState.Failed }
         val parts = buildList {
             if (downloading > 0) add("$downloading downloading")
+            if (waiting > 0) add("$waiting waiting")
             if (paused > 0) add("$paused paused")
             if (failed > 0) add(if (failed == 1) "1 needs attention" else "$failed need attention")
         }
@@ -104,7 +133,10 @@ internal object DownloadPresentationPolicy {
         val size = SourceMetadataPolicy.diagnostic(row.size)
         val progressUnknown = if (row.percent == null) "Progress unknown" else null
         return when (row.state) {
-            DownloadUiState.Active -> listOfNotNull(
+            DownloadUiState.Active -> if (row.waitingLabel != null) {
+                // A stalled transfer has no current speed or ETA; never show the last sample.
+                listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), progressUnknown, size)
+            } else listOfNotNull(
                 progressUnknown,
                 size,
                 SourceMetadataPolicy.diagnostic(row.speedLabel).takeUnless { it == SpeedUnavailable },
@@ -129,7 +161,7 @@ internal object DownloadPresentationPolicy {
             "not enough" in lower && ("storage" in lower || "space" in lower) ||
                 "no space left" in lower || "disk full" in lower -> "Not enough storage space."
             "network" in lower || "connection" in lower || "timed out" in lower || "timeout" in lower ||
-                "unreachable" in lower || "offline" in lower -> "Connection lost. It will resume on Wi-Fi."
+                "unreachable" in lower || "offline" in lower -> "Connection lost. Tap Retry."
             else -> "Error: $redacted"
         }
     }

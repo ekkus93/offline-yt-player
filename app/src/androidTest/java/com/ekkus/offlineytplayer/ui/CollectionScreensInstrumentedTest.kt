@@ -133,6 +133,6 @@ class CollectionScreensInstrumentedTest {
 
         compose.onNodeWithText("Failing download").assertIsDisplayed()
         compose.onNodeWithText("Stopped at 42%").assertIsDisplayed()
-        compose.onNodeWithText("Connection lost. It will resume on Wi-Fi.").assertIsDisplayed()
+        compose.onNodeWithText("Connection lost. Tap Retry.").assertIsDisplayed()
     }
 }

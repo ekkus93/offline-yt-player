@@ -126,6 +126,8 @@ internal data class DownloadRowModel(
     val stateLabel: String = state.name,
     val speedLabel: String = "Speed unavailable",
     val etaLabel: String = "ETA unavailable",
+    /** Non-null while the core holds the download in RETRY_WAIT: why it is not moving. */
+    val waitingLabel: String? = null,
 )
 internal sealed class LibraryScreenState {
     object Loading : LibraryScreenState()

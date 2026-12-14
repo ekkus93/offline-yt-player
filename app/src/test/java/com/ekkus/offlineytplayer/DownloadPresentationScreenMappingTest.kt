@@ -5,6 +5,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,5 +46,30 @@ class DownloadPresentationScreenMappingTest {
 
         state as DownloadsScreenState.Ready
         assertEquals("Saved title", state.rows.single().title)
+    }
+
+    @Test
+    fun onlyRetryWaitRowsCarryTheWaitingLabel() {
+        val waiting = snapshot.copy(jobId = "job-2", state = CoreDownloadState.RETRY_WAIT)
+        val state = CoreGatewayResult(value = listOf(snapshot, waiting), error = null)
+            .toDownloadsScreenState(
+                mapOf("job-1" to "Moving", "job-2" to "Stalled"),
+                waitingLabel = "Waiting for Wi-Fi",
+            )
+
+        state as DownloadsScreenState.Ready
+        assertNull(state.rows.single { it.id == "job-1" }.waitingLabel)
+        assertEquals("Waiting for Wi-Fi", state.rows.single { it.id == "job-2" }.waitingLabel)
+    }
+
+    @Test
+    fun retryWaitDefaultsToANetworkNeutralLabel() {
+        val state = CoreGatewayResult(
+            value = listOf(snapshot.copy(state = CoreDownloadState.RETRY_WAIT)),
+            error = null,
+        ).toDownloadsScreenState(mapOf("job-1" to "Stalled"))
+
+        state as DownloadsScreenState.Ready
+        assertEquals("Waiting to retry", state.rows.single().waitingLabel)
     }
 }

@@ -43,6 +43,10 @@ import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
+import com.ekkus.offlineytplayer.downloads.AndroidDownloadConnectivityObserver
+import com.ekkus.offlineytplayer.downloads.DownloadConnectivity
+import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
+import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DisplayFormat
 import com.ekkus.offlineytplayer.ui.DownloadRowModel
 import com.ekkus.offlineytplayer.ui.DownloadUiState
@@ -78,6 +82,10 @@ class MainActivity : ComponentActivity() {
     private val statePublicationGate = LifecyclePublicationGate()
     private val downloadMetricsTracker = DownloadProgressMetricsTracker()
     private var settingsSnapshot by mutableStateOf(AppSettingsSnapshot())
+    // Written on the ConnectivityManager callback thread, read on the refresher thread.
+    // Null until the first callback: the waiting label then makes no network claim.
+    @Volatile private var downloadConnectivity: DownloadConnectivity? = null
+    private var connectivityObserver: AndroidDownloadConnectivityObserver? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -130,6 +138,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         activityStarted = true
         statePublicationGate.start()
+        connectivityObserver = runCatching {
+            AndroidDownloadConnectivityObserver(this, onConnectivityChanged = { downloadConnectivity = it })
+                .also { it.start() }
+        }.getOrNull()
         stateRefresher?.start()
     }
 
@@ -137,6 +149,9 @@ class MainActivity : ComponentActivity() {
         activityStarted = false
         statePublicationGate.stop()
         stateRefresher?.stop()
+        connectivityObserver?.let { runCatching { it.close() } }
+        connectivityObserver = null
+        downloadConnectivity = null
         downloadMetricsTracker.clear()
         super.onStop()
     }
@@ -269,7 +284,17 @@ class MainActivity : ComponentActivity() {
                                 runOnUiThread {
                                     if (!isDestroyed && statePublicationGate.permits(token)) {
                                         uiState.downloadsState = titles.fold(
-                                            onSuccess = { result.toDownloadsScreenState(it, rates) },
+                                            onSuccess = {
+                                                result.toDownloadsScreenState(
+                                                    it,
+                                                    rates,
+                                                    waitingLabel = DownloadWaitPolicy.label(
+                                                        if (settingsSnapshot.wifiOnlyDownloads) DownloadNetworkPreference.WifiOnly
+                                                        else DownloadNetworkPreference.AnyNetwork,
+                                                        downloadConnectivity,
+                                                    ),
+                                                )
+                                            },
                                             onFailure = { DownloadsScreenState.Failed("Download presentation metadata is unavailable.") },
                                         )
                                     }
@@ -412,6 +437,8 @@ private fun CoreLibraryItem.libraryDetail(playback: CoreLibraryPlaybackAsset?): 
 internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenState(
     titlesByJobId: Map<String, String>,
     liveMetrics: Map<String, DownloadLiveMetrics> = emptyMap(),
+    /** Shown on rows the core holds in RETRY_WAIT; see DownloadWaitPolicy. */
+    waitingLabel: String = DownloadWaitPolicy.WaitingToRetry,
 ): DownloadsScreenState {
     error?.let { return DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message)) }
     val snapshots = value ?: return DownloadsScreenState.Failed("Download queue data is unavailable.")
@@ -436,6 +463,7 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
             error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
             speedLabel = formatDownloadSpeed(liveMetrics[snapshot.jobId]),
             etaLabel = formatDownloadEta(liveMetrics[snapshot.jobId]),
+            waitingLabel = waitingLabel.takeIf { snapshot.state == CoreDownloadState.RETRY_WAIT },
         )
     })
 }
