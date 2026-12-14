@@ -576,3 +576,72 @@ fn a_platform_stop_refunds_the_attempt_it_was_charged() {
         "budget used is back to 0"
     );
 }
+
+#[test]
+fn a_failed_connect_keeps_the_last_known_progress() {
+    // A54 2026-12-14: a Failed row read "Stopped at 0%" while Retry resumed from a 39 MB
+    // partial, because each attempt zeroed the byte count before it had connected.
+    let store = LibraryStore::open_in_memory().unwrap();
+    let mut prior = snapshot("offline", DownloadState::RetryWait);
+    prior.bytes_downloaded = 4_096;
+    prior.total_bytes = Some(8_192);
+    prior.attempt = 1;
+    prior.retry_at_epoch_ms = Some(1_000);
+    store.save_download_snapshot(&prior).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let policy = DownloadPolicy {
+        request_timeout: std::time::Duration::from_millis(100),
+        ..DownloadPolicy::default()
+    };
+    let worker = DownloadWorker::new(store.clone(), root.path(), policy, 1);
+
+    let report = worker
+        .execute_ready_at(
+            &[plan(
+                "offline",
+                "http://127.0.0.1:1/offline.mp4".into(),
+                8_192,
+            )],
+            &AtomicBool::new(false),
+            5_000,
+        )
+        .unwrap();
+
+    assert_eq!(report.retry_wait, vec!["offline"]);
+    let durable = store.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(durable.bytes_downloaded, 4_096);
+    assert_eq!(durable.total_bytes, Some(8_192));
+}
+
+#[test]
+fn an_attempt_that_restarts_from_zero_replaces_the_old_progress() {
+    // No partial on disk, so the transfer starts over: report its own position rather
+    // than adding it to the retained count.
+    let (address, server) = start_truncating_server(8_192, 4_096);
+    let store = LibraryStore::open_in_memory().unwrap();
+    let mut prior = snapshot("restart", DownloadState::RetryWait);
+    prior.bytes_downloaded = 6_000;
+    prior.total_bytes = Some(8_192);
+    prior.attempt = 1;
+    prior.retry_at_epoch_ms = Some(1_000);
+    store.save_download_snapshot(&prior).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let worker = DownloadWorker::new(store.clone(), root.path(), DownloadPolicy::default(), 1);
+
+    worker
+        .execute_ready_at(
+            &[plan("restart", format!("{address}/restart.mp4"), 8_192)],
+            &AtomicBool::new(false),
+            5_000,
+        )
+        .unwrap();
+    server.join().unwrap();
+
+    let durable = store.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(durable.state, DownloadState::RetryWait);
+    assert!(
+        durable.bytes_downloaded <= 4_096,
+        "got {}",
+        durable.bytes_downloaded
+    );
+}

@@ -373,8 +373,9 @@ impl DownloadWorker {
         let prior_claim = snapshot.clone();
         transition_snapshot(snapshot, DownloadState::Downloading)?;
         snapshot.total_bytes = total_expected_bytes(&item.plan);
-        // Retry replays assets; transfer results report full sizes, not byte deltas.
-        snapshot.bytes_downloaded = 0;
+        // Keep the last durable position until this attempt reports progress. Resetting it
+        // here left a failed connect showing "Stopped at 0%" while Retry resumed from a
+        // retained partial. Asset accounting uses its own counter below.
         // Pause/cancel can race the period between claim and execution startup.
         // A stale worker must not change that durable decision back to Downloading.
         if !self
@@ -401,6 +402,7 @@ impl DownloadWorker {
             snapshot.total_bytes,
         );
 
+        let mut accounted_bytes: u64 = 0;
         for plan_asset in &item.plan.assets {
             if cancel.load(Ordering::Relaxed) || platform_stop.load(Ordering::Acquire) {
                 return Err(CoreError::new(
@@ -415,7 +417,8 @@ impl DownloadWorker {
                 expected_bytes: plan_asset.expected_bytes,
                 expected_sha256: plan_asset.expected_sha256.clone(),
             };
-            let bytes_before_asset = snapshot.bytes_downloaded;
+            // Retry replays assets; transfer results report full sizes, not byte deltas.
+            let bytes_before_asset = accounted_bytes;
             let mut last_persisted = snapshot.clone();
             let result = self.transfer_with_durable_stop(
                 engine,
@@ -455,7 +458,8 @@ impl DownloadWorker {
                     Ok(())
                 },
             )?;
-            snapshot.bytes_downloaded = bytes_before_asset.saturating_add(result.bytes);
+            accounted_bytes = bytes_before_asset.saturating_add(result.bytes);
+            snapshot.bytes_downloaded = accounted_bytes;
             // A short transfer may not reach the coalescer interval/byte threshold.
             // Persist its final bytes and emit the final event before asset staging.
             if last_persisted.bytes_downloaded != snapshot.bytes_downloaded {
