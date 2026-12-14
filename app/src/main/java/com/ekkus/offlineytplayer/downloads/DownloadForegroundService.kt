@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.ekkus.offlineytplayer.MainActivity
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
@@ -167,6 +168,28 @@ internal object ForegroundServiceStopPolicy {
 }
 
 /**
+ * Before API 34 nothing but this service retries a RETRY_WAIT job: there is no
+ * rescheduled job. Relaunch the worker when the core's retry time arrives. The
+ * floor keeps an early, unclaimed relaunch from spinning, and the ceiling bounds
+ * a retry time skewed by a clock change.
+ */
+internal object ForegroundRetryWaitPolicy {
+    const val MinDelayMs = 500L
+    const val MaxDelayMs = 60_000L
+
+    fun relaunchDelayMs(
+        state: CoreDownloadState?,
+        decision: DownloadNetworkDecision,
+        retryAtEpochMs: Long?,
+        nowEpochMs: Long,
+    ): Long? {
+        if (state != CoreDownloadState.RETRY_WAIT || decision != DownloadNetworkDecision.Allow) return null
+        val untilRetry = (retryAtEpochMs ?: nowEpochMs) - nowEpochMs
+        return (untilRetry + MinDelayMs).coerceIn(MinDelayMs, MaxDelayMs)
+    }
+}
+
+/**
  * Foreground-service network callbacks and worker settlement execute on plain
  * threads. An uncaught gateway/SQLite exception on those threads would crash
  * the entire Android process. Keep the durable queue authoritative and report
@@ -207,6 +230,8 @@ class DownloadForegroundService : Service() {
         Thread(task, "offline-yt-notification-controls").apply { isDaemon = true }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
+    // At most one pending RETRY_WAIT relaunch; removed when the service is destroyed.
+    private var pendingRetryRelaunch: Runnable? = null
     @Volatile private var serviceDestroyed = false
     @Volatile private var activeQueueItemId: String? = null
     @Volatile private var activeNetworkPreference = DownloadNetworkPreference.AnyNetwork
@@ -281,6 +306,8 @@ class DownloadForegroundService : Service() {
 
     override fun onDestroy() {
         serviceDestroyed = true
+        pendingRetryRelaunch?.let(mainHandler::removeCallbacks)
+        pendingRetryRelaunch = null
         workerOwnership.stop()
         controlExecutor.shutdown()
         connectivityObserver?.close()
@@ -461,14 +488,16 @@ class DownloadForegroundService : Service() {
             runConnectivityCoordinator(connectivity)
         }
 
-        var state = currentDownloadState(queueItemId)
+        var snapshot = currentDownloadSnapshot(queueItemId)
+        var state = snapshot?.state
         if (
             state == CoreDownloadState.PAUSED &&
             connectivityPauseRegistry.wasPausedByConnectivity(queueItemId) &&
             decision == DownloadNetworkDecision.Allow
         ) {
             runConnectivityCoordinator(connectivity)
-            state = currentDownloadState(queueItemId)
+            snapshot = currentDownloadSnapshot(queueItemId)
+            state = snapshot?.state
         }
 
         // Consume the deferred OS-reconnect handoff before starting a worker:
@@ -488,6 +517,16 @@ class DownloadForegroundService : Service() {
             )
         ) {
             launchWorkerIfEligible(queueItemId)
+            return
+        }
+        val retryDelayMs = ForegroundRetryWaitPolicy.relaunchDelayMs(
+            state = state,
+            decision = decision,
+            retryAtEpochMs = snapshot?.retryAtEpochMs,
+            nowEpochMs = System.currentTimeMillis(),
+        )
+        if (retryDelayMs != null) {
+            scheduleRetryRelaunch(queueItemId, retryDelayMs)
             return
         }
         // A no-claim result must not hot-loop on the same unexecutable/stale queue
@@ -515,12 +554,37 @@ class DownloadForegroundService : Service() {
         android.util.Log.i("OfflineYTDownload", message)
     }
 
+    private fun scheduleRetryRelaunch(queueItemId: String, delayMs: Long) {
+        logTransition("worker retry scheduled delayMs=$delayMs")
+        val relaunch = Runnable {
+            launchGuardedServiceTask { relaunchAfterRetryWait(queueItemId) }
+        }
+        mainHandler.post {
+            pendingRetryRelaunch?.let(mainHandler::removeCallbacks)
+            if (serviceDestroyed) return@post
+            pendingRetryRelaunch = relaunch
+            mainHandler.postDelayed(relaunch, delayMs)
+        }
+    }
+
+    @Synchronized
+    private fun relaunchAfterRetryWait(queueItemId: String) {
+        if (workerOwnership.isStopped || serviceDestroyed) return
+        // A newer schedule owns the service now; its own settlement decides what runs.
+        if (activeQueueItemId != queueItemId) return
+        // If the network dropped meanwhile, the connectivity callback pauses the job and
+        // the service keeps waiting (ForegroundServiceStopPolicy).
+        launchWorkerIfEligible(queueItemId)
+    }
+
     private fun currentDownloadState(queueItemId: String): CoreDownloadState? =
+        currentDownloadSnapshot(queueItemId)?.state
+
+    private fun currentDownloadSnapshot(queueItemId: String): CoreDownloadSnapshot? =
         try {
             GeneratedUniffiCoreGateway.open(downloadDatabasePath()).use { core ->
                 core.listDownloadQueue().value
                     ?.firstOrNull { it.jobId == queueItemId }
-                    ?.state
             }
         } catch (_: Exception) {
             // A stale service callback may run after its app-private DB has been

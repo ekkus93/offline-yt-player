@@ -119,4 +119,27 @@ class DownloadForegroundServicePolicyTest {
             assertFalse(ForegroundServiceStopPolicy.keepWaitingForConnectivity(state, pause, false))
         }
     }
+
+    @Test
+    fun retryWaitRelaunchesAtTheCoreRetryTimeWithoutSpinning() {
+        // Before API 34 the service stopped on RETRY_WAIT with the network fine, and
+        // nothing ever retried the download.
+        val allow = DownloadNetworkDecision.Allow
+        val now = 1_000_000L
+        val retryWait = CoreDownloadState.RETRY_WAIT
+        assertEquals(
+            8_000L + ForegroundRetryWaitPolicy.MinDelayMs,
+            ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now + 8_000L, now),
+        )
+        // Already due, unknown, or in the past: retry soon, but never in a tight loop.
+        assertEquals(ForegroundRetryWaitPolicy.MinDelayMs, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, null, now))
+        assertEquals(ForegroundRetryWaitPolicy.MinDelayMs, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now - 60_000L, now))
+        // A skewed clock cannot park the service for hours.
+        assertEquals(ForegroundRetryWaitPolicy.MaxDelayMs, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now + 86_400_000L, now))
+        // Only RETRY_WAIT on an allowed network relaunches by timer.
+        assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, DownloadNetworkDecision.PauseForConnectivity, now, now))
+        for (state in CoreDownloadState.values().filter { it != retryWait } + listOf(null)) {
+            assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(state, allow, now, now))
+        }
+    }
 }
