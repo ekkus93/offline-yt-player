@@ -476,3 +476,103 @@ fn platform_stop_during_transfer_settles_retryable_not_canceled() {
     assert!(durable.last_error.unwrap().retryable);
     assert!(store.get("platform-transfer").unwrap().is_none());
 }
+
+/// Serves `declared` bytes of length but closes after `sent` body bytes, like a Wi-Fi drop.
+fn start_truncating_server(declared: usize, sent: usize) -> (String, thread::JoinHandle<()>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0_u8; 2048];
+        let _ = stream.read(&mut request);
+        let head =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n");
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.write_all(&vec![7_u8; sent]).unwrap();
+        stream.flush().unwrap();
+    });
+    (address, handle)
+}
+
+#[test]
+fn an_attempt_that_makes_progress_starts_a_fresh_retry_budget() {
+    // A54 2026-12-14: four ordinary network drops each resumed fine, yet the fourth
+    // exhausted max_attempts and failed a 310 MB download that was still progressing.
+    let (address, server) = start_truncating_server(8_192, 4_096);
+    let store = LibraryStore::open_in_memory().unwrap();
+    let mut prior = snapshot("drops", DownloadState::RetryWait);
+    prior.attempt = 3; // the next claim is the last one the default budget of 4 allows
+    prior.retry_at_epoch_ms = Some(1_000);
+    store.save_download_snapshot(&prior).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let worker = DownloadWorker::new(store.clone(), root.path(), DownloadPolicy::default(), 1);
+
+    let report = worker
+        .execute_ready_at(
+            &[plan("drops", format!("{address}/drops.mp4"), 8_192)],
+            &AtomicBool::new(false),
+            5_000,
+        )
+        .unwrap();
+    server.join().unwrap();
+
+    assert_eq!(report.retry_wait, vec!["drops"]);
+    let durable = store.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(durable.state, DownloadState::RetryWait);
+    // `attempt` is the claim fence and never goes back; the budget restarts via the offset.
+    assert_eq!(durable.attempt, 4);
+    assert_eq!(store.retry_budget_offset("drops").unwrap(), 3);
+}
+
+#[test]
+fn attempts_without_progress_still_exhaust_the_budget_from_its_offset() {
+    let store = LibraryStore::open_in_memory().unwrap();
+    let mut prior = snapshot("stuck", DownloadState::RetryWait);
+    prior.attempt = 6;
+    prior.retry_at_epoch_ms = Some(1_000);
+    store.save_download_snapshot(&prior).unwrap();
+    store.set_retry_budget_offset("stuck", 3).unwrap(); // 3 of 4 used
+    let root = tempfile::tempdir().unwrap();
+    let policy = DownloadPolicy {
+        request_timeout: std::time::Duration::from_millis(100),
+        ..DownloadPolicy::default()
+    };
+    let worker = DownloadWorker::new(store.clone(), root.path(), policy, 1);
+
+    let report = worker
+        .execute_ready_at(
+            &[plan("stuck", "http://127.0.0.1:1/missing.mp4".into(), 10)],
+            &AtomicBool::new(false),
+            5_000,
+        )
+        .unwrap();
+
+    assert_eq!(report.failed, vec!["stuck"]);
+    let durable = store.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(durable.state, DownloadState::Failed);
+    assert_eq!(durable.attempt, 7);
+    assert!(durable.last_error.unwrap().retryable);
+}
+
+#[test]
+fn a_platform_stop_refunds_the_attempt_it_was_charged() {
+    let store = LibraryStore::open_in_memory().unwrap();
+    let mut claim = snapshot("platform", DownloadState::Downloading);
+    claim.attempt = 2;
+    store.save_download_snapshot(&claim).unwrap();
+    store.set_retry_budget_offset("platform", 1).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let worker = DownloadWorker::new(store.clone(), root.path(), DownloadPolicy::default(), 1);
+
+    assert!(worker.finish_platform_stopped(&mut claim, 9_000).unwrap());
+
+    let durable = store.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(durable.state, DownloadState::RetryWait);
+    assert_eq!(durable.attempt, 2, "the claim fence is unchanged");
+    assert_eq!(
+        store.retry_budget_offset("platform").unwrap(),
+        2,
+        "budget used is back to 0"
+    );
+}

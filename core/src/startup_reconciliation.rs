@@ -178,10 +178,34 @@ fn remove_orphaned_partial_files_when_safe(
     {
         return Ok(0);
     }
+    // A failed download whose error is retryable still offers Retry, and Retry resumes
+    // from its partial file. Keep those partials; if a plan cannot be read, keep all.
+    let mut retained = HashSet::new();
+    for snapshot in snapshots.iter().filter(|snapshot| {
+        snapshot.state == DownloadState::Failed
+            && snapshot
+                .last_error
+                .as_ref()
+                .is_some_and(|error| error.retryable)
+    }) {
+        let Some(paths) = store.planned_asset_paths(&snapshot.job_id)? else {
+            return Ok(0);
+        };
+        for relative in paths {
+            let partial = crate::download::partial_path(&library_root.join(relative));
+            // The sidecar holds the validator that proves the partial may be reused;
+            // keeping the partial without it would still force a restart from zero.
+            retained.insert(crate::resume::resume_metadata_path(&partial));
+            retained.insert(partial);
+        }
+    }
     let mut partials = Vec::new();
     collect_partial_files(library_root, &mut partials)?;
     let mut removed = 0;
     for path in partials {
+        if retained.contains(&path) {
+            continue;
+        }
         std::fs::remove_file(&path).map_err(|error| {
             CoreError::new(
                 ErrorKind::Persistence,
@@ -530,6 +554,103 @@ mod tests {
         let result = reconcile_startup_with_library_root(&store, temp.path()).unwrap();
         assert_eq!(result.orphaned_partial_files_removed, 0);
         assert!(claimed.exists());
+    }
+
+    #[test]
+    fn startup_keeps_the_partial_of_a_retryable_failed_download_for_retry() {
+        // A54 2026-12-14: reopening the app deleted a failed download's 12.8 MB
+        // partial, so Retry restarted from zero although the error offered Retry.
+        use crate::durable_work::{DurableDownloadWorkItem, DurableDownloadWorkStore};
+        use crate::{Compatibility, DownloadPlan, DownloadPlanAsset, QualityChoice};
+
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("partials.sqlite3");
+        let root = temp.path().join("library");
+        let plan_for = |job_id: &str| DownloadPlan {
+            source: SourceIdentity {
+                provider: "fixture".into(),
+                media_id: job_id.into(),
+                canonical_url: None,
+            },
+            title: job_id.into(),
+            duration_ms: None,
+            quality: QualityChoice {
+                choice_id: "original".into(),
+                label: "Original".into(),
+                estimated_bytes: None,
+                video_height: None,
+                audio_only: false,
+                compatibility: Compatibility::Preferred,
+            },
+            assets: vec![DownloadPlanAsset {
+                asset_id: "combined".into(),
+                kind: MediaKind::Video,
+                url: format!("https://fixture.invalid/{job_id}.mp4"),
+                relative_path: format!("items/{job_id}/video.mp4"),
+                expected_bytes: None,
+                expected_sha256: None,
+                mime_type: Some("video/mp4".into()),
+            }],
+        };
+        let partial_of = |job_id: &str| root.join(format!("items/{job_id}/.video.mp4.partial"));
+        let sidecar_of = |job_id: &str| crate::resume::resume_metadata_path(&partial_of(job_id));
+        let store = LibraryStore::open(&database).unwrap();
+        let work = DurableDownloadWorkStore::open(&database).unwrap();
+        for (job_id, retryable) in [("dropped", true), ("rejected", false)] {
+            let mut failed = snapshot(job_id, DownloadState::Failed);
+            failed.last_error = Some(CoreError::new(
+                ErrorKind::NetworkUnavailable,
+                "lost",
+                retryable,
+            ));
+            store.save_download_snapshot(&failed).unwrap();
+            work.save(&DurableDownloadWorkItem {
+                job_id: job_id.into(),
+                plan: plan_for(job_id),
+                created_at_epoch_ms: 1,
+            })
+            .unwrap();
+            std::fs::create_dir_all(partial_of(job_id).parent().unwrap()).unwrap();
+            std::fs::write(partial_of(job_id), b"partial bytes").unwrap();
+            std::fs::write(sidecar_of(job_id), b"{}").unwrap();
+        }
+        let orphan = root.join("unclaimed.partial");
+        std::fs::write(&orphan, b"orphan").unwrap();
+
+        let report = reconcile_startup_with_library_root(&store, &root).unwrap();
+
+        assert!(
+            partial_of("dropped").exists(),
+            "Retry must be able to resume"
+        );
+        // A54 2026-12-14: keeping only the partial still restarted from zero.
+        assert!(
+            sidecar_of("dropped").exists(),
+            "the validator sidecar must survive too"
+        );
+        assert!(
+            !partial_of("rejected").exists(),
+            "a permanent failure offers no resume"
+        );
+        assert!(!sidecar_of("rejected").exists());
+        assert!(!orphan.exists());
+        assert_eq!(report.orphaned_partial_files_removed, 3);
+    }
+
+    #[test]
+    fn startup_keeps_every_partial_when_a_retryable_failure_has_no_readable_plan() {
+        let temp = tempfile::tempdir().unwrap();
+        let partial = temp.path().join("unknown.partial");
+        std::fs::write(&partial, b"partial").unwrap();
+        let store = LibraryStore::open_in_memory().unwrap();
+        let mut failed = snapshot("planless", DownloadState::Failed);
+        failed.last_error = Some(CoreError::new(ErrorKind::NetworkUnavailable, "lost", true));
+        store.save_download_snapshot(&failed).unwrap();
+
+        let report = reconcile_startup_with_library_root(&store, temp.path()).unwrap();
+
+        assert_eq!(report.orphaned_partial_files_removed, 0);
+        assert!(partial.exists());
     }
 
     #[test]

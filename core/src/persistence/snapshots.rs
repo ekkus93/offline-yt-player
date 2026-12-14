@@ -1,6 +1,84 @@
 use super::*;
 
 impl LibraryStore {
+    /// Claims of `job_id` that no longer count against its retry budget.
+    pub(crate) fn retry_budget_offset(&self, job_id: &str) -> Result<u32, CoreError> {
+        let offset: Option<i64> = self
+            .connection()?
+            .query_row(
+                "SELECT attempt_offset FROM download_retry_budgets WHERE job_id=?1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        Ok(offset.map_or(0, |value| u32::try_from(value.max(0)).unwrap_or(u32::MAX)))
+    }
+
+    pub(crate) fn set_retry_budget_offset(
+        &self,
+        job_id: &str,
+        offset: u32,
+    ) -> Result<(), CoreError> {
+        self.connection()?
+            .execute(
+                "INSERT INTO download_retry_budgets(job_id, attempt_offset) VALUES(?1, ?2)
+                 ON CONFLICT(job_id) DO UPDATE SET attempt_offset=excluded.attempt_offset",
+                params![job_id, i64::from(offset)],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Library-relative asset paths of a job's persisted executable plan. `None` when the
+    /// plan is absent or unreadable, so callers can fail safe instead of guessing.
+    pub(crate) fn planned_asset_paths(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<Vec<String>>, CoreError> {
+        let connection = self.connection()?;
+        let has_work_table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='download_work_items'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if has_work_table == 0 {
+            return Ok(None);
+        }
+        let plan_json: Option<String> = connection
+            .query_row(
+                "SELECT plan_json FROM download_work_items WHERE job_id=?1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some(plan_json) = plan_json else {
+            return Ok(None);
+        };
+        let Ok(plan) = serde_json::from_str::<crate::DownloadPlan>(&plan_json) else {
+            return Ok(None);
+        };
+        Ok(Some(
+            plan.assets
+                .into_iter()
+                .map(|asset| asset.relative_path)
+                .collect(),
+        ))
+    }
+
+    pub(crate) fn clear_retry_budget_offset(&self, job_id: &str) -> Result<(), CoreError> {
+        self.connection()?
+            .execute(
+                "DELETE FROM download_retry_budgets WHERE job_id=?1",
+                [job_id],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn save_download_snapshot(
         &self,
         snapshot: &DurableDownloadSnapshot,

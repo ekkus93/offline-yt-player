@@ -131,6 +131,17 @@ impl LibraryStore {
                 )
                 .map_err(db_error)?;
         }
+        // Additive and version-neutral: an older build ignores this table, so installing
+        // it over a newer database still opens. `attempt` stays a monotonic claim fence;
+        // the retry budget a job has used is `attempt - attempt_offset` (see DownloadWorker).
+        connection
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS download_retry_budgets (
+                   job_id TEXT PRIMARY KEY,
+                   attempt_offset INTEGER NOT NULL
+                 );",
+            )
+            .map_err(db_error)?;
         Ok(())
     }
 

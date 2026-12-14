@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn partial_path(final_path: &Path) -> PathBuf {
+pub(crate) fn partial_path(final_path: &Path) -> PathBuf {
     let name = final_path
         .file_name()
         .and_then(|name| name.to_str())

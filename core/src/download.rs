@@ -21,6 +21,7 @@ mod tests;
 
 use errors::*;
 use integrity::*;
+pub(crate) use library_paths::partial_path;
 use library_paths::*;
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);

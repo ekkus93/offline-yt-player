@@ -272,7 +272,13 @@ impl FfiDownloadControlService {
 
         snapshot.retry_at_epoch_ms = None;
         snapshot.last_error = None;
-        self.save_if_unchanged(&previous, snapshot)
+        let job_id = snapshot.job_id.clone();
+        let saved = self.save_if_unchanged(&previous, snapshot)?;
+        if saved {
+            // An explicit retry restarts `attempt` at zero: start a fresh budget too.
+            self.library.clear_retry_budget_offset(&job_id)?;
+        }
+        Ok(saved)
     }
 }
 
@@ -495,5 +501,24 @@ mod stale_control_tests {
             other.load_download_snapshots().unwrap()[0].state,
             DownloadState::Canceled
         );
+    }
+
+    #[test]
+    fn explicit_retry_starts_a_fresh_retry_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("retry-budget.sqlite3");
+        let service = FfiDownloadControlService::open(path.to_string_lossy().into_owned()).unwrap();
+        let library = LibraryStore::open(&path).unwrap();
+        let mut failed = fixture(DownloadState::Failed);
+        failed.attempt = 9;
+        library.save_download_snapshot(&failed).unwrap();
+        library.set_retry_budget_offset(&failed.job_id, 5).unwrap();
+
+        assert!(service.retry_inner(&failed.job_id).unwrap());
+
+        let durable = library.load_download_snapshots().unwrap().remove(0);
+        assert_eq!(durable.state, DownloadState::Queued);
+        assert_eq!(durable.attempt, 0);
+        assert_eq!(library.retry_budget_offset(&failed.job_id).unwrap(), 0);
     }
 }

@@ -107,6 +107,13 @@ impl DownloadWorker {
                 .library
                 .replace_download_snapshot_if_unchanged(&current, &next)?
             {
+                // The platform, not the transfer, ended this claim (for example
+                // JobScheduler losing the allowed network): refund its budget.
+                let offset = self.library.retry_budget_offset(&next.job_id)?;
+                self.library.set_retry_budget_offset(
+                    &next.job_id,
+                    offset.saturating_add(1).min(next.attempt),
+                )?;
                 *claim = next;
                 return Ok(true);
             }

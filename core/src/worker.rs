@@ -133,6 +133,8 @@ impl DownloadWorker {
                 }
                 continue;
             }
+            // Durable position before this attempt; progress past it earns a fresh budget.
+            let claimed_bytes = snapshot.bytes_downloaded;
             match self.execute_one(
                 &engine,
                 item,
@@ -172,8 +174,24 @@ impl DownloadWorker {
                         }
                         continue;
                     }
-                    let retryable = error.retryable && snapshot.attempt < self.policy.max_attempts;
+                    // `attempt` fences claims and never goes back, so the budget is counted
+                    // from an offset. An attempt that moved the transfer past its starting
+                    // position counts as the first of a fresh budget: ordinary network drops
+                    // during a long download must not exhaust it while each resume succeeds.
+                    // A server that keeps failing at the same point still exhausts it.
+                    let progressed = snapshot.bytes_downloaded > claimed_bytes;
+                    let offset = if progressed {
+                        snapshot.attempt.saturating_sub(1)
+                    } else {
+                        self.library.retry_budget_offset(&snapshot.job_id)?
+                    };
+                    let used = snapshot.attempt.saturating_sub(offset);
+                    let retryable = error.retryable && used < self.policy.max_attempts;
                     if self.finish_failed_or_retry(&mut snapshot, error, retryable, now_epoch_ms)? {
+                        if progressed {
+                            self.library
+                                .set_retry_budget_offset(&snapshot.job_id, offset)?;
+                        }
                         if retryable {
                             report.retry_wait.push(snapshot.job_id.clone());
                         } else {
