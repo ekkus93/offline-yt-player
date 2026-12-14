@@ -3,7 +3,7 @@ package com.ekkus.offlineytplayer.coregateway
 import android.os.Looper
 import com.ekkus.offlineytplayer.SupportedUrlPolicy
 import com.ekkus.offlineytplayer.core.FfiCancellationToken
-import com.ekkus.offlineytplayer.core.FfiYouTubeSourceService
+import com.ekkus.offlineytplayer.core.FfiProductionSourceService
 import java.io.Closeable
 
 data class CoreSourceQualityChoice(
@@ -47,9 +47,9 @@ interface AppSourceAnalysisGateway : Closeable {
     fun analyze(sourceUrl: String): CoreGatewayResult<CoreSourceAnalysis>
 }
 
-/** Production-only source analysis boundary backed by FfiYouTubeSourceService. */
+/** Production-only source analysis boundary backed by FfiProductionSourceService (YouTube and direct links). */
 class GeneratedUniffiSourceAnalysisGateway private constructor(
-    private val sourceService: FfiYouTubeSourceService,
+    private val sourceService: FfiProductionSourceService,
 ) : AppSourceAnalysisGateway {
     override fun analyze(sourceUrl: String): CoreGatewayResult<CoreSourceAnalysis> {
         check(Looper.myLooper() != Looper.getMainLooper()) {
@@ -60,7 +60,7 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
                 null,
                 CoreGatewayError(
                     "UNSUPPORTED_SOURCE",
-                    "Enter a supported YouTube video URL",
+                    SupportedUrlPolicy.UnsupportedUrlMessage,
                     false,
                 ),
             )
@@ -128,15 +128,16 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
             // UniFFI exports Rust #[uniffi::constructor] fn new() as a Kotlin
             // public constructor, NOT a Java/Companion method called "new".
             // Typed construction prevents this mismatch from ever compiling again.
-            val service = FfiYouTubeSourceService()
+            val service = FfiProductionSourceService()
             val token = FfiCancellationToken()
-            // Deliberately unsupported host: Rust rejects it before any network
-            // request, keeping production bootstrap and emulator smoke deterministic.
+            // Deliberately unsupported URL: no production source claims it (not YouTube, no
+            // media file extension), so Rust rejects it before any network request, keeping
+            // production bootstrap and emulator smoke deterministic.
             val probe = service.resolve(
                 "https://unsupported.invalid/watch?v=dQw4w9WgXcQ", token,
             )
             check(readSourceError(probe)?.kind?.contains("UNSUPPORTED", ignoreCase = true) == true) {
-                "Packaged YouTube resolver failed its native interop preflight"
+                "Packaged source resolver failed its native interop preflight"
             }
             return GeneratedUniffiSourceAnalysisGateway(service)
         }

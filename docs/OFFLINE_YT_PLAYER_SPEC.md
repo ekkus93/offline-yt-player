@@ -380,7 +380,8 @@ Android application
         ├── persistence/library domain
         ├── integrity/recovery
         └── source adapters
-            └── YouTube adapter
+            ├── YouTube adapter
+            └── direct media link adapter (ADR 0007)
 ```
 
 ### 8.2 Rust responsibilities
@@ -459,6 +460,8 @@ trait MediaSource {
 ```
 
 The YouTube implementation must not leak provider-specific concepts into the general library schema unless represented through optional source metadata.
+
+Production sources are the YouTube adapter and the direct media link adapter (`.mp4`, `.m4v`, `.webm`, `.m4a`, `.mp3`; see `docs/adr/0007-direct-media-links.md`).
 
 ## 10. YouTube integration strategy
 

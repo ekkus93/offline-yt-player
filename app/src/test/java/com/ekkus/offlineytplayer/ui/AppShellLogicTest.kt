@@ -45,6 +45,7 @@ class AppShellLogicTest {
         assertEquals("YouTube", setupProviderLabel("youtube"))
         assertEquals("YouTube", setupProviderLabel("  YOUTUBE "))
         assertEquals("Vimeo", setupProviderLabel("vimeo"))
+        assertEquals("Direct link", setupProviderLabel("direct-link"))
     }
 
     @Test

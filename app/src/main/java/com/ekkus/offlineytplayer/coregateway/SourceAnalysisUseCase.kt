@@ -23,7 +23,7 @@ class SourceAnalysisUseCase(
         if (normalized == null) {
             // An invalid replacement request must invalidate any older in-flight result.
             activeTicket = null
-            return SourceAnalysisState.Unsupported("Enter a supported YouTube video URL")
+            return SourceAnalysisState.Unsupported(SupportedUrlPolicy.UnsupportedUrlMessage)
         }
         val ticket = SourceAnalysisTicket(nextTicketId++, normalized)
         activeTicket = ticket
@@ -110,13 +110,13 @@ class SourceAnalysisUseCase(
             normalizedKind == "SOURCE_ANALYSIS_UNAVAILABLE" ->
                 SourceAnalysisState.Failed(error.copy(message = "Source analysis is unavailable."))
             else ->
-                SourceAnalysisState.Failed(error.copy(message = "Source analysis failed. Check the video and try again."))
+                SourceAnalysisState.Failed(error.copy(message = "Source analysis failed. Check the link and try again."))
         }
     }
 }
 
 internal const val NO_DOWNLOADABLE_FORMAT_MESSAGE =
-    "This video isn't available in a downloadable format right now. Analyzing again won't help."
+    "This link isn't available in a downloadable format right now. Analyzing again won't help."
 
 data class SourceAnalysisTicket(
     val id: Long,

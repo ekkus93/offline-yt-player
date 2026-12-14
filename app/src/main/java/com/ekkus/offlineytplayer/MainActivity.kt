@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
             // disabled Analyze button. Keep the exception in logcat (no user URL
             // has been processed yet) and publish only its non-sensitive type.
             sources.exceptionOrNull()?.let { failure ->
-                Log.e("OfflineYTPlayer", "YouTube source resolver initialization failed", failure)
+                Log.e("OfflineYTPlayer", "Source resolver initialization failed", failure)
             }
             // Publish the independent source resolver immediately. Holding it until
             // core database reconciliation, library queries, or download metadata
@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
                 if (!isDestroyed && !isFinishing) {
                     sourceAnalysisGateway = sources.getOrNull()
                     sourceGatewayStartupError = sources.exceptionOrNull()?.let { failure ->
-                        "YouTube resolver failed to start (${failure.javaClass.simpleName}). Analyze is unavailable in this build."
+                        "Video source resolver failed to start (${failure.javaClass.simpleName}). Analyze is unavailable in this build."
                     }
                 }
             }
@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 libraryMutationGateway = mutations.getOrNull()
                 sourceAnalysisGateway = sources.getOrNull()
                 sourceGatewayStartupError = sources.exceptionOrNull()?.let { failure ->
-                    "YouTube resolver failed to start (${failure.javaClass.simpleName}). Analyze is unavailable in this build."
+                    "Video source resolver failed to start (${failure.javaClass.simpleName}). Analyze is unavailable in this build."
                 }
                 downloadPresentationGateway = presentations.getOrNull()
                 coreGateway?.takeIf { startupFailure == null }?.let { gateway ->

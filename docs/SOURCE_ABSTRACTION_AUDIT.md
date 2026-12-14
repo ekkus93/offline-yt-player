@@ -14,6 +14,10 @@ OYP-601 through OYP-603 require a provider-neutral source contract, registry dis
 
 `DirectFixtureSource` is explicitly provider-independent and deterministic. Tests supply an in-memory fixture map; the adapter resolves sanitized metadata, exposes a normalized directly playable combined format and curated 720p choice, and creates a validated `DownloadPlan`. It has no YouTube, DNS, credential, or live-service dependency and is already used by coarse FFI/source qualification.
 
+## Production direct-link adapter (ADR 0007)
+
+`DirectLinkSource` (`core/src/direct_link_source.rs`) is the second production adapter after YouTube. It claims http(s) links to supported media files offline, probes them with `HEAD` (or a ranged `GET`), and offers the original file as the single choice. It goes through the same `SourceRegistry` and `MediaSource` contract, so no generic UI or library API changed.
+
 ## Existing automated qualification
 
 `source::tests::registry_rejects_unknown_sources` qualifies clean unsupported-source behavior. `source::tests::fixture_adapter_is_provider_independent` proves deterministic fixture dispatch and rejects accidental YouTube coupling. Existing FFI fixture tests exercise resolve/list-choice behavior through this adapter, while download fixture tests qualify provider-independent plans and transfers against loopback HTTP.

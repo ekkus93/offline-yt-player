@@ -583,7 +583,7 @@ private fun AddScreen(
                 }
             }
             setup == null -> {
-                { Text("Supports recognized YouTube video URLs. Playlists and channel pages are not supported.") }
+                { Text("Supports YouTube video links and direct links to .mp4, .m4v, .webm, .m4a or .mp3 files. Playlists and channel pages are not supported.") }
             }
             else -> null
         }
@@ -653,7 +653,7 @@ private fun AddScreen(
                     onClick = {
                         val useCase = sourceAnalysisUseCase
                         if (useCase == null) {
-                            status = sourceGatewayStartupError ?: "YouTube resolver is not ready. Try reopening the app."
+                            status = sourceGatewayStartupError ?: "Video source resolver is not ready. Try reopening the app."
                             statusIsError = true
                             return@Button
                         }
@@ -863,7 +863,11 @@ internal fun sourceAnalysisStatusMessage(state: SourceAnalysisState): String = w
 internal fun setupProviderLabel(provider: String?): String? {
     // Check for blank first: the diagnostic redactor turns blank input into "Unknown error".
     val clean = provider?.takeIf { it.isNotBlank() }?.let(SourceMetadataPolicy::diagnostic)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return if (clean.equals("youtube", ignoreCase = true)) "YouTube" else clean.replaceFirstChar { it.uppercase() }
+    return when {
+        clean.equals("youtube", ignoreCase = true) -> "YouTube"
+        clean.equals("direct-link", ignoreCase = true) -> "Direct link"
+        else -> clean.replaceFirstChar { it.uppercase() }
+    }
 }
 
 /** At most [SetupVisibleQualityChoices] quality choices fit a 320 dp segmented row; the rest live on the options page. */

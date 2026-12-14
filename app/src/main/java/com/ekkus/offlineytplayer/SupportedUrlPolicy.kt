@@ -4,16 +4,25 @@ import java.net.URI
 
 /**
  * Android-side entry point for the same production source-recognition contract
- * enforced by the Rust core's YouTube recognizer.
+ * enforced by the Rust core's source registry: YouTube video URLs and direct
+ * media links (ADR 0007).
  *
- * The canonical form returned here intentionally matches the core recognizer:
- * `https://www.youtube.com/watch?v=<11-character-id>`. Share/Add inputs may
+ * YouTube URLs are canonicalized exactly as the core recognizer does:
+ * `https://www.youtube.com/watch?v=<11-character-id>`. A direct link (an
+ * http(s) URL whose path ends in a supported media extension, matching the
+ * core's DirectLinkSource) is passed through unchanged. Share/Add inputs may
  * only enter the production analysis pipeline after this fail-closed check, so
  * unsupported schemes, hosts, oversized inputs, credentials, and non-video
- * YouTube pages are rejected before they can be presented as resolvable media.
+ * pages are rejected before they can be presented as resolvable media.
  */
 internal object SupportedUrlPolicy {
     const val MaxUrlLength = 4_096
+
+    /** Shown when typed or shared text is not a supported link. */
+    const val UnsupportedUrlMessage = "Enter a YouTube or media file link"
+
+    /** Must match `SUPPORTED_TYPES` in the core's `direct_link_source.rs`. */
+    val DirectMediaExtensions = setOf("mp4", "m4v", "webm", "m4a", "mp3")
 
     private const val CanonicalYouTubePrefix = "https://www.youtube.com/watch?v="
 
@@ -32,12 +41,21 @@ internal object SupportedUrlPolicy {
         if (scheme != "http" && scheme != "https") return null
         if (uri.userInfo != null) return null
         val host = uri.host?.lowercase() ?: return null
-        val videoId = when {
-            host == "youtu.be" -> shortVideoId(uri)
-            host in YouTubeWatchHosts -> watchVideoId(uri)
-            else -> null
+        if (host != "youtu.be" && host !in YouTubeWatchHosts) {
+            return if (isDirectMediaPath(uri.rawPath)) trimmed else null
+        }
+        val videoId = when (host) {
+            "youtu.be" -> shortVideoId(uri)
+            else -> watchVideoId(uri)
         } ?: return null
         return if (isValidVideoId(videoId)) "$CanonicalYouTubePrefix$videoId" else null
+    }
+
+    /** The last path segment ends in a supported media extension (query/fragment ignored). */
+    private fun isDirectMediaPath(rawPath: String?): Boolean {
+        val last = rawPath?.substringAfterLast('/')?.lowercase() ?: return false
+        val extension = last.substringAfterLast('.', missingDelimiterValue = "")
+        return last.contains('.') && extension in DirectMediaExtensions
     }
 
     fun supportedUrlsFromText(text: String): List<String> =

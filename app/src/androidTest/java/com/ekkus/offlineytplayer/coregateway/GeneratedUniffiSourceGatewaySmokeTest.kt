@@ -1,7 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ekkus.offlineytplayer.core.FfiYouTubeSourceService
+import com.ekkus.offlineytplayer.core.FfiProductionSourceService
 import com.ekkus.offlineytplayer.core.FfiCancellationToken
 import com.ekkus.offlineytplayer.core.FfiErrorKind
 import org.junit.Assert.assertEquals
@@ -12,8 +12,8 @@ import org.junit.runner.RunWith
 
 /**
  * Verifies the real APK-packaged Rust/UniFFI source boundary on the CI emulator.
- * Gateway.open() performs a deterministic native call using an unsupported host;
- * it must never depend on YouTube network availability or test-only injection.
+ * Gateway.open() performs a deterministic native call using a URL no production
+ * source claims; it must never depend on network availability or test-only injection.
  */
 @RunWith(AndroidJUnit4::class)
 class GeneratedUniffiSourceGatewaySmokeTest {
@@ -25,7 +25,7 @@ class GeneratedUniffiSourceGatewaySmokeTest {
             GeneratedUniffiSourceAnalysisGateway.open().use { gateway ->
                 assertNotNull(gateway)
             }
-            FfiYouTubeSourceService().use { service ->
+            FfiProductionSourceService().use { service ->
                 FfiCancellationToken().use { token ->
                     token.cancel()
                     val resolved = service.resolve(
@@ -38,6 +38,13 @@ class GeneratedUniffiSourceGatewaySmokeTest {
                         resolved.error?.kind,
                     )
                     assertEquals(false, resolved.error?.retryable)
+                }
+                // The direct-link adapter honours pre-cancellation without network access too.
+                FfiCancellationToken().use { token ->
+                    token.cancel()
+                    val resolved = service.resolve("https://example.invalid/clip.mp4", token)
+                    assertNull("iteration=$iteration", resolved.media)
+                    assertEquals(FfiErrorKind.CANCELED, resolved.error?.kind)
                 }
             }
         }
@@ -53,12 +60,12 @@ class GeneratedUniffiSourceGatewaySmokeTest {
         }
         // Exercise the generated Kotlin constructors directly as a second check.
         // The old reflection erroneously searched for .new(), disabling Analyze.
-        FfiYouTubeSourceService().use { service ->
+        FfiProductionSourceService().use { service ->
             FfiCancellationToken().use { token ->
                 val result = service.resolve(
                     "https://unsupported.invalid/watch?v=AACwyjlk8ko", token,
                 )
-                assertNotNull(result.error)
+                assertEquals(FfiErrorKind.UNSUPPORTED_SOURCE, result.error?.kind)
             }
         }
     }

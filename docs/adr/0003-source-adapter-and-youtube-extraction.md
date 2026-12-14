@@ -1,6 +1,6 @@
 # ADR 0003: Replaceable source adapters and initial YouTube extraction strategy
 
-Status: accepted for v1 engineering; public distribution remains gated on policy/legal review
+Status: accepted for v1 engineering; public distribution remains gated on policy/legal review. ADR 0007 adds a second production source (direct media links) behind the same contract.
 
 ## Context
 

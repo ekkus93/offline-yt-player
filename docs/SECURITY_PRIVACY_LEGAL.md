@@ -23,7 +23,8 @@ Current input safeguards include:
 
 - Shared text is size bounded before parsing.
 - Non-web schemes are rejected for media input.
-- Android-side share validation is fail-closed to supported YouTube video URL forms before reaching setup UI.
+- Android-side share validation is fail-closed to supported YouTube video URL forms and direct links to supported media files (ADR 0007) before reaching setup UI.
+- Direct media links may point at local-network hosts and plain `http` by design; requests carry no cookies or credentials, redirects are bounded, and non-media responses are rejected.
 - The Rust core validates HTTP/HTTPS URLs with hosts and rejects embedded URL credentials.
 - Provider-specific parser records stay inside the provider adapter and are converted to generic domain records before reaching UI/library layers.
 - Remote titles, identifiers, and generated relative paths are sanitized and bounded before storage use.
