@@ -60,6 +60,10 @@ qualify the APK artifact.
 5. When source-service terms and connectivity permit, exercise the full
    Analyze → select format → queue/download → Library → offline playback
    path; capture sanitized diagnostic output for any failure.
+   _Done 2026-12-13 with a direct media link at `e5cfe63` (YouTube serves
+   streaming-only formats); accepted by the repository owner 2026-12-14. See
+   the COV-408 partial-evidence paragraph in
+   `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`._
 6. Record device-specific behavior (Android version, battery management,
    downloads/background execution). Emulator success does not imply
    Samsung-specific acceptance.
