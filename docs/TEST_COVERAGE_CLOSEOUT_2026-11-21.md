@@ -57,7 +57,7 @@ No branch counters are inferred for Rust when `BRDA` records are absent. The ful
 
 _Update 2026-12-11:_ COV-403 and COV-604 are qualified on exact `965fadb1c63ee67dc76ee0daaa853063d341783c` (11/11 workflows; Android smoke `48882592593`, API matrix `48882592668`). Android smoke before `220f4eb` executed only the first base class, so earlier smoke evidence for `PlaybackSessionBehaviorInstrumentedTest` and `ProductionRedactionBehaviorTest` (COV-205/601/602/603/605/606) was re-recorded against that SHA. See the 2026-12-11 addendum in `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`.
 
-- **COV-705:** AArch64 Android Rust core and APK are cross-compiled and packaged, **not executed on arm64 Android runtime**. Do not substitute host x86_64 emulator execution for A54 device runtime.
+- **COV-705:** _Closed 2026-12-13._ All 20 required smoke entries passed in one pass on a physical Samsung Galaxy A54 (arm64-v8a, API 36) at exact `7fccaa3469d111a14d22dd3899b66b2bf1d8a48c`, and the repository owner accepted the run (evidence and qualifications in the COV-705 paragraph of `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`). Before that, the AArch64 core and APK were only cross-compiled and packaged.
 - **COV-408:** Samsung Galaxy A54 real-device battery/Doze, network handoffs, foreground/background restrictions, offline playback, Bluetooth/audio-focus and UI acceptance remain pending user/device access.
 - **COV-807:** Overall TODO completion remains blocked on these unverified items and any human source-policy/licensing release approval.
 
