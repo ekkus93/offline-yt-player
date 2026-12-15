@@ -104,7 +104,7 @@
 - [x] **COV-405** Extend host-controlled network E2E for quick offline/online and metered/unmetered transitions; verify Wi-Fi-only classification and exactly-once resume behavior.
 - [x] **COV-406** Cover reboot-before-unlock restrictions and no direct boot-time dataSync FGS launch on applicable APIs, with an executable behavioral test.
 - [x] **COV-407** Execute selected API 26, 33, 34 and existing 29/35 runs; record actual APIs exercised, links, skipped/unavailable tiers and flaky retry evidence.
-- [ ] **COV-408** Retain hardware-only A54 battery/network behavior as separately documented pending device validation; do not check it as automatically passed.
+- [x] **COV-408** Retain hardware-only A54 battery/network behavior as separately documented pending device validation; do not check it as automatically passed.
 
 **Acceptance:** executable platform behavior checked at named API levels; existing workflows remain required and intact.
 
@@ -170,7 +170,7 @@ Qualifications:
 - The other audio app was Chrome; VLC (all-files access) and Samsung Music (music and audio access) asked for permissions, which were not granted.
 - **Not run:** Bluetooth headphones (no headset available) and a real incoming phone call (skipped by the repository owner).
 
-**COV-408 stays unchecked:** Bluetooth controls, a real incoming call and UI acceptance on the A54 are still unverified.
+**COV-408 checked 2026-12-15 by decision of the repository owner:** the owner accepted COV-408 on the evidence above (QA step 5, and the step 6 network/background, audio-focus and Samsung battery subsets) **without** three items that were not run: Bluetooth controls (no headset was available), a real incoming phone call, and a person's UI walkthrough on the A54. Those three remain unverified on hardware; this check records the owner's decision, not their execution.
 
 ## COV-500 — HTTP resume, integrity and filesystem adversaries (P1)
 
@@ -271,7 +271,7 @@ Qualifications:
 - **Re-recorded COV-601/602/603/605/606** — the methods cited above for these items (`packagedOfflineAvFixtureCanBeDemuxedIntoRealVideoAudioAndSubtitles`, `releasedControllerAndStoppedServiceRecreateOneFreshCanonicalPlaybackSession`, `transientAudioFocusCompetitionPausesAndRestoresLocalMedia3Playback`, `rapidPausePlaySeekCommandsConvergeToOneOfflineSessionState`, `enabledResumeStartsAtStoredPositionAndDisposalPersistsTheControllerPosition`, `subtitleControlCyclesTracksThenOffOnTheSessionTrackSelection`, `audioControlCyclesPersistedTracksAndWrapsOnTheSessionTrackSelection`, `systemMediaButtonsPauseResumeAndSeekTheCanonicalSession`) first executed in CI in `48882592593` on this SHA and passed. Emulator audio routing is still not physical A54 audio-focus qualification.
 - **Re-recorded COV-205** — `AddResolverAvailabilityInstrumentedTest` already ran correctly (required smoke list and JaCoCo lane); its `ProductionRedactionBehaviorTest` Compose redaction part first executed in CI in `48882592593` and passed.
 
-**Still open:** COV-408 (physical A54), COV-807 (initiative closure). COV-705 (arm64 runtime) was checked on 2026-12-13 after the owner accepted the A54 run recorded above.
+**Still open:** COV-807 (initiative closure). COV-705 (arm64 runtime) was checked on 2026-12-13 after the owner accepted the A54 run recorded above. COV-408 (physical A54) was checked on 2026-12-15 by the owner's decision, with Bluetooth controls, a real incoming call and a UI walkthrough not run (see its entry).
 
 ---
 
@@ -284,6 +284,6 @@ This is a priority recommendation, not permission to skip independent work or ma
 ## Completion record
 
 - **Current baseline SHA at document creation:** `e946a24b9939c03a7f77f667705a1f888ae44771`.
-- **Completed (evidence-backed) subtasks at this checkpoint:** 60/62 as of 2026-12-13 (COV-705 accepted on A54 hardware); 2 remain open (COV-408, COV-807). Earlier checkpoint: 59/62. See the 2026-12-11 evidence addendum (exact `965fadb`) and dated closeout; no hardware/API qualification inferred.
+- **Completed (evidence-backed) subtasks at this checkpoint:** 61/62 as of 2026-12-15 (COV-408 accepted by the repository owner, with Bluetooth controls, a real incoming call and a UI walkthrough not run); 1 remains open (COV-807). Earlier checkpoints: 60/62 on 2026-12-13 (COV-705 accepted on A54 hardware), 59/62. See the 2026-12-11 evidence addendum (exact `965fadb`) and dated closeout; no hardware/API qualification inferred.
 - **Latest evidence-backed coverage:** implementation `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd` Rust core **8,878/9,721 (91.33%)** lines; Kotlin/JVM **1,436/3,815 (37.64%)** lines and **906/2,966 (30.55%)** branches; separate API29 JaCoCo. Rust branches unmeasured.
 - **Latest full-green historical implementation SHA:** `89b633397df31125055c71a7fd8bc582cb013181` (11/11). Newer implementation `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd` has 10/11 passing while Android smoke `44943433866` remains in progress at documentation checkpoint. See dated closeout.
