@@ -48,6 +48,42 @@ class StartupReconciliationGateTest {
     }
 
     @Test
+    fun afterAWorkerStartsNoLaterCallerReconciles() {
+        // Review 2026-12-15: a worker whose reconciliation failed still claimed its job, and
+        // the next MainActivity then reconciled and requeued that live claim.
+        val worker = CountingGateway(ArrayDeque(listOf(failed)))
+        val activity = CountingGateway(ArrayDeque())
+
+        StartupReconciliationGate.reconcileBeforeClaimingWork { worker }
+        assertNull(StartupReconciliationGate.reconcileOnce(activity))
+
+        assertEquals(1, worker.calls)
+        assertEquals(0, activity.calls)
+    }
+
+    @Test
+    fun aWorkerWhoseGatewayCannotOpenStillBlocksLaterReconciliation() {
+        val activity = CountingGateway(ArrayDeque())
+
+        StartupReconciliationGate.reconcileBeforeClaimingWork { error("database locked") }
+        assertNull(StartupReconciliationGate.reconcileOnce(activity))
+
+        assertEquals(0, activity.calls)
+    }
+
+    @Test
+    fun aWorkerAfterASuccessfulActivityReconciliationDoesNotRunItAgain() {
+        val activity = CountingGateway(ArrayDeque())
+        val worker = CountingGateway(ArrayDeque())
+
+        assertNull(StartupReconciliationGate.reconcileOnce(activity))
+        StartupReconciliationGate.reconcileBeforeClaimingWork { worker }
+
+        assertEquals(1, activity.calls)
+        assertEquals(0, worker.calls)
+    }
+
+    @Test
     fun aFailedReconciliationIsReportedAndRetriedByTheNextCaller() {
         val gateway = CountingGateway(ArrayDeque(listOf(failed)))
 

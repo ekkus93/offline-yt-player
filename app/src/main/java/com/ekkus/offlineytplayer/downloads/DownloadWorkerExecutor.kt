@@ -55,9 +55,7 @@ internal class DownloadWorkerExecution {
         }
         // A worker can be the first code in a fresh process (a rescheduled job). Reconcile
         // before claiming anything, so a later MainActivity never requeues live work.
-        runCatching {
-            GeneratedUniffiCoreGateway.open(databasePath).use(StartupReconciliationGate::reconcileOnce)
-        }
+        StartupReconciliationGate.reconcileBeforeClaimingWork { GeneratedUniffiCoreGateway.open(databasePath) }
         val service = FfiDownloadWorkerService.open(databasePath)
         try {
             stopGate.attach(service)

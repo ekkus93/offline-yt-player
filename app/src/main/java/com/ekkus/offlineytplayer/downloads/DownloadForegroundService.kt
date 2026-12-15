@@ -196,10 +196,16 @@ internal object ForegroundRetryWaitPolicy {
 /**
  * The service tracks one active download. A schedule for a second item replaces the
  * first, so when the active one settles, carry on with another waiting download instead
- * of stopping. Each item is handed off at most once per service run: two QUEUED items
- * the worker cannot claim must not ping-pong forever.
+ * of stopping. An item is handed off again only after its worker claimed it: two QUEUED
+ * items the worker cannot claim must not ping-pong forever, but a runnable download that a
+ * newer schedule displaced (and that then went to RETRY_WAIT) must not be stranded either.
  */
 internal object ForegroundQueueHandoffPolicy {
+    /** A claimed item is runnable, so a later handoff to it is legitimate again. */
+    fun recordSettlement(handedOff: MutableSet<String>, itemId: String, claimed: Boolean) {
+        if (claimed) handedOff -= itemId
+    }
+
     fun nextWaitingItem(
         currentItemId: String,
         snapshots: List<CoreDownloadSnapshot>,
@@ -484,6 +490,9 @@ class DownloadForegroundService : Service() {
     @Synchronized
     private fun settleWorkerAfterExecution(queueItemId: String, claimed: Boolean) {
         if (workerOwnership.isStopped || serviceDestroyed) return
+        // Before the displaced-item return below: a displaced item that settled in
+        // RETRY_WAIT must stay eligible for the next handoff (review 2026-12-15).
+        ForegroundQueueHandoffPolicy.recordSettlement(handedOffItems, queueItemId, claimed)
         if (activeQueueItemId != queueItemId) {
             deferredReconnectWhileWorkerRunning = false
             // A newer schedule/resume command can replace the active job while the previous

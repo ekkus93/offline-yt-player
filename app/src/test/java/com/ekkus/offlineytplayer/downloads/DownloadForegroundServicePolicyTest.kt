@@ -186,4 +186,32 @@ class DownloadForegroundServicePolicyTest {
         assertEquals(setOf("a", "b"), handedOff)
         assertEquals(null, ForegroundQueueHandoffPolicy.nextWaitingItem(current, stale, handedOff))
     }
+
+    @Test
+    fun aDisplacedDownloadThatWasClaimedIsHandedOffAgain() {
+        // Review 2026-12-15: A settled and the service handed off to B; a new schedule made C
+        // active; B failed retryably while displaced; when C completed, B was skipped as
+        // already handed off and the service stopped with B in RETRY_WAIT.
+        fun snapshot(id: String, state: CoreDownloadState) =
+            com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot(id, state, 0L, null, 1, null, null)
+        val handedOff = mutableSetOf<String>()
+        val afterA = listOf(snapshot("a", CoreDownloadState.COMPLETED), snapshot("b", CoreDownloadState.QUEUED))
+        assertEquals("b", ForegroundQueueHandoffPolicy.nextWaitingItem("a", afterA, handedOff))
+        handedOff += "b"
+
+        // B's worker claimed it, then settled RETRY_WAIT after C took over.
+        ForegroundQueueHandoffPolicy.recordSettlement(handedOff, "b", claimed = true)
+        val afterC = listOf(
+            snapshot("a", CoreDownloadState.COMPLETED),
+            snapshot("b", CoreDownloadState.RETRY_WAIT),
+            snapshot("c", CoreDownloadState.COMPLETED),
+        )
+        assertEquals("b", ForegroundQueueHandoffPolicy.nextWaitingItem("c", afterC, handedOff))
+
+        // An item whose worker claimed nothing stays handed off, so it cannot ping-pong.
+        ForegroundQueueHandoffPolicy.recordSettlement(handedOff, "b", claimed = false)
+        handedOff += "b"
+        ForegroundQueueHandoffPolicy.recordSettlement(handedOff, "b", claimed = false)
+        assertEquals(null, ForegroundQueueHandoffPolicy.nextWaitingItem("c", afterC, handedOff))
+    }
 }
