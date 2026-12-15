@@ -167,173 +167,138 @@ internal fun LibraryScreen(
         message = null
     }
     val visibleItems = readyRows.filter { it.matchesLibraryQuery(query) }
+
+    fun saveRename(row: LibraryRowModel) {
+        val gateway = mutationGatewayProvider()
+        if (gateway == null) {
+            message = "Library rename is unavailable."
+        } else {
+            scope.launch {
+                val result = try {
+                    withContext(Dispatchers.IO) { gateway.renameDisplayTitle(row.id, renameTitle) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    message = "Library rename is unavailable."
+                    return@launch
+                }
+                if (repositoryToken !== currentRepositoryToken) return@launch
+                message = result.error?.let { "Rename failed: ${SourceMetadataPolicy.diagnostic(it.message)}" }
+                    ?: result.value?.let { "Renamed to ${SourceMetadataPolicy.title(it)}." }
+                    ?: "Rename did not change the item."
+                if (result.error == null && result.value != null) {
+                    // A successful rename invalidates the previous repository
+                    // details snapshot and any in-flight pre-rename lookup.
+                    detailsRequestGeneration += 1
+                    selectedDetails = null
+                    renameRow = null
+                    renameTitle = ""
+                }
+            }
+        }
+    }
+
+    fun confirmRemove(row: LibraryRowModel) {
+        val gateway = mutationGatewayProvider()
+        val root = libraryRootPath
+        if (gateway == null || root == null) {
+            message = "Library removal is unavailable."
+        } else {
+            scope.launch {
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        gateway.removeLibraryItem(root, row.id, confirmed = true)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    message = "Library removal is unavailable."
+                    return@launch
+                }
+                if (repositoryToken !== currentRepositoryToken) return@launch
+                message = result.error?.let { "Remove failed: ${SourceMetadataPolicy.diagnostic(it.message)}" }
+                    ?: if (result.value == true) "Removed ${SourceMetadataPolicy.title(row.title)} and its owned local assets." else "Remove did not change the item."
+                if (result.error == null && result.value == true) {
+                    // The deleted row must not leave a stale expanded Details panel,
+                    // nor may an earlier in-flight lookup resurrect removed metadata.
+                    detailsRequestGeneration += 1
+                    selectedDetails = null
+                    pendingRemove = null
+                }
+            }
+        }
+    }
+
+    fun openDetails(row: LibraryRowModel) {
+        detailsRequestGeneration += 1
+        val requestGeneration = detailsRequestGeneration
+        // Discard expanded metadata from any previously selected row.
+        selectedDetails = null
+        val gateway = detailsGatewayProvider()
+        if (gateway == null) {
+            // A summary row is not authoritative repository details.
+            // Never present cached preview text as successful detail retrieval.
+            selectedDetails = null
+            message = "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
+        } else {
+            message = "Loading details for ${SourceMetadataPolicy.title(row.title)}…"
+            scope.launch {
+                val result = try {
+                    withContext(Dispatchers.IO) { gateway.getDetails(row.id) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (requestGeneration == detailsRequestGeneration &&
+                        repositoryToken === currentRepositoryToken) {
+                        message = "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
+                    }
+                    return@launch
+                }
+                if (requestGeneration != detailsRequestGeneration ||
+                    repositoryToken !== currentRepositoryToken) return@launch
+                message = when {
+                    result.error != null -> "Library details failed: ${SourceMetadataPolicy.diagnostic(result.error.message)}"
+                    result.value == null -> "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
+                    result.value.itemId != row.id -> "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
+                    else -> libraryDetailsSummary(result.value).also { selectedDetails = result.value }
+                }
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing),
         verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Library",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            IconButton(
-                onClick = {
-                    onUpdateSettings {
-                        libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) {
-                            LibraryLayoutSetting.Grid
-                        } else {
-                            LibraryLayoutSetting.List
-                        }
-                    }
-                },
-                enabled = state is LibraryScreenState.Ready,
-                modifier = Modifier.size(MidnightTransit.MinimumTouchTarget),
-            ) {
-                Icon(
-                    painterResource(if (layout == LibraryLayout.List) R.drawable.ic_grid_view else R.drawable.ic_view_list),
-                    contentDescription = if (layout == LibraryLayout.List) "Show as grid" else "Show as list",
-                )
-            }
-        }
-        TextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search your library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-            singleLine = true,
+        LibraryHeader(
+            layout = layout,
             enabled = state is LibraryScreenState.Ready,
-            shape = RoundedCornerShape(LibrarySearchRadius),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
+            onToggleLayout = {
+                onUpdateSettings {
+                    libraryLayout = if (settings.libraryLayout == LibraryLayoutSetting.List) {
+                        LibraryLayoutSetting.Grid
+                    } else {
+                        LibraryLayoutSetting.List
+                    }
+                }
+            },
         )
+        LibrarySearchField(query, { query = it }, enabled = state is LibraryScreenState.Ready)
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         renameRow?.takeIf { isReady && it.id in readyIds }?.let { row ->
-            Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            OutlinedTextField(
-                value = renameTitle,
-                onValueChange = { renameTitle = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Display title") },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(MidnightTransit.SmallRadius),
+            LibraryRenamePanel(
+                title = renameTitle,
+                onTitleChange = { renameTitle = it },
+                onCancel = { renameRow = null; renameTitle = "" },
+                onSave = { saveRename(row) },
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-                OutlinedButton(
-                    onClick = { renameRow = null; renameTitle = "" },
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = CompactButtonPadding,
-                ) { Text("Cancel rename", maxLines = 1) }
-                Button(
-                    onClick = {
-                        val gateway = mutationGatewayProvider()
-                        if (gateway == null) {
-                            message = "Library rename is unavailable."
-                        } else {
-                            scope.launch {
-                                val result = try {
-                                    withContext(Dispatchers.IO) { gateway.renameDisplayTitle(row.id, renameTitle) }
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    message = "Library rename is unavailable."
-                                    return@launch
-                                }
-                                if (repositoryToken !== currentRepositoryToken) return@launch
-                                message = result.error?.let { "Rename failed: ${SourceMetadataPolicy.diagnostic(it.message)}" }
-                                    ?: result.value?.let { "Renamed to ${SourceMetadataPolicy.title(it)}." }
-                                    ?: "Rename did not change the item."
-                                if (result.error == null && result.value != null) {
-                                    // A successful rename invalidates the previous repository
-                                    // details snapshot and any in-flight pre-rename lookup.
-                                    detailsRequestGeneration += 1
-                                    selectedDetails = null
-                                    renameRow = null
-                                    renameTitle = ""
-                                }
-                            }
-                        }
-                    },
-                    enabled = renameTitle.isNotBlank(),
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = CompactButtonPadding,
-                ) { Text("Save rename", maxLines = 1) }
-            }
-            }
-            }
         }
         pendingRemove?.takeIf { isReady && it.id in readyIds }?.let { row ->
-            Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.errorContainer) {
-            Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(
-                    painterResource(R.drawable.ic_delete),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Text(
-                    "Remove ${SourceMetadataPolicy.title(row.title)} and its owned local assets? This cannot be undone.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
-                OutlinedButton(
-                    onClick = { pendingRemove = null },
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = CompactButtonPadding,
-                ) { Text("Cancel remove", maxLines = 1) }
-                Button(
-                    onClick = {
-                        val gateway = mutationGatewayProvider()
-                        val root = libraryRootPath
-                        if (gateway == null || root == null) {
-                            message = "Library removal is unavailable."
-                        } else {
-                            scope.launch {
-                                val result = try {
-                                    withContext(Dispatchers.IO) {
-                                        gateway.removeLibraryItem(root, row.id, confirmed = true)
-                                    }
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    message = "Library removal is unavailable."
-                                    return@launch
-                                }
-                                if (repositoryToken !== currentRepositoryToken) return@launch
-                                message = result.error?.let { "Remove failed: ${SourceMetadataPolicy.diagnostic(it.message)}" }
-                                    ?: if (result.value == true) "Removed ${SourceMetadataPolicy.title(row.title)} and its owned local assets." else "Remove did not change the item."
-                                if (result.error == null && result.value == true) {
-                                    // The deleted row must not leave a stale expanded Details panel,
-                                    // nor may an earlier in-flight lookup resurrect removed metadata.
-                                    detailsRequestGeneration += 1
-                                    selectedDetails = null
-                                    pendingRemove = null
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = CompactButtonPadding,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text("Confirm remove", maxLines = 1) }
-            }
-            }
-            }
+            LibraryRemovePanel(
+                title = row.title,
+                onCancel = { pendingRemove = null },
+                onConfirm = { confirmRemove(row) },
+            )
         }
         // ADR 0005: rename/remove confirmation actions come before the bounded
         // Details panel so an open panel can never push them below the fold
@@ -357,79 +322,14 @@ internal fun LibraryScreen(
             }
             is LibraryScreenState.Ready -> {
                 if (visibleItems.isEmpty()) {
-                    Column(
-                        Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            painterResource(if (query.isBlank()) R.drawable.ic_video_library else R.drawable.ic_search),
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            if (query.isBlank()) "No offline videos yet" else "No matching videos",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (query.isBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "Videos you download appear here for offline playback.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPaddingCompact) {
-                        Icon(painterResource(R.drawable.ic_add_circle), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add video")
-                    }
+                    LibraryEmptyState(searching = query.isNotBlank(), onAdd = onAdd)
                 } else {
                     LibraryItems(
                         layout,
                         visibleItems,
                         if (query.isBlank()) readyRows.continueWatchingCandidate() else null,
                         onPlay,
-                        { row ->
-                            detailsRequestGeneration += 1
-                            val requestGeneration = detailsRequestGeneration
-                            // Discard expanded metadata from any previously selected row.
-                            selectedDetails = null
-                            val gateway = detailsGatewayProvider()
-                            if (gateway == null) {
-                                // A summary row is not authoritative repository details.
-                                // Never present cached preview text as successful detail retrieval.
-                                selectedDetails = null
-                                message = "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
-                            } else {
-                                message = "Loading details for ${SourceMetadataPolicy.title(row.title)}…"
-                                scope.launch {
-                                    val result = try {
-                                        withContext(Dispatchers.IO) { gateway.getDetails(row.id) }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        if (requestGeneration == detailsRequestGeneration &&
-                                            repositoryToken === currentRepositoryToken) {
-                                            message = "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
-                                        }
-                                        return@launch
-                                    }
-                                    if (requestGeneration != detailsRequestGeneration ||
-                                        repositoryToken !== currentRepositoryToken) return@launch
-                                    message = when {
-                                        result.error != null -> "Library details failed: ${SourceMetadataPolicy.diagnostic(result.error.message)}"
-                                        result.value == null -> "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
-                                        result.value.itemId != row.id -> "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
-                                        else -> libraryDetailsSummary(result.value).also { selectedDetails = result.value }
-                                    }
-                                }
-                            }
-                        },
+                        { row -> openDetails(row) },
                         { row -> renameRow = row; renameTitle = SourceMetadataPolicy.title(row.title); pendingRemove = null },
                         { row -> pendingRemove = row; renameRow = null },
                         // Weighted so an open Details panel shares, rather than takes,
@@ -444,6 +344,153 @@ internal fun LibraryScreen(
                 Text("Add video")
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryHeader(layout: LibraryLayout, enabled: Boolean, onToggleLayout: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Library",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        IconButton(
+            onClick = onToggleLayout,
+            enabled = enabled,
+            modifier = Modifier.size(MidnightTransit.MinimumTouchTarget),
+        ) {
+            Icon(
+                painterResource(if (layout == LibraryLayout.List) R.drawable.ic_grid_view else R.drawable.ic_view_list),
+                contentDescription = if (layout == LibraryLayout.List) "Show as grid" else "Show as list",
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibrarySearchField(query: String, onQueryChange: (String) -> Unit, enabled: Boolean) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text("Search your library", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+        singleLine = true,
+        enabled = enabled,
+        shape = RoundedCornerShape(LibrarySearchRadius),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+@Composable
+private fun LibraryRenamePanel(title: String, onTitleChange: (String) -> Unit, onCancel: () -> Unit, onSave: () -> Unit) {
+    Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+            OutlinedTextField(
+                value = title,
+                onValueChange = onTitleChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Display title") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(MidnightTransit.SmallRadius),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Cancel rename", maxLines = 1) }
+                Button(
+                    onClick = onSave,
+                    enabled = title.isNotBlank(),
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Save rename", maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** Confirmation for removing one video; [title] is the row's raw title. */
+@Composable
+private fun LibraryRemovePanel(title: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    Surface(shape = RoundedCornerShape(LibraryPanelRadius), color = MaterialTheme.colorScheme.errorContainer) {
+        Column(Modifier.fillMaxWidth().padding(LibraryPanelPadding), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(
+                    painterResource(R.drawable.ic_delete),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                    "Remove ${SourceMetadataPolicy.title(title)} and its owned local assets? This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                ) { Text("Cancel remove", maxLines = 1) }
+                Button(
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+                    contentPadding = CompactButtonPadding,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Confirm remove", maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** No rows to show: an empty library, or a search with no matches. Takes the leftover height. */
+@Composable
+private fun ColumnScope.LibraryEmptyState(searching: Boolean, onAdd: () -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painterResource(if (!searching) R.drawable.ic_video_library else R.drawable.ic_search),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (!searching) "No offline videos yet" else "No matching videos",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (!searching) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Videos you download appear here for offline playback.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPaddingCompact) {
+        Icon(painterResource(R.drawable.ic_add_circle), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Add video")
     }
 }
 

@@ -216,6 +216,125 @@ internal fun AddScreen(
         }
     }
 
+    // Typing, clearing and pasting all replace the link and drop any earlier analysis.
+    fun replaceLink(newUrl: String) {
+        url = newUrl
+        cancelSupersededAnalysis()
+        setup = null
+        status = null
+    }
+
+    fun pasteFromClipboard() {
+        val pasted = AddWorkflowPolicy.boundedClipboardText(clipboard.getText()?.text)
+        val acceptedText = pasted.acceptedText
+        if (acceptedText == null) {
+            status = pasted.statusMessage
+            statusIsError = true
+        } else {
+            cancelSupersededAnalysis()
+            url = acceptedText
+            setup = null
+            status = pasted.statusMessage
+            statusIsError = false
+        }
+    }
+
+    fun analyze() {
+        val useCase = sourceAnalysisUseCase
+        if (useCase == null) {
+            status = sourceGatewayStartupError ?: "Video source resolver is not ready. Try reopening the app."
+            statusIsError = true
+            return
+        }
+        cancelSupersededAnalysis()
+        val started = useCase.begin(url)
+        if (started !is SourceAnalysisState.Loading) {
+            status = sourceAnalysisStatusMessage(started)
+            statusIsError = true
+            setup = null
+            return
+        }
+        analyzing = true
+        setup = null
+        status = "Resolving source…"
+        statusIsError = false
+        analysisJob = scope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                useCase.analyzeBlocking(started.ticket)
+            }
+            if (resolved is SourceAnalysisState.Superseded) return@launch
+            analyzing = false
+            analysisJob = null
+            if (resolved !is SourceAnalysisState.Resolved) {
+                status = sourceAnalysisStatusMessage(resolved)
+                statusIsError = true
+                return@launch
+            }
+            setup = downloadSetupFor(resolved.analysis, settings.defaultQuality, settings.subtitleDefault)
+            status = null
+        }
+    }
+
+    fun startDownload(gateway: AppDownloadControlGateway, setupState: DownloadSetupState) {
+        scheduling = true
+        statusIsError = false
+        status =
+            "Scheduling ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} download with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}…"
+        val jobId = setupState.sourceUrl
+        scope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    gateway.enqueue(
+                        jobId,
+                        DownloadSelectionOptions(
+                            qualityChoiceId = setupState.selectedQualityChoiceId,
+                            subtitleTrackId = setupState.selectedSubtitleTrackId,
+                            audioFormatId = setupState.selectedAudioFormatId,
+                        ),
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                scheduling = false
+                status = AddWorkflowPolicy.SchedulerUnavailableMessage
+                statusIsError = true
+                return@launch
+            }
+            scheduling = false
+            result.error?.let {
+                val notice = AddWorkflowPolicy.existingDownloadNotice(it.message)
+                status = notice?.message ?: SourceMetadataPolicy.diagnostic(it.message)
+                statusIsError = notice?.isError ?: true
+                return@launch
+            }
+            statusIsError = result.value != true
+            status = if (result.value == true) {
+                "Download scheduled for ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}."
+            } else {
+                "Download was not queued."
+            }
+        }
+    }
+
+    fun requestDownload(setupState: DownloadSetupState) {
+        if (scheduling) return
+        val gateway = downloadControlGateway
+        when (AddWorkflowPolicy.schedulerAvailability(gateway != null, downloadSchedulerStarting)) {
+            DownloadSchedulerAvailability.Ready -> startDownload(gateway!!, setupState)
+            DownloadSchedulerAvailability.Starting -> {
+                awaitingScheduler = setupState
+                scheduling = true
+                statusIsError = false
+                status = AddWorkflowPolicy.SchedulerStartingMessage
+            }
+            DownloadSchedulerAvailability.Unavailable -> {
+                status = AddWorkflowPolicy.SchedulerUnavailableMessage
+                statusIsError = true
+            }
+        }
+    }
+
     if (advanced) {
         val activeSetup = setup
         if (activeSetup != null) {
@@ -240,279 +359,34 @@ internal fun AddScreen(
         // ADR 0005: the subtitle, settings pill and how-it-works guide only decorate an
         // empty Add screen. Once a video is analyzed they would starve the setup card (and
         // its fixed Download action) of height on the compact portrait profile.
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "Add a video",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "Paste a link, pick a quality, watch offline.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        AddScreenHeading()
         if (sourceGateway == null && sourceGatewayStartupError != null) {
             Text(sourceGatewayStartupError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-        val errorStatus = status?.takeIf { statusIsError }
-        val supportingText: (@Composable () -> Unit)? = when {
-            errorStatus != null -> {
-                {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(R.drawable.ic_error), contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(errorStatus)
-                    }
-                }
-            }
-            setup == null -> {
-                { Text("Supports YouTube video links and direct links to .mp4, .m4v, .webm, .m4a or .mp3 files. Playlists and channel pages are not supported.") }
-            }
-            else -> null
-        }
-        OutlinedTextField(
-            value = url,
-            onValueChange = {
-                url = it
-                cancelSupersededAnalysis()
-                setup = null
-                status = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Video URL") },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
-            trailingIcon = if (url.isNotEmpty()) {
-                {
-                    IconButton(
-                        onClick = {
-                            url = ""
-                            cancelSupersededAnalysis()
-                            setup = null
-                            status = null
-                        },
-                        enabled = !scheduling,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear link")
-                    }
-                }
-            } else {
-                null
-            },
-            supportingText = supportingText,
-            isError = errorStatus != null,
-            singleLine = true,
-            shape = RoundedCornerShape(AddFieldRadius),
+        AddLinkField(
+            url = url,
+            onUrlChange = { replaceLink(it) },
+            errorStatus = status?.takeIf { statusIsError },
+            showSupportedLinks = setup == null,
             enabled = !scheduling,
         )
         if (setup == null) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-            ) {
-                FilledTonalButton(
-                    onClick = {
-                        val pasted = AddWorkflowPolicy.boundedClipboardText(clipboard.getText()?.text)
-                        val acceptedText = pasted.acceptedText
-                        if (acceptedText == null) {
-                            status = pasted.statusMessage
-                            statusIsError = true
-                        } else {
-                            cancelSupersededAnalysis()
-                            url = acceptedText
-                            setup = null
-                            status = pasted.statusMessage
-                            statusIsError = false
-                        }
-                    },
-                    enabled = !scheduling,
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = IconButtonPadding,
-                ) {
-                    Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Paste")
-                }
-                Button(
-                    onClick = {
-                        val useCase = sourceAnalysisUseCase
-                        if (useCase == null) {
-                            status = sourceGatewayStartupError ?: "Video source resolver is not ready. Try reopening the app."
-                            statusIsError = true
-                            return@Button
-                        }
-                        cancelSupersededAnalysis()
-                        val started = useCase.begin(url)
-                        if (started !is SourceAnalysisState.Loading) {
-                            status = sourceAnalysisStatusMessage(started)
-                            statusIsError = true
-                            setup = null
-                            return@Button
-                        }
-                        analyzing = true
-                        setup = null
-                        status = "Resolving source…"
-                        statusIsError = false
-                        analysisJob = scope.launch {
-                            val resolved = withContext(Dispatchers.IO) {
-                                useCase.analyzeBlocking(started.ticket)
-                            }
-                            if (resolved is SourceAnalysisState.Superseded) return@launch
-                            analyzing = false
-                            analysisJob = null
-                            if (resolved !is SourceAnalysisState.Resolved) {
-                                status = sourceAnalysisStatusMessage(resolved)
-                                statusIsError = true
-                                return@launch
-                            }
-                            val analysis = resolved.analysis
-                            val qualityLabels = AddWorkflowPolicy.qualityLabels(
-                                analysis.qualityOptions.map { it.label },
-                                analysis.qualityLabel,
-                            )
-                            val preferredQualityLabel = AddWorkflowPolicy.preferredQualityLabel(
-                                qualityLabels,
-                                settings.defaultQuality,
-                                analysis.qualityLabel,
-                            )
-                            val keyedQuality = qualityLabels.zip(analysis.qualityOptions)
-                            val qualityChoiceIdsByLabel =
-                                keyedQuality.associate { (label, option) -> label to option.choiceId }
-                            val qualityEstimatedBytesByLabel =
-                                keyedQuality.associate { (label, option) -> label to option.estimatedBytes }
-                            val qualitySeparateAudioByLabel =
-                                keyedQuality.associate { (label, option) -> label to option.separateAudio }
-                            val subtitleLabels = AddWorkflowPolicy.selectionKeys(
-                                analysis.subtitleOptions.map { option ->
-                                    sourceSubtitleLabel(option.label, option.language, option.autoGenerated)
-                                },
-                            )
-                            val subtitleTrackIdsByLabel =
-                                subtitleLabels.zip(analysis.subtitleOptions).associate { (label, option) ->
-                                    label to option.trackId
-                                }
-                            val audioLabels =
-                                AddWorkflowPolicy.selectionKeys(analysis.audioOptions.map { it.label })
-                            val audioFormatIdsByLabel =
-                                audioLabels.zip(analysis.audioOptions).associate { (label, option) ->
-                                    label to option.formatId
-                                }
-                            val preferredSubtitleTrackId =
-                                if (settings.subtitleDefault == "None") null
-                                else analysis.subtitleOptions.firstOrNull { !it.autoGenerated }?.trackId
-                                    ?: analysis.subtitleOptions.firstOrNull()?.trackId
-                            setup = DownloadSetupState(
-                                sourceUrl = analysis.sourceUrl,
-                                title = analysis.title,
-                                durationLabel = analysis.durationMs?.let(DisplayFormat::duration)
-                                    ?: UnknownDurationLabel,
-                                qualityLabel = preferredQualityLabel,
-                                estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
-                                    ?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
-                                // A resolver with no executable quality/format choice
-                                // must not expose an enabled action that only fails on enqueue.
-                                readyForDownload = !qualityChoiceIdsByLabel[preferredQualityLabel].isNullOrBlank(),
-                                thumbnailUrl = analysis.thumbnailUrl,
-                                sourceProvider = analysis.sourceProvider,
-                                sourceMediaId = analysis.sourceMediaId,
-                                qualityOptions = qualityLabels,
-                                subtitleOptions = subtitleTrackIdsByLabel.keys.toList(),
-                                audioOptions = audioFormatIdsByLabel.keys.toList(),
-                                containerOptions = analysis.containerOptions,
-                                qualityChoiceIdsByLabel = qualityChoiceIdsByLabel,
-                                qualityEstimatedBytesByLabel = qualityEstimatedBytesByLabel,
-                                qualitySeparateAudioByLabel = qualitySeparateAudioByLabel,
-                                subtitleTrackIdsByLabel = subtitleTrackIdsByLabel,
-                                audioFormatIdsByLabel = audioFormatIdsByLabel,
-                                selectedQualityChoiceId = qualityChoiceIdsByLabel[preferredQualityLabel],
-                                selectedSubtitleTrackId = preferredSubtitleTrackId,
-                                selectedAudioFormatId = null,
-                            )
-                            status = null
-                        }
-                    },
-                    enabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
-                    modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-                    contentPadding = TrailingIconButtonPadding,
-                ) {
-                    if (analyzing) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Analyzing…")
-                    } else {
-                        Text("Analyze")
-                        Spacer(Modifier.width(8.dp))
-                        Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
+            AddLinkActions(
+                onPaste = { pasteFromClipboard() },
+                onAnalyze = { analyze() },
+                pasteEnabled = !scheduling,
+                analyzeEnabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
+                analyzing = analyzing,
+            )
         }
         if (setup == null) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_wifi),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
+            AddDownloadSettingsPill(settings)
         }
         status?.takeUnless { statusIsError }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (setup == null && LocalDensity.current.fontScale <= HowItWorksMaxFontScale) {
             AddHowItWorks(Modifier.weight(1f))
-        }
-        fun startDownload(gateway: AppDownloadControlGateway, setupState: DownloadSetupState) {
-            scheduling = true
-            statusIsError = false
-            status =
-                "Scheduling ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} download with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}…"
-            val jobId = setupState.sourceUrl
-            scope.launch {
-                val result = try {
-                    withContext(Dispatchers.IO) {
-                        gateway.enqueue(
-                            jobId,
-                            DownloadSelectionOptions(
-                                qualityChoiceId = setupState.selectedQualityChoiceId,
-                                subtitleTrackId = setupState.selectedSubtitleTrackId,
-                                audioFormatId = setupState.selectedAudioFormatId,
-                            ),
-                        )
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    scheduling = false
-                    status = AddWorkflowPolicy.SchedulerUnavailableMessage
-                    statusIsError = true
-                    return@launch
-                }
-                scheduling = false
-                result.error?.let {
-                    val notice = AddWorkflowPolicy.existingDownloadNotice(it.message)
-                    status = notice?.message ?: SourceMetadataPolicy.diagnostic(it.message)
-                    statusIsError = notice?.isError ?: true
-                    return@launch
-                }
-                statusIsError = result.value != true
-                status = if (result.value == true) {
-                    "Download scheduled for ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}."
-                } else {
-                    "Download was not queued."
-                }
-            }
         }
         LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
             val pending = awaitingScheduler ?: return@LaunchedEffect
@@ -538,23 +412,136 @@ internal fun AddScreen(
                 { setup = it },
                 { advanced = true },
                 scheduling,
-            ) {
-                if (scheduling) return@DownloadSetupPreview
-                val gateway = downloadControlGateway
-                when (AddWorkflowPolicy.schedulerAvailability(gateway != null, downloadSchedulerStarting)) {
-                    DownloadSchedulerAvailability.Ready -> startDownload(gateway!!, setupState)
-                    DownloadSchedulerAvailability.Starting -> {
-                        awaitingScheduler = setupState
-                        scheduling = true
-                        statusIsError = false
-                        status = AddWorkflowPolicy.SchedulerStartingMessage
-                    }
-                    DownloadSchedulerAvailability.Unavailable -> {
-                        status = AddWorkflowPolicy.SchedulerUnavailableMessage
-                        statusIsError = true
-                    }
+            ) { requestDownload(setupState) }
+        }
+    }
+}
+
+@Composable
+private fun AddScreenHeading() {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "Add a video",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            "Paste a link, pick a quality, watch offline.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The link field. Its supporting line shows the error, else the supported-link hint until a video is analyzed. */
+@Composable
+private fun AddLinkField(
+    url: String,
+    onUrlChange: (String) -> Unit,
+    errorStatus: String?,
+    showSupportedLinks: Boolean,
+    enabled: Boolean,
+) {
+    val supportingText: (@Composable () -> Unit)? = when {
+        errorStatus != null -> {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(painterResource(R.drawable.ic_error), contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(errorStatus)
                 }
             }
+        }
+        showSupportedLinks -> {
+            { Text("Supports YouTube video links and direct links to .mp4, .m4v, .webm, .m4a or .mp3 files. Playlists and channel pages are not supported.") }
+        }
+        else -> null
+    }
+    OutlinedTextField(
+        value = url,
+        onValueChange = onUrlChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Video URL") },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
+        trailingIcon = if (url.isNotEmpty()) {
+            {
+                IconButton(
+                    onClick = { onUrlChange("") },
+                    enabled = enabled,
+                ) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear link")
+                }
+            }
+        } else {
+            null
+        },
+        supportingText = supportingText,
+        isError = errorStatus != null,
+        singleLine = true,
+        shape = RoundedCornerShape(AddFieldRadius),
+        enabled = enabled,
+    )
+}
+
+@Composable
+private fun AddLinkActions(
+    onPaste: () -> Unit,
+    onAnalyze: () -> Unit,
+    pasteEnabled: Boolean,
+    analyzeEnabled: Boolean,
+    analyzing: Boolean,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
+    ) {
+        FilledTonalButton(
+            onClick = onPaste,
+            enabled = pasteEnabled,
+            modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+            contentPadding = IconButtonPadding,
+        ) {
+            Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Paste")
+        }
+        Button(
+            onClick = onAnalyze,
+            enabled = analyzeEnabled,
+            modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
+            contentPadding = TrailingIconButtonPadding,
+        ) {
+            if (analyzing) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                Spacer(Modifier.width(8.dp))
+                Text("Analyzing…")
+            } else {
+                Text("Analyze")
+                Spacer(Modifier.width(8.dp))
+                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddDownloadSettingsPill(settings: AppSettingsSnapshot) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_wifi),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }
