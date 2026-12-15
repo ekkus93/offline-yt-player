@@ -507,7 +507,14 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
             error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
             speedLabel = formatDownloadSpeed(liveMetrics[snapshot.jobId]),
             etaLabel = formatDownloadEta(liveMetrics[snapshot.jobId]),
-            waitingLabel = waitingLabel.takeIf { snapshot.state == CoreDownloadState.RETRY_WAIT },
+            waitingLabel = when (snapshot.state) {
+                CoreDownloadState.RETRY_WAIT -> waitingLabel
+                // A new download held back by the network setting has not started; without a
+                // label it read "1 downloading · 0 B" (A54 2026-12-15, Wi-Fi off, Wi-Fi only).
+                // A queued item on an allowed network is about to start, so no label.
+                CoreDownloadState.QUEUED -> waitingLabel.takeIf { it != DownloadWaitPolicy.WaitingToRetry }
+                else -> null
+            },
         )
     })
 }

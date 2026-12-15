@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,6 +61,21 @@ class DownloadPresentationScreenMappingTest {
         state as DownloadsScreenState.Ready
         assertNull(state.rows.single { it.id == "job-1" }.waitingLabel)
         assertEquals("Waiting for Wi-Fi", state.rows.single { it.id == "job-2" }.waitingLabel)
+    }
+
+    @Test
+    fun aQueuedRowShowsOnlyANetworkWaitingLabel() {
+        val queued = snapshot.copy(state = CoreDownloadState.QUEUED)
+        fun labelFor(waitingLabel: String) = (
+            CoreGatewayResult(value = listOf(queued), error = null)
+                .toDownloadsScreenState(mapOf("job-1" to "Queued"), waitingLabel = waitingLabel)
+                as DownloadsScreenState.Ready
+            ).rows.single().waitingLabel
+
+        assertEquals("Waiting for Wi-Fi", labelFor(DownloadWaitPolicy.WaitingForWifi))
+        assertEquals("Waiting for a connection", labelFor(DownloadWaitPolicy.WaitingForConnection))
+        // Network allowed (or unknown): it is about to start, not retrying.
+        assertNull(labelFor(DownloadWaitPolicy.WaitingToRetry))
     }
 
     @Test
