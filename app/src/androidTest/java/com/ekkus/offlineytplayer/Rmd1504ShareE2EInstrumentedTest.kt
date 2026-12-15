@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -193,6 +194,50 @@ class Rmd1504ShareE2EInstrumentedTest {
             compose.waitUntil(10_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess
             }
+        }
+    }
+
+    @Test
+    fun aSecondShareOrLauncherOpenReusesTheOpenActivity() {
+        // A54 2026-12-14: a launcher open after a share stacked another MainActivity (15 at
+        // one point), and a link shared while the app was on top was silently ignored.
+        val first = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+        val second = "https://www.youtube.com/watch?v=bbbbbbbbbbb"
+        fun share(url: String) = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_SEND
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        ActivityScenario.launch<MainActivity>(share(first)).use { scenario ->
+            compose.waitUntil(20_000) {
+                runCatching { compose.onNodeWithText(first).assertIsDisplayed() }.isSuccess
+            }
+            val original = AtomicReference<MainActivity>()
+            scenario.onActivity(original::set)
+
+            context.startActivity(share(second))
+            compose.waitUntil(20_000) {
+                runCatching { compose.onNodeWithText(second).assertIsDisplayed() }.isSuccess
+            }
+
+            context.startActivity(
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClass(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            compose.onNodeWithText(second).assertIsDisplayed()
+
+            val resumed = mutableListOf<android.app.Activity>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                resumed += androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+            }
+            assertEquals(listOf(original.get()), resumed)
+            assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
         }
     }
 

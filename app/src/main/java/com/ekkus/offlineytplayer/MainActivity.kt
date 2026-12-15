@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
     // Set once startup reconciliation succeeded; waiting-work recovery needs its requeue.
     @Volatile private var startupReconciled = false
     private var downloadControlGateway by mutableStateOf<AppDownloadControlGateway?>(null)
+    // singleTop (manifest): a launcher open after a share used to stack another MainActivity,
+    // and a link shared while the app was on top was ignored. New links arrive in onNewIntent.
+    private var sharedUrl by mutableStateOf<String?>(null)
     // True until startup has published (or failed to publish) the download scheduler.
     private var downloadSchedulerStarting by mutableStateOf(true)
     private var libraryPlaybackGateway: GeneratedUniffiLibraryPlaybackGateway? = null
@@ -115,7 +118,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         requestNotificationPermissionIfNeeded()
-        val sharedUrl = ShareInput.parse(intent?.action, intent?.type, intent?.getStringExtra(Intent.EXTRA_TEXT))
+        sharedUrl = ShareInput.parse(intent?.action, intent?.type, intent?.getStringExtra(Intent.EXTRA_TEXT))
         setContent {
             OfflineYTPlayerApp(
                 initialSharedUrl = sharedUrl,
@@ -134,6 +137,15 @@ class MainActivity : ComponentActivity() {
             )
         }
         bootstrapProductionUi()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A launcher open keeps the current screen; only a new shared link switches to Add.
+        ShareInput.parse(intent.action, intent.type, intent.getStringExtra(Intent.EXTRA_TEXT))?.let { url ->
+            setIntent(intent)
+            sharedUrl = url
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
