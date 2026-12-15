@@ -6,6 +6,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -184,6 +187,19 @@ fun OfflineYTPlayerTheme(
         AppearanceSetting.Dark -> true
         AppearanceSetting.Light -> false
         AppearanceSetting.System -> isSystemInDarkTheme()
+    }
+    // Edge-to-edge windows draw the app under the system bars, so the bar icons must follow
+    // the app's theme: the platform default (light icons) was white on the light theme.
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            view.context.findActivity()?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !useDark
+                    isAppearanceLightNavigationBars = !useDark
+                }
+            }
+        }
     }
     MaterialTheme(
         colorScheme = if (useDark) DarkColors else LightColors,

@@ -44,6 +44,7 @@ for required_class in \
     com.ekkus.offlineytplayer.ui.ShareRequestNavigationInstrumentedTest#aNewShareFromAnotherTabOpensAFreshAddScreenForThatLink \
     com.ekkus.offlineytplayer.ui.ShareRequestNavigationInstrumentedTest#aRecreatedScreenDoesNotReplayTheLastShare \
     com.ekkus.offlineytplayer.ui.PlayerFullscreenInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.PlayerSurfaceAndSystemBarsInstrumentedTest \
     com.ekkus.offlineytplayer.coregateway.DirectLinkSourceGatewayInstrumentedTest
 do
     class_ref=${required_class%%#*}

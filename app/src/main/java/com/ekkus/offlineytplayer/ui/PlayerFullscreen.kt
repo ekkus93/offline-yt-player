@@ -28,12 +28,16 @@ internal interface PlayerFullscreenWindow {
 /** Fullscreen through the hosting Activity; does nothing when there is none (previews). */
 internal class ActivityPlayerFullscreenWindow(private val context: Context) : PlayerFullscreenWindow {
     private var restoreOrientation: Int? = null
+    private var restoreLightStatusBars: Boolean? = null
 
     override fun enter() {
         val activity = context.findActivity() ?: return
         if (restoreOrientation == null) restoreOrientation = activity.requestedOrientation
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            // Bars swiped in over the black fullscreen video need light icons in either theme.
+            if (restoreLightStatusBars == null) restoreLightStatusBars = isAppearanceLightStatusBars
+            isAppearanceLightStatusBars = false
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
@@ -41,7 +45,11 @@ internal class ActivityPlayerFullscreenWindow(private val context: Context) : Pl
 
     override fun exit() {
         val activity = context.findActivity() ?: return
-        WindowCompat.getInsetsController(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            show(WindowInsetsCompat.Type.systemBars())
+            restoreLightStatusBars?.let { isAppearanceLightStatusBars = it }
+        }
+        restoreLightStatusBars = null
         activity.requestedOrientation = restoreOrientation ?: ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         restoreOrientation = null
     }
@@ -72,7 +80,7 @@ internal fun rememberTouchExplorationEnabled(): Boolean {
     return enabled
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

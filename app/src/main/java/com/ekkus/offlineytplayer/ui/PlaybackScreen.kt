@@ -71,6 +71,7 @@ import java.util.concurrent.Executors
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -264,7 +265,12 @@ internal fun PortraitPlayerScreen(
             onSeekFinished = { onSeekFinished(); controlsInteraction++ },
             video = { modifier -> videoSurface(controller, modifier) },
         )
-    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+    } else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // The player replaces the app's Scaffold, so it brings its own background, content
+        // colour and system-bar insets. Without them the window background showed through
+        // (dark grey in both themes), the title was black on it and Back sat under the
+        // status bar (emulator, 2026-12-15).
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.30f)
         Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -465,6 +471,7 @@ internal fun PortraitPlayerScreen(
                     }
                 }
             }
+        }
         }
     }
 }
