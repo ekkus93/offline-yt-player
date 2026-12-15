@@ -51,6 +51,17 @@ class DownloadsOperationalScreenTest {
         )
     }
 
+    @Test
+    fun aDownloadsMessageIsOutdatedOnceItsDownloadChangesStateOrLeaves() {
+        val canceled = row(DownloadUiState.Canceled)
+        assertFalse(DownloadScreenPolicy.messageIsOutdated(canceled.id, "Canceled", listOf(canceled)))
+        // Re-added: the same job id downloads again.
+        assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, "Canceled", listOf(canceled.copy(state = DownloadUiState.Active))))
+        assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, "Canceled", emptyList()))
+        // A row that had already gone when the message was shown.
+        assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, null, listOf(canceled)))
+    }
+
     private fun row(state: DownloadUiState): DownloadRowModel = DownloadRowModel(
         id = state.name.lowercase(),
         title = state.name,

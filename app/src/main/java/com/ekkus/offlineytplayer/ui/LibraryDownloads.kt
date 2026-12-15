@@ -178,6 +178,16 @@ internal object DownloadScreenPolicy {
         DownloadUiState.Canceled,
         -> emptyList()
     }
+    /**
+     * A message about one download ("Cancel requested for …", a failure, tapped details) is
+     * out of date once that download has changed state or left the list. It used to stay
+     * until the next action, so "Cancel requested" sat above the same video downloading
+     * again after it was re-added (emulator, 2026-12-15).
+     */
+    fun messageIsOutdated(rowId: String, stateWhenShown: String?, rows: List<DownloadRowModel>): Boolean {
+        val row = rows.firstOrNull { it.id == rowId } ?: return true
+        return row.state.name != stateWhenShown
+    }
     fun detail(row: DownloadRowModel) = listOf(
         SourceMetadataPolicy.diagnostic(row.stateLabel),
         row.percent?.coerceIn(0, 100)?.let { "$it%" } ?: "Progress unknown",
@@ -884,7 +894,25 @@ internal fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf("All") }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
+    // The download the message is about, and its state when the message was shown.
+    var messageRowId by rememberSaveable { mutableStateOf<String?>(null) }
+    var messageRowState by rememberSaveable { mutableStateOf<String?>(null) }
     val rows = (state as? DownloadsScreenState.Ready)?.rows.orEmpty()
+    val latestRows by rememberUpdatedState(rows)
+    val showMessage = { text: String, rowId: String ->
+        message = text
+        messageRowId = rowId
+        messageRowState = latestRows.firstOrNull { it.id == rowId }?.state?.name
+    }
+    LaunchedEffect(state, messageRowId, messageRowState) {
+        val readyRows = (state as? DownloadsScreenState.Ready)?.rows ?: return@LaunchedEffect
+        val rowId = messageRowId ?: return@LaunchedEffect
+        if (DownloadScreenPolicy.messageIsOutdated(rowId, messageRowState, readyRows)) {
+            message = null
+            messageRowId = null
+            messageRowState = null
+        }
+    }
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
     Column(Modifier.fillMaxSize().padding(MidnightTransit.ScreenSpacing), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) {
         Column {
@@ -943,7 +971,7 @@ internal fun DownloadsScreen(
                                 { action ->
                                     val gateway = controlGateway
                                     if (gateway == null) {
-                                        message = "Download control gateway is not connected for ${SourceMetadataPolicy.title(row.title)}."
+                                        showMessage("Download control gateway is not connected for ${SourceMetadataPolicy.title(row.title)}.", row.id)
                                     } else {
                                         // UniFFI download controls reject Android main-thread calls.
                                         // Only publish the result back to Compose after the IO dispatch.
@@ -953,15 +981,18 @@ internal fun DownloadsScreen(
                                                     DownloadRowControlBinding.invoke(action, row.id, gateway)
                                                 }.getOrDefault(false)
                                             }
-                                            message = if (updated) {
-                                                "${action.name} requested for ${SourceMetadataPolicy.title(row.title)}."
-                                            } else {
-                                                "${action.name} failed for ${SourceMetadataPolicy.title(row.title)}."
-                                            }
+                                            showMessage(
+                                                if (updated) {
+                                                    "${action.name} requested for ${SourceMetadataPolicy.title(row.title)}."
+                                                } else {
+                                                    "${action.name} failed for ${SourceMetadataPolicy.title(row.title)}."
+                                                },
+                                                row.id,
+                                            )
                                         }
                                     }
                                 },
-                                { selected -> message = "${SourceMetadataPolicy.title(selected.title)}: ${DownloadScreenPolicy.detail(selected)}" },
+                                { selected -> showMessage("${SourceMetadataPolicy.title(selected.title)}: ${DownloadScreenPolicy.detail(selected)}", selected.id) },
                             )
                         }
                     }

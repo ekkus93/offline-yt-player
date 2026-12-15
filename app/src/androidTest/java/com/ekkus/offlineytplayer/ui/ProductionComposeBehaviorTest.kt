@@ -170,6 +170,28 @@ class ProductionComposeBehaviorTest {
     }
 
     @Test
+    fun a_downloads_message_clears_once_its_download_changes_state() {
+        // Emulator 2026-12-15: "Cancel requested" stayed above the same video downloading
+        // again after it was re-added.
+        val controls = FakeDownloadControlGateway()
+        fun downloads(state: DownloadUiState) = DownloadsScreenState.Ready(
+            listOf(DownloadRowModel("job-1", "Fixture download", state, 25, "25 / 100 bytes")),
+        )
+        val state = mutableStateOf<DownloadsScreenState>(downloads(DownloadUiState.Active))
+        compose.setContent { DownloadsScreen(state = state.value, controlGateway = controls) }
+
+        compose.onNodeWithContentDescription("Pause").performClick()
+        compose.onNodeWithText("Pause requested for Fixture download.").assertIsDisplayed()
+
+        // A refresh that leaves the download as it was keeps the message.
+        compose.runOnIdle { state.value = downloads(DownloadUiState.Active) }
+        compose.onNodeWithText("Pause requested for Fixture download.").assertIsDisplayed()
+
+        compose.runOnIdle { state.value = downloads(DownloadUiState.Paused) }
+        compose.onNodeWithText("Pause requested for Fixture download.").assertDoesNotExist()
+    }
+
+    @Test
     fun shared_input_opens_add_flow_and_back_stack_remains_navigable() {
         compose.setContent {
             OfflineYTPlayerApp(initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ",
