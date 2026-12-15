@@ -142,4 +142,31 @@ class DownloadForegroundServicePolicyTest {
             assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(state, allow, now, now))
         }
     }
+
+    @Test
+    fun settledServiceHandsOffToTheNextWaitingDownloadOnlyOnce() {
+        // API 29 emulator 2026-12-14: recovery scheduled two waiting downloads; the second
+        // replaced the first as the active item and the first stayed QUEUED.
+        fun snapshot(id: String, state: CoreDownloadState) =
+            com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot(id, state, 0L, null, 1, null, null)
+        val queue = listOf(
+            snapshot("done", CoreDownloadState.COMPLETED),
+            snapshot("paused", CoreDownloadState.PAUSED),
+            snapshot("current", CoreDownloadState.QUEUED),
+            snapshot("waiting", CoreDownloadState.RETRY_WAIT),
+            snapshot("queued", CoreDownloadState.QUEUED),
+        )
+        assertEquals("waiting", ForegroundQueueHandoffPolicy.nextWaitingItem("current", queue, emptySet()))
+        assertEquals("queued", ForegroundQueueHandoffPolicy.nextWaitingItem("current", queue, setOf("waiting")))
+        assertEquals(null, ForegroundQueueHandoffPolicy.nextWaitingItem("current", queue, setOf("waiting", "queued")))
+        // Two unclaimable QUEUED items: each is handed off once, then the service stops.
+        val stale = listOf(snapshot("a", CoreDownloadState.QUEUED), snapshot("b", CoreDownloadState.QUEUED))
+        val handedOff = mutableSetOf<String>()
+        var current = "a"
+        repeat(5) {
+            ForegroundQueueHandoffPolicy.nextWaitingItem(current, stale, handedOff)?.let { handedOff += it; current = it }
+        }
+        assertEquals(setOf("a", "b"), handedOff)
+        assertEquals(null, ForegroundQueueHandoffPolicy.nextWaitingItem(current, stale, handedOff))
+    }
 }

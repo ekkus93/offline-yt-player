@@ -45,6 +45,12 @@ internal data class DownloadScheduleResult(
 
 internal interface DownloadExecutionScheduler {
     fun schedule(request: DownloadScheduleRequest): DownloadScheduleResult
+
+    /**
+     * Like [schedule], but keeps a job that already exists for the item. Re-scheduling an
+     * existing user-initiated job replaces it, which stops it if it is running.
+     */
+    fun ensureScheduled(request: DownloadScheduleRequest): DownloadScheduleResult = schedule(request)
 }
 
 internal object DownloadExecutionSchedulerPolicy {
@@ -104,16 +110,21 @@ internal object DownloadExecutionSchedulerPolicy {
      * range is not injective: two distinct durable queue IDs must never replace
      * each other's pending user-initiated transfer.
      */
+    fun existingJobId(queueItemId: String, occupied: Map<Int, String?>): Int? {
+        val base = DownloadUserInitiatedJobService.JobIdBase
+        val range = DownloadUserInitiatedJobService.JobIdRange
+        return occupied.entries.firstOrNull { (id, itemId) ->
+            id in base until base + range && itemId == queueItemId
+        }?.key
+    }
+
     fun availableJobId(queueItemId: String, occupied: Map<Int, String?>): Int? {
         val base = DownloadUserInitiatedJobService.JobIdBase
         val range = DownloadUserInitiatedJobService.JobIdRange
         val initialOffset = stableJobId(queueItemId) - base
         // Prefer an already scheduled transfer even if an earlier collision slot
         // has become vacant. Otherwise the same durable item gets two jobs.
-        val existing = occupied.entries.firstOrNull { (id, itemId) ->
-            id in base until base + range && itemId == queueItemId
-        }
-        if (existing != null) return existing.key
+        existingJobId(queueItemId, occupied)?.let { return it }
         for (offset in 0 until range) {
             val candidate = base + (initialOffset + offset) % range
             if (!occupied.containsKey(candidate)) return candidate
@@ -133,7 +144,19 @@ internal class AndroidDownloadExecutionScheduler(
             DownloadSchedulerKind.ForegroundServiceFallback -> startForegroundFallback(request)
         }
 
-    private fun scheduleUserInitiatedJob(request: DownloadScheduleRequest): DownloadScheduleResult {
+    // The foreground service tolerates a repeated schedule for its active item: the
+    // worker-running guard skips a second launch.
+    override fun ensureScheduled(request: DownloadScheduleRequest): DownloadScheduleResult =
+        when (DownloadExecutionSchedulerPolicy.schedulerKindForSdk(sdkInt)) {
+            DownloadSchedulerKind.UserInitiatedDataTransferJob ->
+                scheduleUserInitiatedJob(request, keepExisting = true)
+            DownloadSchedulerKind.ForegroundServiceFallback -> startForegroundFallback(request)
+        }
+
+    private fun scheduleUserInitiatedJob(
+        request: DownloadScheduleRequest,
+        keepExisting: Boolean = false,
+    ): DownloadScheduleResult {
         val scheduler = jobScheduler ?: return DownloadScheduleResult(
             kind = DownloadSchedulerKind.UserInitiatedDataTransferJob,
             accepted = false,
@@ -147,6 +170,15 @@ internal class AndroidDownloadExecutionScheduler(
                     pending.extras.getString(DownloadUserInitiatedJobService.ExtraQueueItemId)
                 } else {
                     null
+                }
+            }
+            if (keepExisting) {
+                DownloadExecutionSchedulerPolicy.existingJobId(request.queueItemId, occupied)?.let { existing ->
+                    return@synchronized DownloadScheduleResult(
+                        kind = DownloadSchedulerKind.UserInitiatedDataTransferJob,
+                        accepted = true,
+                        jobId = existing,
+                    )
                 }
             }
             val jobId = DownloadExecutionSchedulerPolicy.availableJobId(request.queueItemId, occupied)

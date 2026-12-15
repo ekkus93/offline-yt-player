@@ -190,6 +190,24 @@ internal object ForegroundRetryWaitPolicy {
 }
 
 /**
+ * The service tracks one active download. A schedule for a second item replaces the
+ * first, so when the active one settles, carry on with another waiting download instead
+ * of stopping. Each item is handed off at most once per service run: two QUEUED items
+ * the worker cannot claim must not ping-pong forever.
+ */
+internal object ForegroundQueueHandoffPolicy {
+    fun nextWaitingItem(
+        currentItemId: String,
+        snapshots: List<CoreDownloadSnapshot>,
+        alreadyHandedOff: Set<String>,
+    ): String? = snapshots.firstOrNull { snapshot ->
+        snapshot.jobId != currentItemId &&
+            snapshot.jobId !in alreadyHandedOff &&
+            (snapshot.state == CoreDownloadState.QUEUED || snapshot.state == CoreDownloadState.RETRY_WAIT)
+    }?.jobId
+}
+
+/**
  * Foreground-service network callbacks and worker settlement execute on plain
  * threads. An uncaught gateway/SQLite exception on those threads would crash
  * the entire Android process. Keep the durable queue authoritative and report
@@ -230,6 +248,9 @@ class DownloadForegroundService : Service() {
         Thread(task, "offline-yt-notification-controls").apply { isDaemon = true }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Items this service run already switched to (ForegroundQueueHandoffPolicy).
+    // Accessed only under the synchronized settlement callback.
+    private val handedOffItems = mutableSetOf<String>()
     // At most one pending RETRY_WAIT relaunch; removed when the service is destroyed.
     private var pendingRetryRelaunch: Runnable? = null
     @Volatile private var serviceDestroyed = false
@@ -543,6 +564,18 @@ class DownloadForegroundService : Service() {
             return
         }
 
+        val next = ForegroundQueueHandoffPolicy.nextWaitingItem(
+            currentItemId = queueItemId,
+            snapshots = currentDownloadQueue().orEmpty(),
+            alreadyHandedOff = handedOffItems,
+        )
+        if (next != null) {
+            handedOffItems += next
+            activeQueueItemId = next
+            logTransition("worker handoff to next waiting download after state=$state")
+            launchWorkerIfEligible(next)
+            return
+        }
         logTransition("service stopping with state=$state")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -581,10 +614,12 @@ class DownloadForegroundService : Service() {
         currentDownloadSnapshot(queueItemId)?.state
 
     private fun currentDownloadSnapshot(queueItemId: String): CoreDownloadSnapshot? =
+        currentDownloadQueue()?.firstOrNull { it.jobId == queueItemId }
+
+    private fun currentDownloadQueue(): List<CoreDownloadSnapshot>? =
         try {
             GeneratedUniffiCoreGateway.open(downloadDatabasePath()).use { core ->
                 core.listDownloadQueue().value
-                    ?.firstOrNull { it.jobId == queueItemId }
             }
         } catch (_: Exception) {
             // A stale service callback may run after its app-private DB has been

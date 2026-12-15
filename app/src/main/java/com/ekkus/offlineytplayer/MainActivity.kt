@@ -40,6 +40,7 @@ import com.ekkus.offlineytplayer.downloads.AndroidDownloadExecutionScheduler
 import com.ekkus.offlineytplayer.downloads.DownloadNotificationPermissionPolicy
 import com.ekkus.offlineytplayer.downloads.DownloadNotificationPermissionStateStore
 import com.ekkus.offlineytplayer.downloads.SchedulingDownloadControlGateway
+import com.ekkus.offlineytplayer.downloads.WaitingDownloadRecovery
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
@@ -69,6 +70,8 @@ class MainActivity : ComponentActivity() {
         Thread(runnable, "offline-yt-production-bootstrap").apply { isDaemon = true }
     }
     private var coreGateway: AppCoreGateway? = null
+    // Set once startup reconciliation succeeded; waiting-work recovery needs its requeue.
+    @Volatile private var startupReconciled = false
     private var downloadControlGateway by mutableStateOf<AppDownloadControlGateway?>(null)
     private var libraryPlaybackGateway: GeneratedUniffiLibraryPlaybackGateway? = null
     private var libraryDetailsGateway by mutableStateOf<AppLibraryDetailsGateway?>(null)
@@ -144,6 +147,27 @@ class MainActivity : ComponentActivity() {
                 .also { it.start() }
         }.getOrNull()
         stateRefresher?.start()
+        recoverWaitingDownloads()
+    }
+
+    private fun recoverWaitingDownloads() {
+        if (!startupReconciled) return
+        val gateway = coreGateway ?: return
+        val preference = if (settingsSnapshot.wifiOnlyDownloads) {
+            DownloadNetworkPreference.WifiOnly
+        } else {
+            DownloadNetworkPreference.AnyNetwork
+        }
+        runCatching {
+            bootstrapExecutor.execute {
+                val snapshots = runCatching { gateway.listDownloadQueue().value }.getOrNull() ?: return@execute
+                WaitingDownloadRecovery.ensureScheduled(
+                    snapshots,
+                    AndroidDownloadExecutionScheduler(applicationContext),
+                    preference,
+                )
+            }
+        }
     }
 
     override fun onStop() {
@@ -304,6 +328,8 @@ class MainActivity : ComponentActivity() {
                         },
                         libraryQuery = { uiState.libraryQuery },
                     ).also { if (activityStarted) it.start() }
+                    startupReconciled = true
+                    if (activityStarted) recoverWaitingDownloads()
                 }
             }
         }
