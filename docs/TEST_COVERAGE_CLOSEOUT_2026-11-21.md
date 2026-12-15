@@ -1,6 +1,6 @@
 # Offline YT Player — coverage and runtime qualification closeout
 
-**As of:** November 21, 2026. **Repository:** `ekkus93/offline-yt-player`. **Latest measured implementation SHA:** `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd`. **Traceability:** `docs/TEST_COVERAGE_TRACEABILITY_2026-11-20.md`. **Canonical ledger:** `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`.
+**As of:** November 21, 2026 (closure update December 15, 2026: all 62 subtasks checked, see COV-807 below). **Repository:** `ekkus93/offline-yt-player`. **Latest measured implementation SHA:** `9d09e3c0df31bb3e64287ac0b0b1e56c02cb3afd`. **Traceability:** `docs/TEST_COVERAGE_TRACEABILITY_2026-11-20.md`. **Canonical ledger:** `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`.
 
 ## Qualification status — not a release approval
 
@@ -59,7 +59,7 @@ _Update 2026-12-11:_ COV-403 and COV-604 are qualified on exact `965fadb1c63ee67
 
 - **COV-705:** _Closed 2026-12-13._ All 20 required smoke entries passed in one pass on a physical Samsung Galaxy A54 (arm64-v8a, API 36) at exact `7fccaa3469d111a14d22dd3899b66b2bf1d8a48c`, and the repository owner accepted the run (evidence and qualifications in the COV-705 paragraph of `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`). Before that, the AArch64 core and APK were only cross-compiled and packaged.
 - **COV-408:** _Closed 2026-12-15 by decision of the repository owner._ The A54 download → Library → offline playback path (QA step 5) passed with a direct media link at exact `e5cfe631c0a9df1bba1fb4705bc2d681f551ebef` and was accepted by the repository owner (evidence in `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`). On 2026-12-14, Wi-Fi loss and return, airplane mode, forced Doze, background with the screen off and the restricted standby bucket also passed on the A54 at `cfa9adf` and with the core fixes of `512191f` (accepted by the repository owner 2026-12-14; evidence in the same file). On 2026-12-15, audio focus (another app, a notification sound, locked-screen playback and controls) and the Samsung Optimized, Unrestricted and Restricted battery settings passed on the A54 with the code of `a57ccf5` (accepted by the repository owner 2026-12-15; evidence in the same file). The owner then accepted COV-408 without Bluetooth controls, a real incoming call and a UI walkthrough on the A54, which were not run and remain unverified on hardware.
-- **COV-807:** Overall TODO completion is the one remaining item (61/62 since 2026-12-15). The human source-policy/licensing release approval is separate and still required.
+- **COV-807:** _Closed 2026-12-15, signed off by the repository owner._ All 62 subtasks are checked. Exact `39e2fe7baee0fb9a06041bc9e298ac1a922ba1bf` passed 11/11 workflows on the first attempt, with Rust lines 91.89%, Kotlin/JVM lines 36.08% and branches 33.55%, and API 29 on-device lines 15.48% (evidence in `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`). The human source-policy/licensing release approval is separate and still required; this closure is not a release approval.
 
 Hardware QA must be performed on an attached authorized Android arm64 device (e.g. Samsung A54) and documented with exact APK commit/build, device SDK/ABI, run logs, network transitions, playback and OS background state before acceptance. Do not mark a release signed off from emulator-only results.
 
