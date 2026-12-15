@@ -840,8 +840,9 @@ private fun AddScreen(
                 }
                 scheduling = false
                 result.error?.let {
-                    status = SourceMetadataPolicy.diagnostic(it.message)
-                    statusIsError = true
+                    val notice = AddWorkflowPolicy.existingDownloadNotice(it.message)
+                    status = notice?.message ?: SourceMetadataPolicy.diagnostic(it.message)
+                    statusIsError = notice?.isError ?: true
                     return@launch
                 }
                 statusIsError = result.value != true

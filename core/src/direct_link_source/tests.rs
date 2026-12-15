@@ -257,6 +257,150 @@ fn enqueued_direct_link_downloads_into_the_library_through_the_production_pipeli
     assert_eq!(std::fs::read(file).unwrap(), vec![7u8; BODY_LEN]);
 }
 
+fn refusal(result: &crate::FfiDownloadControlResult) -> Option<String> {
+    assert!(!result.updated, "{result:?}");
+    result.error.as_ref().map(|error| error.message.clone())
+}
+
+#[test]
+fn a_removed_video_can_be_downloaded_again_from_the_same_link() {
+    // A54 2026-12-15: Remove deleted the files and Library entry but kept the completed
+    // download record, so the same link was refused for good ("Download was not queued.")
+    // and Downloads still listed it as saved.
+    let server = FixtureServer::start(Behaviour::Media("video/mp4"));
+    let url = server.url("/films/Evening_Walk.mp4");
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("offline-yt-player.sqlite3");
+    let database_path = database.to_string_lossy().into_owned();
+    let control = crate::FfiDownloadControlService::open(database_path.clone()).unwrap();
+    let worker = crate::FfiDownloadWorkerService::open(database_path.clone()).unwrap();
+    let library = crate::LibraryStore::open(&database).unwrap();
+
+    let first = control.enqueue_with_options(url.clone(), Some("original".into()), None, None);
+    assert!(first.updated && first.error.is_none(), "{first:?}");
+    assert!(
+        worker
+            .execute_job(url.clone(), 1_700_000_000_000, 2)
+            .completed
+    );
+
+    // Still in the Library: refused with a reason, nothing rewritten.
+    let before = library.load_download_snapshots().unwrap();
+    let again = control.enqueue_with_options(url.clone(), Some("original".into()), None, None);
+    assert_eq!(
+        refusal(&again).as_deref(),
+        Some(crate::ffi_download_control::ENQUEUE_ALREADY_IN_LIBRARY)
+    );
+    assert_eq!(library.load_download_snapshots().unwrap(), before);
+
+    // Remove clears the completed download record as well as the item.
+    let remover = crate::FfiLibraryRemoveService::open(database_path.clone()).unwrap();
+    let removed =
+        remover.remove_library_item(dir.path().to_string_lossy().into_owned(), url.clone(), true);
+    assert!(removed.removed, "{removed:?}");
+    assert!(library.load_download_snapshots().unwrap().is_empty());
+    let work = crate::DurableDownloadWorkStore::open(&database).unwrap();
+    assert!(work.load_presentations().unwrap().is_empty());
+
+    // The same link now downloads again from scratch.
+    let fresh = control.enqueue_with_options(url.clone(), Some("original".into()), None, None);
+    assert!(fresh.updated && fresh.error.is_none(), "{fresh:?}");
+    let queued = library.load_download_snapshots().unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].state, crate::DownloadState::Queued);
+    assert_eq!(queued[0].attempt, 0);
+    assert!(
+        worker
+            .execute_job(url.clone(), 1_700_000_100_000, 2)
+            .completed
+    );
+    assert!(library.get(&url).unwrap().is_some());
+}
+
+#[test]
+fn a_completed_download_whose_item_is_already_gone_is_replaced_on_re_add() {
+    // Databases from before Remove cleared the record (the A54's "Evening Walk").
+    let server = FixtureServer::start(Behaviour::Media("video/mp4"));
+    let url = server.url("/films/Long_Walk.mp4");
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("offline-yt-player.sqlite3");
+    let database_path = database.to_string_lossy().into_owned();
+    let control = crate::FfiDownloadControlService::open(database_path.clone()).unwrap();
+    let worker = crate::FfiDownloadWorkerService::open(database_path).unwrap();
+    let library = crate::LibraryStore::open(&database).unwrap();
+    assert!(
+        control
+            .enqueue_with_options(url.clone(), Some("original".into()), None, None)
+            .updated
+    );
+    assert!(
+        worker
+            .execute_job(url.clone(), 1_700_000_000_000, 2)
+            .completed
+    );
+    // The old removal: item gone, completed record left behind.
+    library.delete(&url).unwrap();
+
+    let re_added = control.enqueue_with_options(url.clone(), Some("original".into()), None, None);
+    assert!(re_added.updated && re_added.error.is_none(), "{re_added:?}");
+    assert_eq!(
+        library.load_download_snapshots().unwrap()[0].state,
+        crate::DownloadState::Queued
+    );
+}
+
+#[test]
+fn a_cancelled_link_starts_fresh_and_other_states_explain_the_refusal() {
+    let server = FixtureServer::start(Behaviour::Media("video/mp4"));
+    let url = server.url("/films/Retry_Walk.mp4");
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("offline-yt-player.sqlite3");
+    let control =
+        crate::FfiDownloadControlService::open(database.to_string_lossy().into_owned()).unwrap();
+    let library = crate::LibraryStore::open(&database).unwrap();
+    let enqueue = || control.enqueue_with_options(url.clone(), Some("original".into()), None, None);
+    assert!(enqueue().updated);
+
+    let set_state = |state: crate::DownloadState| {
+        let mut row = library.load_download_snapshots().unwrap().remove(0);
+        row.state = state;
+        row.attempt = 3;
+        row.bytes_downloaded = 1_000;
+        library.save_download_snapshot(&row).unwrap();
+    };
+    for state in [
+        crate::DownloadState::Resolving,
+        crate::DownloadState::Downloading,
+        crate::DownloadState::Verifying,
+        crate::DownloadState::RetryWait,
+        crate::DownloadState::Paused,
+    ] {
+        set_state(state);
+        assert_eq!(
+            refusal(&enqueue()).as_deref(),
+            Some(crate::ffi_download_control::ENQUEUE_ALREADY_IN_DOWNLOADS),
+            "{state:?}"
+        );
+        assert_eq!(library.load_download_snapshots().unwrap()[0].state, state);
+    }
+    set_state(crate::DownloadState::Failed);
+    assert_eq!(
+        refusal(&enqueue()).as_deref(),
+        Some(crate::ffi_download_control::ENQUEUE_FAILED_EARLIER)
+    );
+
+    // Cancelled used to be a dead end too: Retry refuses it.
+    set_state(crate::DownloadState::Canceled);
+    let restarted = enqueue();
+    assert!(
+        restarted.updated && restarted.error.is_none(),
+        "{restarted:?}"
+    );
+    let row = library.load_download_snapshots().unwrap().remove(0);
+    assert_eq!(row.state, crate::DownloadState::Queued);
+    assert_eq!((row.attempt, row.bytes_downloaded), (0, 0));
+}
+
 #[test]
 fn production_analyze_probes_a_direct_link_once_and_returns_media_with_choices() {
     let server = FixtureServer::start(Behaviour::Media("video/mp4"));

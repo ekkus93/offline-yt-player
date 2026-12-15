@@ -12,6 +12,12 @@ pub enum FfiDownloadControlOpenError {
     Persistence { details: String },
 }
 
+/// Stable reasons an Add-screen enqueue refuses a link that already has a download. The
+/// Android app maps these exact messages to its own wording (AddWorkflowPolicy).
+pub const ENQUEUE_ALREADY_IN_LIBRARY: &str = "download is already in the library";
+pub const ENQUEUE_ALREADY_IN_DOWNLOADS: &str = "download is already in downloads";
+pub const ENQUEUE_FAILED_EARLIER: &str = "download failed earlier; retry it in downloads";
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiDownloadControlResult {
     pub updated: bool,
@@ -137,28 +143,68 @@ impl FfiDownloadControlService {
             ));
         }
         let snapshots = self.library.load_download_snapshots()?;
+        // A cancelled download, or a completed one whose video was removed from the
+        // Library, is finished with: adding the link again starts a fresh download.
+        let mut replaces = None;
         if let Some(existing) = snapshots.iter().find(|snapshot| snapshot.job_id == job_id) {
-            // A platform scheduler rejection occurs after the durable enqueue.
-            // Repeated user enqueue may retry scheduling only for queued jobs
-            // that still have executable work, without rewriting either row.
-            if existing.state != DownloadState::Queued {
-                return Ok(false);
+            let refuse =
+                |message: &str| Err(CoreError::new(ErrorKind::InvalidInput, message, false));
+            match existing.state {
+                // A platform scheduler rejection occurs after the durable enqueue.
+                // Repeated user enqueue may retry scheduling only for queued jobs
+                // that still have executable work, without rewriting either row.
+                DownloadState::Queued => {
+                    return match DurableDownloadWorkStore::open(&self.database_path)?
+                        .load_one(job_id)
+                    {
+                        Ok(Some(_)) => Ok(true),
+                        Ok(None) => Ok(false),
+                        // The targeted worker now claims and settles malformed plans as
+                        // durable failures. Do not prevent it from running at all.
+                        Err(error) if error.kind == ErrorKind::InvalidInput => Ok(true),
+                        Err(error) => Err(error),
+                    };
+                }
+                DownloadState::Resolving
+                | DownloadState::Downloading
+                | DownloadState::Verifying
+                | DownloadState::RetryWait
+                | DownloadState::Paused => return refuse(ENQUEUE_ALREADY_IN_DOWNLOADS),
+                // Retry keeps the partial; a fresh enqueue would not.
+                DownloadState::Failed => return refuse(ENQUEUE_FAILED_EARLIER),
+                DownloadState::Completed if self.library.get(job_id)?.is_some() => {
+                    return refuse(ENQUEUE_ALREADY_IN_LIBRARY);
+                }
+                DownloadState::Completed | DownloadState::Canceled => {
+                    replaces = Some(existing.state);
+                }
             }
-            return match DurableDownloadWorkStore::open(&self.database_path)?.load_one(job_id) {
-                Ok(Some(_)) => Ok(true),
-                Ok(None) => Ok(false),
-                // The targeted worker now claims and settles malformed plans as
-                // durable failures. Do not prevent it from running at all.
-                Err(error) if error.kind == ErrorKind::InvalidInput => Ok(true),
-                Err(error) => Err(error),
-            };
         }
+        // Build the new work before discarding anything, so an unsupported link cannot
+        // destroy the old record.
         let executable_work = build_download_work_if_supported_source_url_with_options(
             job_id,
             choice_id,
             subtitle_track_id,
             audio_format_id,
         )?;
+        if executable_work.is_none() && crate::ffi_download_enqueue_work::is_url_like_job_id(job_id)
+        {
+            return Err(CoreError::new(
+                ErrorKind::UnsupportedSource,
+                "Cannot enqueue an unsupported source URL",
+                false,
+            ));
+        }
+        if let Some(state) = replaces {
+            // Compare-and-delete: if the row moved on since it was read, leave it alone.
+            if !self
+                .library
+                .discard_download_records_if_state(job_id, state)?
+            {
+                return Ok(false);
+            }
+        }
         match executable_work {
             Some(work) => {
                 DurableDownloadWorkStore::open(&self.database_path)?.enqueue_if_absent(&work)
@@ -344,6 +390,23 @@ mod stale_control_tests {
             DownloadState::Failed
         );
         assert!(!service.enqueue(job_id.into()).updated);
+    }
+
+    #[test]
+    fn enqueue_refusal_messages_match_the_android_mapping() {
+        // AddWorkflowPolicy.existingDownloadNotice matches these exact strings.
+        assert_eq!(
+            ENQUEUE_ALREADY_IN_LIBRARY,
+            "download is already in the library"
+        );
+        assert_eq!(
+            ENQUEUE_ALREADY_IN_DOWNLOADS,
+            "download is already in downloads"
+        );
+        assert_eq!(
+            ENQUEUE_FAILED_EARLIER,
+            "download failed earlier; retry it in downloads"
+        );
     }
 
     #[test]

@@ -992,3 +992,35 @@ fn concurrent_duplicate_schedule_insert_writes_only_one_durable_job() {
     let reopened = LibraryStore::open(&path).unwrap();
     assert_eq!(reopened.load_download_snapshots().unwrap(), vec![queued]);
 }
+
+#[test]
+fn discarding_a_download_record_requires_the_state_that_was_checked() {
+    let store = LibraryStore::open_in_memory().unwrap();
+    let snapshot = DurableDownloadSnapshot {
+        job_id: "job".into(),
+        state: DownloadState::Completed,
+        bytes_downloaded: 10,
+        total_bytes: Some(10),
+        attempt: 1,
+        retry_at_epoch_ms: None,
+        last_error: None,
+    };
+    store.save_download_snapshot(&snapshot).unwrap();
+    store.set_retry_budget_offset("job", 1).unwrap();
+
+    // The row moved on (for example a re-added link was claimed): leave it alone.
+    assert!(
+        !store
+            .discard_download_records_if_state("job", DownloadState::Canceled)
+            .unwrap()
+    );
+    assert_eq!(store.load_download_snapshots().unwrap(), vec![snapshot]);
+
+    assert!(
+        store
+            .discard_download_records_if_state("job", DownloadState::Completed)
+            .unwrap()
+    );
+    assert!(store.load_download_snapshots().unwrap().is_empty());
+    assert_eq!(store.retry_budget_offset("job").unwrap(), 0);
+}

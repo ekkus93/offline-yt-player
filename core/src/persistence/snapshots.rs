@@ -79,6 +79,51 @@ impl LibraryStore {
         Ok(())
     }
 
+    /// Delete every durable record of a finished download (queue row, executable plan,
+    /// presentation, retry budget, staging), but only while its queue row is still in
+    /// `expected` state: a stale read must never discard a download another worker or
+    /// control has since moved on. Returns whether the records were deleted.
+    pub(crate) fn discard_download_records_if_state(
+        &self,
+        job_id: &str,
+        expected: crate::DownloadState,
+    ) -> Result<bool, CoreError> {
+        let expected_json = serde_json::to_string(&expected).map_err(json_error)?;
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let deleted = transaction
+            .execute(
+                "DELETE FROM download_jobs WHERE job_id=?1 AND state_json=?2",
+                params![job_id, expected_json],
+            )
+            .map_err(db_error)?;
+        if deleted == 0 {
+            return Ok(false);
+        }
+        for table in ["download_retry_budgets", "staged_assets"] {
+            transaction
+                .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
+                .map_err(db_error)?;
+        }
+        // Owned by DurableDownloadWorkStore, which may never have opened this database.
+        for table in ["download_work_items", "download_presentations"] {
+            let exists: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                    [table],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            if exists {
+                transaction
+                    .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
+                    .map_err(db_error)?;
+            }
+        }
+        transaction.commit().map_err(db_error)?;
+        Ok(true)
+    }
+
     pub fn save_download_snapshot(
         &self,
         snapshot: &DurableDownloadSnapshot,

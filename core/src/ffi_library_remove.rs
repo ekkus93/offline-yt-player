@@ -71,8 +71,15 @@ fn remove_item(
     library_root: &Path,
     item_id: &str,
 ) -> Result<Option<String>, CoreError> {
-    delete_library_item_owned_assets(library, library_root, item_id)
-        .map(|item| item.map(|deleted| deleted.item_id))
+    let removed = delete_library_item_owned_assets(library, library_root, item_id)?
+        .map(|deleted| deleted.item_id);
+    if let Some(job_id) = &removed {
+        // A Library item carries its download's job id. Its completed download record
+        // would otherwise stay listed as "Saved to your library" in Downloads. Only a
+        // Completed row is touched; anything else (a re-added link) is left alone.
+        library.discard_download_records_if_state(job_id, crate::DownloadState::Completed)?;
+    }
+    Ok(removed)
 }
 
 #[cfg(test)]

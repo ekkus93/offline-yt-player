@@ -11,9 +11,26 @@ internal data class ExecutableQualitySelection(val choiceId: String?, val readyF
 
 internal enum class DownloadSchedulerAvailability { Ready, Starting, Unavailable }
 
+/** What the Add screen says when the core refuses a link that already has a download. */
+internal data class ExistingDownloadNotice(val message: String, val isError: Boolean)
+
 internal object AddWorkflowPolicy {
     const val SchedulerStartingMessage: String = "Getting ready… Your download starts in a moment."
     const val SchedulerUnavailableMessage: String = "Download scheduler is unavailable."
+    const val AlreadyInLibraryMessage: String = "This video is already in your library."
+    const val AlreadyInDownloadsMessage: String = "This video is already in Downloads."
+    const val FailedEarlierMessage: String = "This download failed earlier. Retry it in Downloads."
+
+    /**
+     * The core's exact refusal messages (`ENQUEUE_*` in core/src/ffi_download_control.rs).
+     * They used to surface as "Download was not queued." with no way forward.
+     */
+    fun existingDownloadNotice(coreMessage: String): ExistingDownloadNotice? = when (coreMessage) {
+        "download is already in the library" -> ExistingDownloadNotice(AlreadyInLibraryMessage, isError = false)
+        "download is already in downloads" -> ExistingDownloadNotice(AlreadyInDownloadsMessage, isError = false)
+        "download failed earlier; retry it in downloads" -> ExistingDownloadNotice(FailedEarlierMessage, isError = true)
+        else -> null
+    }
 
     /**
      * The scheduler is published only after startup reconciliation, seconds after the
