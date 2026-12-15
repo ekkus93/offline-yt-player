@@ -54,14 +54,19 @@ jobs:
           cargo build -p offline-yt-core --target x86_64-linux-android
       - name: Check coverage XML validation contract
         run: python3 -m unittest tests/test_summarize_android_instrumentation_coverage.py
+      # Own key: only this workflow resolves the JaCoCo agent. Under the shared key another
+      # workflow saves the cache first, so the agent was downloaded on every run and Maven
+      # Central blips failed this job (three times on 2026-12-14). Seeds from the shared cache.
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-coverage-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-coverage-${{ runner.os }}-
+            gradle-${{ runner.os }}-
       - name: Enable Android emulator KVM when available
         run: |
           if test -e /dev/kvm; then
