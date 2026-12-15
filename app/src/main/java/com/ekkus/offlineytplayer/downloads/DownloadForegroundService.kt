@@ -171,7 +171,9 @@ internal object ForegroundServiceStopPolicy {
  * Before API 34 nothing but this service retries a RETRY_WAIT job: there is no
  * rescheduled job. Relaunch the worker when the core's retry time arrives. The
  * floor keeps an early, unclaimed relaunch from spinning, and the ceiling bounds
- * a retry time skewed by a clock change.
+ * a retry time skewed by a clock change. A worker that claimed nothing although the
+ * retry time had passed cannot run the job at all (the core refused it or failed
+ * before claiming): relaunching it again would loop every [MinDelayMs] forever.
  */
 internal object ForegroundRetryWaitPolicy {
     const val MinDelayMs = 500L
@@ -182,9 +184,11 @@ internal object ForegroundRetryWaitPolicy {
         decision: DownloadNetworkDecision,
         retryAtEpochMs: Long?,
         nowEpochMs: Long,
+        claimed: Boolean = true,
     ): Long? {
         if (state != CoreDownloadState.RETRY_WAIT || decision != DownloadNetworkDecision.Allow) return null
         val untilRetry = (retryAtEpochMs ?: nowEpochMs) - nowEpochMs
+        if (!claimed && untilRetry <= 0) return null
         return (untilRetry + MinDelayMs).coerceIn(MinDelayMs, MaxDelayMs)
     }
 }
@@ -545,6 +549,7 @@ class DownloadForegroundService : Service() {
             decision = decision,
             retryAtEpochMs = snapshot?.retryAtEpochMs,
             nowEpochMs = System.currentTimeMillis(),
+            claimed = claimed,
         )
         if (retryDelayMs != null) {
             scheduleRetryRelaunch(queueItemId, retryDelayMs)

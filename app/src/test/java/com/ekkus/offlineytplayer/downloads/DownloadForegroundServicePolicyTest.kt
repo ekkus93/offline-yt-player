@@ -144,6 +144,23 @@ class DownloadForegroundServicePolicyTest {
     }
 
     @Test
+    fun anUnclaimedRelaunchAfterTheRetryTimeDoesNotRelaunchAgain() {
+        // Review 2026-12-14: a RETRY_WAIT job the worker cannot claim (the core refuses it
+        // or fails before claiming) was relaunched every 500 ms for as long as the service ran.
+        val allow = DownloadNetworkDecision.Allow
+        val now = 1_000_000L
+        val retryWait = CoreDownloadState.RETRY_WAIT
+        assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now - 1_000L, now, claimed = false))
+        assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now, now, claimed = false))
+        assertEquals(null, ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, null, now, claimed = false))
+        // Too early is the one unclaimed case worth waiting for: the core refuses until it is due.
+        assertEquals(
+            3_000L + ForegroundRetryWaitPolicy.MinDelayMs,
+            ForegroundRetryWaitPolicy.relaunchDelayMs(retryWait, allow, now + 3_000L, now, claimed = false),
+        )
+    }
+
+    @Test
     fun settledServiceHandsOffToTheNextWaitingDownloadOnlyOnce() {
         // API 29 emulator 2026-12-14: recovery scheduled two waiting downloads; the second
         // replaced the first as the active item and the first stayed QUEUED.
