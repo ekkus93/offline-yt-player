@@ -70,8 +70,10 @@ qualify the APK artifact.
    _Partly done 2026-12-14 (accepted by the repository owner): Wi-Fi loss and return,
    airplane mode, forced Doze, background with the screen off and the
    restricted standby bucket passed on Android 16 at `cfa9adf` and `512191f`.
-   Samsung battery settings, Bluetooth/audio focus and UI acceptance are
-   still open. See the COV-408 step 6 paragraph in
+   On 2026-12-15 audio focus and the Samsung Optimized, Unrestricted and
+   Restricted battery settings passed with the code of `a57ccf5` (accepted by
+   the repository owner 2026-12-15). Bluetooth controls, a real incoming call and UI
+   acceptance are still open. See the COV-408 step 6 paragraph in
    `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md`._
 
 The app remains an internal engineering build pending physical-device

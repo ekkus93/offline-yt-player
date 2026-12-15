@@ -143,7 +143,34 @@ Qualifications:
 - Doze and the standby bucket were forced through adb rather than reached naturally.
 - Samsung's own battery settings (for example "Put unused apps to sleep") and the mobile-data-allowed preference were not exercised.
 
-**COV-408 stays unchecked:** Bluetooth/audio focus, UI acceptance and Samsung-specific battery management on the A54 are still unverified.
+**Partial evidence (COV-408 step 6 audio-focus and Samsung battery subset; local Samsung A54 runs 2026-12-15, accepted by the repository owner 2026-12-15):** Same A54 (R5CW31AX4FL, Android 16 / API 36, One UI 8.5, build `BP4A.251205.006.A546EXXSNFZJ3`). The debug APK was built from the working tree later committed as exact `a57ccf50437572178480d6a7016ee1faaac9288a` with `GITHUB_SHA` set to its parent `cb232a288a18768d7c35ce8610becc56828f1a66`, so About showed `cb232a288a18`. Player state was read from `dumpsys media_session` and audio focus from `dumpsys audio`.
+
+- **Audio focus and media controls** (a downloaded 90 s H.264/AAC test video with a 440 Hz tone, playing offline):
+  1. Another app taking audio: a second tone played in Chrome (served from the host over `adb reverse`, started with a tap on Chrome's player). Our player went from PLAYING to PAUSED as Chrome took focus, and stayed paused when Chrome paused. The app's own Play/Pause button resumed it and focus returned to the app.
+  2. A notification sound (`cmd notification post`): SystemUI took `GAIN_TRANSIENT_MAY_DUCK` focus and played a `USAGE_NOTIFICATION` sound; our player stayed PLAYING throughout.
+  3. Screen off and locked (`KEYCODE_SLEEP`, keyguard showing): playback continued for the 20 s checked. The lock-screen media controls showed the item; Pause paused it and Play resumed it (it then ran to its natural end at 90 s).
+- **Samsung battery settings** (Settings > Apps > Offline YT Player > Battery, chosen through the real One UI screens; phone **unplugged** and on battery, adb over Wi-Fi). For each setting a 51,990,423-byte H.264/AAC MP4 was downloaded with **Wi-Fi only** selected from a host LAN server throttled to 150 KB/s, and the screen was locked for 3 minutes mid-download:
+
+  | Setting | Platform state observed | 3 min locked (Doze `INACTIVE`) | Result |
+  |---|---|---|---|
+  | Optimized (default) | `RUN_ANY_IN_BACKGROUND` allow, not on the Doze allowlist, bucket 10 | 5.8 → 33.6 MB, attempt 1 | Completed 52.0 MB, attempt 1, while locked |
+  | Unrestricted | added to the Doze allowlist, bucket 5 | 5.3 → 32.9 MB, attempt 1 | Completed 52.0 MB, attempt 1 |
+  | Restricted | `RUN_ANY_IN_BACKGROUND` ignore, bucket 10 | 5.3 → 32.8 MB, attempt 1 | Completed 52.0 MB, attempt 1 |
+
+  Under Restricted the user-initiated transfer job kept running while locked, which exceeds the QA expectation (resume when the app is opened). Afterwards the setting was returned to the baseline (`RUN_ANY_IN_BACKGROUND` default, no allowlist entry, bucket 10).
+- **Found and fixed during these runs:** with the phone's Wi-Fi off, a new download held back by the Wi-Fi-only setting read "1 downloading · 0 B of 2.1 MB", because the waiting label covered only RETRY_WAIT. `a57ccf5` (`aQueuedRowShowsOnlyANetworkWaitingLabel`) labels such a QUEUED row "Waiting for Wi-Fi"; on the A54 it then showed "1 waiting" and "Waiting for Wi-Fi · 0 B of 2.1 MB" and downloaded as soon as Wi-Fi returned.
+
+CI for `a57ccf5`: CI `49514630611`, Android smoke `49514630764`, Android real network E2E `49514630601`, Android API compatibility matrix `49514630578`, Android cold start `49514630787`, Android FGS timeout `49514630600`, CI evidence `49514630765`, deterministic fixture E2E `49514630666`, Supply chain `49514630907`, Android instrumentation coverage `49514630820` and Rust coverage `49514630707`, all on the first attempt.
+
+Qualifications:
+- Local hardware runs, so there is **no CI run ID** for the device results.
+- The test media came from the host (loopback for the audio-focus tones, the home LAN for the battery runs), not YouTube.
+- 3 minutes locked reaches Doze `INACTIVE`, not deep Doze; deep Doze was covered only by the forced-Doze run of 2026-12-14.
+- Samsung's "Deep sleeping apps" list was not exercised.
+- The other audio app was Chrome; VLC (all-files access) and Samsung Music (music and audio access) asked for permissions, which were not granted.
+- **Not run:** Bluetooth headphones (no headset available) and a real incoming phone call (skipped by the repository owner).
+
+**COV-408 stays unchecked:** Bluetooth controls, a real incoming call and UI acceptance on the A54 are still unverified.
 
 ## COV-500 — HTTP resume, integrity and filesystem adversaries (P1)
 
