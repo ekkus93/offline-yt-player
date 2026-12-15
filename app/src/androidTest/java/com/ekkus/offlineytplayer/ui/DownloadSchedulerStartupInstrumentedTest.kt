@@ -91,6 +91,36 @@ class DownloadSchedulerStartupInstrumentedTest {
     }
 
     @Test
+    fun aTapDuringStartupSurvivesLeavingAndReturningToAdd() {
+        // Review 2026-12-14: leaving Add dropped the pending tap but kept "Getting ready…",
+        // so nothing was ever scheduled.
+        val enqueued = CopyOnWriteArrayList<String>()
+        val controls = object : AppDownloadControlGateway by FakeDownloadControlGateway() {
+            override fun enqueue(jobId: String, options: DownloadSelectionOptions): CoreGatewayResult<Boolean> {
+                enqueued += jobId
+                return CoreGatewayResult(true, null)
+            }
+        }
+
+        showSetupAndTapDownload()
+        compose.onNodeWithText(AddWorkflowPolicy.SchedulerStartingMessage).assertIsDisplayed()
+        compose.onNodeWithText("Downloads").performClick()
+        compose.onNodeWithText(AddWorkflowPolicy.SchedulerStartingMessage).assertDoesNotExist()
+        compose.onNodeWithText("Add").performClick()
+        compose.onNodeWithText(AddWorkflowPolicy.SchedulerStartingMessage).assertIsDisplayed()
+        compose.onNodeWithText("Download").assertIsNotEnabled()
+
+        compose.runOnIdle {
+            gateway = controls
+            starting = false
+        }
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithText("Download scheduled", substring = true).assertIsDisplayed() }.isSuccess
+        }
+        compose.runOnIdle { assertEquals(listOf(url), enqueued) }
+    }
+
+    @Test
     fun startupFinishingWithoutASchedulerReportsItUnavailable() {
         showSetupAndTapDownload()
         compose.onNodeWithText(AddWorkflowPolicy.SchedulerStartingMessage).assertIsDisplayed()

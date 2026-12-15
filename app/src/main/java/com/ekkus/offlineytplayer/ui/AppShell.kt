@@ -132,6 +132,8 @@ internal enum class SettingsSection(val label: String) { Downloads("Downloads"),
 @Composable
 internal fun OfflineYTPlayerApp(
     initialSharedUrl: String? = null,
+    // Changes with every share the activity receives (see MainActivity.onNewIntent).
+    shareRequestId: Long = 0L,
     libraryState: LibraryScreenState = LibraryScreenState.Unavailable(
         "Library repository is not connected yet; no empty-library claim is being made.",
     ),
@@ -150,22 +152,34 @@ internal fun OfflineYTPlayerApp(
     onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit,
 ) {
     OfflineYTPlayerTheme(settingsSnapshot.appearance) {
-        var destination by rememberSaveable(initialSharedUrl) {
+        var destination by rememberSaveable {
             mutableStateOf(if (initialSharedUrl == null) AppDestination.Library else AppDestination.Add)
         }
         // Bottom destinations are real navigation transitions: Android Back must
         // restore the prior destination, including when launched from ACTION_SEND.
         // Store only stable destination names to survive activity recreation.
-        var backStack by rememberSaveable(initialSharedUrl) {
+        var backStack by rememberSaveable {
             mutableStateOf(arrayListOf<String>())
         }
         val destinationStateHolder = rememberSaveableStateHolder()
         var playbackAsset by remember { mutableStateOf<LocalPlaybackAsset?>(null) }
+        // The share already shown. Saved, so a recreated activity does not replay it.
+        var handledShareRequestId by rememberSaveable { mutableStateOf(shareRequestId) }
 
         fun navigate(next: AppDestination) {
             if (destination == next) return
             backStack = ArrayList((backStack + destination.name).takeLast(32))
             destination = next
+        }
+
+        // A link shared while the app is open closes the player and opens Add for that link;
+        // Back returns to where the user was.
+        LaunchedEffect(shareRequestId) {
+            if (shareRequestId == handledShareRequestId || initialSharedUrl == null) return@LaunchedEffect
+            destinationStateHolder.removeState("Add#$handledShareRequestId")
+            handledShareRequestId = shareRequestId
+            playbackAsset = null
+            navigate(AppDestination.Add)
         }
 
         BackHandler(enabled = playbackAsset != null || backStack.isNotEmpty()) {
@@ -186,7 +200,10 @@ internal fun OfflineYTPlayerApp(
             }
         } else {
             FixedRegionScaffold(destination.label, destination, ::navigate, downloadsAttention = downloadsState.attentionCount()) { padding ->
-                destinationStateHolder.SaveableStateProvider(destination.name) {
+                // Each share gets its own Add state: the saved state of an earlier link (or of
+                // the same link, edited) must not come back when a new share opens Add.
+                val stateKey = if (destination == AppDestination.Add) "Add#$handledShareRequestId" else destination.name
+                destinationStateHolder.SaveableStateProvider(stateKey) {
                     DestinationContent(
                         destination, padding, initialSharedUrl, libraryState, downloadsState,
                         downloadControlGateway, downloadSchedulerStarting, sourceAnalysisGateway, sourceGatewayStartupError, libraryDetailsGatewayProvider,
@@ -516,9 +533,10 @@ private fun AddScreen(
     var setup by rememberSaveable(initialSharedUrl) { mutableStateOf<DownloadSetupState?>(null) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var analyzing by remember { mutableStateOf(false) }
-    var scheduling by remember { mutableStateOf(false) }
     // A Download tap made before startup published the scheduler; run it once it arrives.
-    var awaitingScheduler by remember { mutableStateOf<DownloadSetupState?>(null) }
+    // Saved, so leaving Add (or recreating the activity) does not drop the tap.
+    var awaitingScheduler by rememberSaveable { mutableStateOf<DownloadSetupState?>(null) }
+    var scheduling by remember { mutableStateOf(awaitingScheduler != null) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var statusIsError by rememberSaveable { mutableStateOf(false) }
     var analysisJob by remember { mutableStateOf<Job?>(null) }
