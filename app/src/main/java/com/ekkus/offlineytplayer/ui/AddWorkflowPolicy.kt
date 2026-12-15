@@ -9,7 +9,22 @@ internal data class ClipboardPasteDecision(
 
 internal data class ExecutableQualitySelection(val choiceId: String?, val readyForDownload: Boolean)
 
+internal enum class DownloadSchedulerAvailability { Ready, Starting, Unavailable }
+
 internal object AddWorkflowPolicy {
+    const val SchedulerStartingMessage: String = "Getting ready… Your download starts in a moment."
+    const val SchedulerUnavailableMessage: String = "Download scheduler is unavailable."
+
+    /**
+     * The scheduler is published only after startup reconciliation, seconds after the
+     * resolver. A tap in between used to report it as unavailable (A54, 2026-12-14).
+     */
+    fun schedulerAvailability(gatewayReady: Boolean, starting: Boolean): DownloadSchedulerAvailability = when {
+        gatewayReady -> DownloadSchedulerAvailability.Ready
+        starting -> DownloadSchedulerAvailability.Starting
+        else -> DownloadSchedulerAvailability.Unavailable
+    }
+
     /**
      * Input/action readiness must never depend on resolver startup success.
      * A failed resolver must leave Analyze clickable so it can report the failure.

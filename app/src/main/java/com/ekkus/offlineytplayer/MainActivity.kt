@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
     // Set once startup reconciliation succeeded; waiting-work recovery needs its requeue.
     @Volatile private var startupReconciled = false
     private var downloadControlGateway by mutableStateOf<AppDownloadControlGateway?>(null)
+    // True until startup has published (or failed to publish) the download scheduler.
+    private var downloadSchedulerStarting by mutableStateOf(true)
     private var libraryPlaybackGateway: GeneratedUniffiLibraryPlaybackGateway? = null
     private var libraryDetailsGateway by mutableStateOf<AppLibraryDetailsGateway?>(null)
     private var libraryMutationGateway by mutableStateOf<AppLibraryMutationGateway?>(null)
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 libraryState = uiState.libraryStateFlow.collectAsState().value,
                 downloadsState = uiState.downloadsStateFlow.collectAsState().value,
                 downloadControlGateway = downloadControlGateway,
+                downloadSchedulerStarting = downloadSchedulerStarting,
                 sourceAnalysisGateway = sourceAnalysisGateway,
                 sourceGatewayStartupError = sourceGatewayStartupError,
                 libraryDetailsGatewayProvider = { libraryDetailsGateway },
@@ -273,6 +276,7 @@ class MainActivity : ComponentActivity() {
                         settingsSnapshot = { settingsSnapshot },
                     )
                 }
+                downloadSchedulerStarting = false
                 libraryPlaybackGateway = playback.getOrNull()
                 libraryDetailsGateway = details.getOrNull()
                 libraryMutationGateway = mutations.getOrNull()

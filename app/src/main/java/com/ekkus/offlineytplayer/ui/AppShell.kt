@@ -139,6 +139,7 @@ internal fun OfflineYTPlayerApp(
         "Downloads repository is not connected yet; no empty-queue claim is being made.",
     ),
     downloadControlGateway: AppDownloadControlGateway? = null,
+    downloadSchedulerStarting: Boolean = false,
     sourceAnalysisGateway: AppSourceAnalysisGateway? = null,
     sourceGatewayStartupError: String? = null,
     libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway? = { null },
@@ -188,7 +189,7 @@ internal fun OfflineYTPlayerApp(
                 destinationStateHolder.SaveableStateProvider(destination.name) {
                     DestinationContent(
                         destination, padding, initialSharedUrl, libraryState, downloadsState,
-                        downloadControlGateway, sourceAnalysisGateway, sourceGatewayStartupError, libraryDetailsGatewayProvider,
+                        downloadControlGateway, downloadSchedulerStarting, sourceAnalysisGateway, sourceGatewayStartupError, libraryDetailsGatewayProvider,
                         libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged,
                         settingsSnapshot, onUpdateSettings,
                         { navigate(AppDestination.Add) }, { playbackAsset = it },
@@ -216,7 +217,7 @@ internal fun OfflineYTPlayerApp(
         },
     ) { icon() }
 }
-@Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
+@Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, downloadSchedulerStarting: Boolean, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
 @Composable
 private fun SettingsScreen(
     padding: PaddingValues,
@@ -506,6 +507,7 @@ private fun AddScreen(
     sourceGatewayStartupError: String?,
     downloadControlGateway: AppDownloadControlGateway?,
     settings: AppSettingsSnapshot,
+    downloadSchedulerStarting: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -515,6 +517,8 @@ private fun AddScreen(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var analyzing by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
+    // A Download tap made before startup published the scheduler; run it once it arrives.
+    var awaitingScheduler by remember { mutableStateOf<DownloadSetupState?>(null) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var statusIsError by rememberSaveable { mutableStateOf(false) }
     var analysisJob by remember { mutableStateOf<Job?>(null) }
@@ -790,6 +794,63 @@ private fun AddScreen(
         if (setup == null && LocalDensity.current.fontScale <= HowItWorksMaxFontScale) {
             AddHowItWorks(Modifier.weight(1f))
         }
+        fun startDownload(gateway: AppDownloadControlGateway, setupState: DownloadSetupState) {
+            scheduling = true
+            statusIsError = false
+            status =
+                "Scheduling ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} download with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}…"
+            val jobId = setupState.sourceUrl
+            scope.launch {
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        gateway.enqueue(
+                            jobId,
+                            DownloadSelectionOptions(
+                                qualityChoiceId = setupState.selectedQualityChoiceId,
+                                subtitleTrackId = setupState.selectedSubtitleTrackId,
+                                audioFormatId = setupState.selectedAudioFormatId,
+                            ),
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    scheduling = false
+                    status = AddWorkflowPolicy.SchedulerUnavailableMessage
+                    statusIsError = true
+                    return@launch
+                }
+                scheduling = false
+                result.error?.let {
+                    status = SourceMetadataPolicy.diagnostic(it.message)
+                    statusIsError = true
+                    return@launch
+                }
+                statusIsError = result.value != true
+                status = if (result.value == true) {
+                    "Download scheduled for ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}."
+                } else {
+                    "Download was not queued."
+                }
+            }
+        }
+        LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
+            val pending = awaitingScheduler ?: return@LaunchedEffect
+            when (AddWorkflowPolicy.schedulerAvailability(downloadControlGateway != null, downloadSchedulerStarting)) {
+                DownloadSchedulerAvailability.Starting -> Unit
+                DownloadSchedulerAvailability.Ready -> {
+                    awaitingScheduler = null
+                    scheduling = false
+                    startDownload(downloadControlGateway!!, pending)
+                }
+                DownloadSchedulerAvailability.Unavailable -> {
+                    awaitingScheduler = null
+                    scheduling = false
+                    status = AddWorkflowPolicy.SchedulerUnavailableMessage
+                    statusIsError = true
+                }
+            }
+        }
         setup?.let { setupState ->
             DownloadSetupPreview(
                 setupState,
@@ -800,47 +861,17 @@ private fun AddScreen(
             ) {
                 if (scheduling) return@DownloadSetupPreview
                 val gateway = downloadControlGateway
-                if (gateway == null) {
-                    status = "Download scheduler is unavailable."
-                    statusIsError = true
-                    return@DownloadSetupPreview
-                }
-                scheduling = true
-                statusIsError = false
-                status =
-                    "Scheduling ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} download with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}…"
-                val jobId = setupState.sourceUrl
-                scope.launch {
-                    val result = try {
-                        withContext(Dispatchers.IO) {
-                            gateway.enqueue(
-                                jobId,
-                                DownloadSelectionOptions(
-                                    qualityChoiceId = setupState.selectedQualityChoiceId,
-                                    subtitleTrackId = setupState.selectedSubtitleTrackId,
-                                    audioFormatId = setupState.selectedAudioFormatId,
-                                ),
-                            )
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        scheduling = false
-                        status = "Download scheduler is unavailable."
-                        statusIsError = true
-                        return@launch
+                when (AddWorkflowPolicy.schedulerAvailability(gateway != null, downloadSchedulerStarting)) {
+                    DownloadSchedulerAvailability.Ready -> startDownload(gateway!!, setupState)
+                    DownloadSchedulerAvailability.Starting -> {
+                        awaitingScheduler = setupState
+                        scheduling = true
+                        statusIsError = false
+                        status = AddWorkflowPolicy.SchedulerStartingMessage
                     }
-                    scheduling = false
-                    result.error?.let {
-                        status = SourceMetadataPolicy.diagnostic(it.message)
+                    DownloadSchedulerAvailability.Unavailable -> {
+                        status = AddWorkflowPolicy.SchedulerUnavailableMessage
                         statusIsError = true
-                        return@launch
-                    }
-                    statusIsError = result.value != true
-                    status = if (result.value == true) {
-                        "Download scheduled for ${AddWorkflowPolicy.displayLabel(setupState.qualityLabel)} with ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}."
-                    } else {
-                        "Download was not queued."
                     }
                 }
             }
