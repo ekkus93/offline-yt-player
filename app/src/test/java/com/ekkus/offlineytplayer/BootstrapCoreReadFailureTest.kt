@@ -6,6 +6,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryItem
 import com.ekkus.offlineytplayer.coregateway.CoreStartupReconciliation
 import com.ekkus.offlineytplayer.coregateway.FakeCoreGateway
+import com.ekkus.offlineytplayer.coregateway.reconcileStartupSafely
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import java.io.File

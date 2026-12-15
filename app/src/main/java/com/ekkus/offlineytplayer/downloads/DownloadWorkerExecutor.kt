@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.downloads
 
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
+import com.ekkus.offlineytplayer.coregateway.StartupReconciliationGate
 import android.content.Context
 import com.ekkus.offlineytplayer.core.FfiDownloadWorkerService
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
@@ -50,6 +52,11 @@ internal class DownloadWorkerExecution {
         val databasePath = File(context.filesDir, "offline-yt-player.sqlite3").absolutePath
         val maxConcurrentDownloads = SharedPreferencesAppSettingsStore.open(context).use { store ->
             store.snapshot().maxConcurrentDownloads.toULong()
+        }
+        // A worker can be the first code in a fresh process (a rescheduled job). Reconcile
+        // before claiming anything, so a later MainActivity never requeues live work.
+        runCatching {
+            GeneratedUniffiCoreGateway.open(databasePath).use(StartupReconciliationGate::reconcileOnce)
         }
         val service = FfiDownloadWorkerService.open(databasePath)
         try {

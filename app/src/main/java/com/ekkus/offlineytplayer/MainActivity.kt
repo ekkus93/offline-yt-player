@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.ekkus.offlineytplayer.coregateway.StartupReconciliationGate
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
@@ -208,7 +209,7 @@ class MainActivity : ComponentActivity() {
             }
             val presentations = runCatching { DownloadPresentationGateway.open(databasePath) }
             val openedCore = core.getOrNull()
-            val startupFailure = openedCore?.reconcileStartupSafely()
+            val startupFailure = openedCore?.let(StartupReconciliationGate::reconcileOnce)
             val initialPlaybackAssets = if (startupFailure == null) {
                 runCatching { playback.getOrNull()?.listPlaybackAssets() }.getOrNull()
             } else null
@@ -320,20 +321,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Keep initial FFI failures from leaving production screens stuck indefinitely in Loading. */
-internal fun AppCoreGateway.reconcileStartupSafely(): CoreGatewayError? =
-    runCatching { reconcileStartup() }.fold(
-        onSuccess = { result ->
-            result.error ?: if (result.value == null) CoreGatewayError(
-                "startup_unavailable",
-                "Startup reconciliation is unavailable.",
-                true,
-            ) else null
-        },
-        onFailure = {
-            CoreGatewayError("startup_unavailable", "Startup reconciliation is unavailable.", true)
-        },
-    )
 
 internal fun AppCoreGateway.readInitialLibraryStateSafely(
     query: String?,

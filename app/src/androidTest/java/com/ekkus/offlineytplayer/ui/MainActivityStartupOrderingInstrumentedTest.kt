@@ -29,6 +29,8 @@ class MainActivityStartupOrderingInstrumentedTest {
 
     @Before
     fun setUp() {
+        // Each test launches MainActivity in the same process and expects its own reconcile.
+        com.ekkus.offlineytplayer.coregateway.StartupReconciliationGate.resetForTesting()
         events.clear()
         MainActivityDependencyOverrides.clearForInstrumentation()
     }
