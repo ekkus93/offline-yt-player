@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -132,15 +133,20 @@ internal fun PortraitPlayerScreen(
     val context = LocalContext.current
     val subtitleLabels = remember(validated) { LocalPlaybackPolicy.availableSubtitleLabels(validated) }
     val audioLabels = remember(validated) { LocalPlaybackPolicy.availableAudioLabels(validated) }
-    var selectedSubtitleIndex by remember(validated) { mutableIntStateOf(if (subtitleLabels.isEmpty()) -1 else 0) }
-    var selectedAudioIndex by remember(validated) { mutableIntStateOf(if (audioLabels.isEmpty()) -1 else 0) }
+    // Saved, with the position, play state and fullscreen below, so a recreated Activity
+    // (dark mode, font size, language) carries on where the viewer was instead of
+    // restarting from the asset's start position with default tracks.
+    var selectedSubtitleIndex by rememberSaveable(asset) { mutableIntStateOf(if (subtitleLabels.isEmpty()) -1 else 0) }
+    var selectedAudioIndex by rememberSaveable(asset) { mutableIntStateOf(if (audioLabels.isEmpty()) -1 else 0) }
     var controller by remember(asset) { mutableStateOf<MediaController?>(null) }
     var displayedTitle by remember(asset) { mutableStateOf(validated.title) }
     var mediaReady by remember(asset) { mutableStateOf(false) }
     var playbackError by remember(asset) { mutableStateOf<String?>(null) }
-    var displayedPositionMs by remember(asset) { mutableLongStateOf(validated.startPositionMs) }
+    var displayedPositionMs by rememberSaveable(asset) { mutableLongStateOf(validated.startPositionMs) }
     var displayedDurationMs by remember(asset) { mutableStateOf<Long?>(null) }
-    var isPlaying by remember(asset) { mutableStateOf(false) }
+    var isPlaying by rememberSaveable(asset) { mutableStateOf(false) }
+    // True once this player has started the asset; a restored screen then resumes it.
+    var started by rememberSaveable(asset) { mutableStateOf(false) }
     var playbackEnded by remember(asset) { mutableStateOf(false) }
 
     DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
@@ -151,7 +157,13 @@ internal fun PortraitPlayerScreen(
         val persistenceExecutor = playbackPersistenceExecutor()
         val databasePath = java.io.File(context.filesDir, "offline-yt-player.sqlite3").absolutePath
         val persistableItemId = LocalPlaybackPolicy.persistableItemId(validated)
-        val configuredStartPositionMs = if (settings.rememberPlaybackPosition) LocalPlaybackPolicy.restoredStartPosition(validated.startPositionMs) else 0L
+        val resume = PlayerResumePolicy.resumeFor(
+            started = started,
+            savedPositionMs = displayedPositionMs,
+            wasPlaying = isPlaying,
+            initialStartMs = if (settings.rememberPlaybackPosition) LocalPlaybackPolicy.restoredStartPosition(validated.startPositionMs) else 0L,
+        )
+        val configuredStartPositionMs = resume.startPositionMs
         var acquiredController: MediaController? = null
         var disposed = false
         var lastSavedPositionMs = configuredStartPositionMs
@@ -192,7 +204,7 @@ internal fun PortraitPlayerScreen(
                 mainHandler.postDelayed(this, 250L)
             }
         }
-        future.addListener({ if (!future.isCancelled) { runCatching { future.get() }.getOrNull()?.let { connected -> acquiredController = connected; connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(validated), configuredStartPositionMs); connected.setPlaybackSpeed(settings.playbackSpeed); connected.applySubtitleSelection(validated, selectedSubtitleIndex); connected.prepare(); connected.play(); controller = connected; mainHandler.post(uiTicker); if (settings.rememberPlaybackPosition) mainHandler.postDelayed(periodicSaver, LocalPlaybackPolicy.PositionPersistCadenceMs) } } }, mainExecutor)
+        future.addListener({ if (!future.isCancelled) { runCatching { future.get() }.getOrNull()?.let { connected -> acquiredController = connected; connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(validated), configuredStartPositionMs); connected.setPlaybackSpeed(settings.playbackSpeed); connected.applySubtitleSelection(validated, selectedSubtitleIndex); connected.prepare(); if (resume.play) connected.play(); started = true; controller = connected; mainHandler.post(uiTicker); if (settings.rememberPlaybackPosition) mainHandler.postDelayed(periodicSaver, LocalPlaybackPolicy.PositionPersistCadenceMs) } } }, mainExecutor)
         onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === acquiredController) controller = null; acquiredController?.release(); persistenceExecutor.shutdown() }
     }
 
@@ -212,7 +224,7 @@ internal fun PortraitPlayerScreen(
 
     // Fullscreen (ADR 0006): landscape with hidden system bars while on; Back, Exit fullscreen,
     // leaving the Player and the end of playback all return to the portrait Player.
-    var fullscreen by remember(asset) { mutableStateOf(initialFullscreen) }
+    var fullscreen by rememberSaveable(asset) { mutableStateOf(initialFullscreen) }
     var controlsVisible by remember(asset) { mutableStateOf(true) }
     var controlsInteraction by remember(asset) { mutableIntStateOf(0) }
     val window = fullscreenWindow ?: remember(context) { ActivityPlayerFullscreenWindow(context) }
@@ -735,3 +747,15 @@ private fun videoArtColors(): List<Color> = listOf(Color(0xFF2B4F8C), Color(0xFF
 
 @Composable
 private fun videoArtBrush(): Brush = Brush.linearGradient(videoArtColors())
+
+/** Where (and whether) the player starts the asset when it connects to the session. */
+internal object PlayerResumePolicy {
+    data class Resume(val startPositionMs: Long, val play: Boolean)
+
+    /**
+     * A first open starts at the asset's start position and plays. A screen restored after
+     * Activity recreation resumes at the position it last showed, playing only if it was.
+     */
+    fun resumeFor(started: Boolean, savedPositionMs: Long, wasPlaying: Boolean, initialStartMs: Long): Resume =
+        if (started) Resume(savedPositionMs.coerceAtLeast(0L), wasPlaying) else Resume(initialStartMs, true)
+}

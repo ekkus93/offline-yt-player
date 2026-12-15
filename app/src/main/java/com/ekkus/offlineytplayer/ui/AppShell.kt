@@ -161,7 +161,7 @@ internal fun OfflineYTPlayerApp(
             mutableStateOf(arrayListOf<String>())
         }
         val destinationStateHolder = rememberSaveableStateHolder()
-        var playbackAsset by remember { mutableStateOf<LocalPlaybackAsset?>(null) }
+        var playbackAsset by rememberSaveable(stateSaver = LocalPlaybackAssetSaver) { mutableStateOf<LocalPlaybackAsset?>(null) }
         // The share already shown. Saved, so a recreated activity does not replay it.
         var handledShareRequestId by rememberSaveable { mutableStateOf(shareRequestId) }
 
