@@ -157,7 +157,7 @@ Qualifications:
   | Unrestricted | added to the Doze allowlist, bucket 5 | 5.3 → 32.9 MB, attempt 1 | Completed 52.0 MB, attempt 1 |
   | Restricted | `RUN_ANY_IN_BACKGROUND` ignore, bucket 10 | 5.3 → 32.8 MB, attempt 1 | Completed 52.0 MB, attempt 1 |
 
-  Under Restricted the user-initiated transfer job kept running while locked, which exceeds the QA expectation (resume when the app is opened). Afterwards the setting was returned to the baseline (`RUN_ANY_IN_BACKGROUND` default, no allowlist entry, bucket 10).
+  Under Restricted the user-initiated transfer job kept running while locked, which exceeds the QA expectation (resume when the app is opened). Afterwards Optimized was selected again on the Battery page (`RUN_ANY_IN_BACKGROUND` allow, no allowlist entry, bucket 10); an interim adb reset to `RUN_ANY_IN_BACKGROUND default` had made the page show Unrestricted.
 - **Found and fixed during these runs:** with the phone's Wi-Fi off, a new download held back by the Wi-Fi-only setting read "1 downloading · 0 B of 2.1 MB", because the waiting label covered only RETRY_WAIT. `a57ccf5` (`aQueuedRowShowsOnlyANetworkWaitingLabel`) labels such a QUEUED row "Waiting for Wi-Fi"; on the A54 it then showed "1 waiting" and "Waiting for Wi-Fi · 0 B of 2.1 MB" and downloaded as soon as Wi-Fi returned.
 
 CI for `a57ccf5`: CI `49514630611`, Android smoke `49514630764`, Android real network E2E `49514630601`, Android API compatibility matrix `49514630578`, Android cold start `49514630787`, Android FGS timeout `49514630600`, CI evidence `49514630765`, deterministic fixture E2E `49514630666`, Supply chain `49514630907`, Android instrumentation coverage `49514630820` and Rust coverage `49514630707`, all on the first attempt.
