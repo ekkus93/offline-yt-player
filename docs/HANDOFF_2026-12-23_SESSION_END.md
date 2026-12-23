@@ -4,7 +4,7 @@ Written by Claude Code at the end of the 2026-12-23 session, when the owner stop
 
 ## Where we are
 
-- `master` is at `f7a525b` (docs only). Working tree is clean apart from one untracked file, `core/src/local_import.rs`, an unfinished draft of a feature the owner decided on 2026-12-23 not to build (see "Local file import" below). `origin/master` matches.
+- `master` is at `a00eb8a` plus this document (docs only). Working tree is clean apart from one untracked file, `core/src/local_import.rs`, an unfinished draft of a feature the owner decided on 2026-12-23 not to build (see "Local file import" below). `origin/master` matches.
 - The last commit with code changes is `ab9ff10`. CI was green, 11 of 11 workflows, on that commit. The commits after it are documentation, which starts no CI runs.
 - `docs/TEST_COVERAGE_EXPANSION_TODO_2026-11-19.md` is 62/62. Nothing in it is open.
 - No emulator or device test run is in progress. The Samsung A54 (`R5CW31AX4FL`) is connected and was released at the end of the session; **ask the owner before using it**. The only AVD on this machine is `a54like36`, which another session uses.
@@ -51,20 +51,53 @@ Estimates are my working time for one person, not calendar time. They assume the
 
 ### 2. Local file import: dropped
 
-The owner decided on 2026-12-23 that it is not needed now that YouTube downloads work again ("Since the YouTube download is working now, we probably don't need this"). It would have let the owner pick a video or audio file on the phone and add it to the Library like a download; it was chosen on the same day, while YouTube still looked impossible. Nothing of it was built beyond a 416-line draft, `core/src/local_import.rs`, which is untracked, not in `lib.rs` and has no tests. **Delete it** (5 min, in section 1). If the idea comes back, ADR 0007 lists file import as out of scope and says it needs its own decision (ADR 0008), and the work was estimated at about 19 hours, roughly 3 working days: a `LibraryStore::find_by_source` lookup, the core import and its tests, an FFI service, an Android document picker and gateway, an Add-screen button (golden screenshots, owner review), instrumentation tests and CI.
+The owner decided on 2026-12-23 that it is not needed now that YouTube downloads work again ("Since the YouTube download is working now, we probably don't need this"). It would have let the owner pick a video or audio file on the phone and add it to the Library like a download; it was chosen on the same day, while YouTube still looked impossible. Nothing of it was built beyond a 416-line draft, `core/src/local_import.rs`, which is untracked, not in `lib.rs` and has no tests. **Delete it** (5 min, in section 1). If the idea comes back, ADR 0007 lists file import as out of scope and says it needs its own decision (it would need its own ADR; 0008 is now proposed for the multi-audio plan below), and the work was estimated at about 19 hours, roughly 3 working days: a `LibraryStore::find_by_source` lookup, the core import and its tests, an FFI service, an Android document picker and gateway, an Add-screen button (golden screenshots, owner review), instrumentation tests and CI.
 
-### 3. Optional: choose the dubbed language of a YouTube download
+### 3. Wanted: choose the dubbed language of a YouTube download
 
-Today a dubbed video downloads only its original audio. Offering the others needs the core to keep several audio tracks per plan, a choice on the Add screen (portrait, no scrolling, so a golden review), and a check that the player's existing track switching handles them. Each extra language costs about 48 MB per 50 minutes of video.
+The owner wants to keep this (2026-12-23) and said it should have been planned from the start: the download pipeline was built around one video file plus at most one audio file (`DownloadPlan`, the Add screen, and the player's `MergingMediaSource` of one video and one audio file), so the change touches all three. Today a dubbed video downloads only its original audio (the parser drops the other language tracks in `is_alternate_audio_track`, `core/src/youtube_source/parse.rs`). Each extra language costs about 48 MB per 50 minutes of video.
 
-| Subtask | ETA |
+**Plan first, then build** (the owner has not yet approved a scope; nothing is started):
+
+1. **Spike on the player, 1 to 2 h.** Can Media3 merge one video file with several separate audio files and expose them as switchable tracks? This is the least certain part; if it cannot, the design changes. Needs an emulator (API 36 image; the old `ci29`/`readme36` AVDs were deleted).
+2. **Written plan, about 1 h:** ADR 0008 plus a checklist. Covers the plan's data model (several audio assets), per-language storage layout, the Add-screen control, player switching, storage and Wi-Fi-only rules, and tests.
+3. **Build in stages that each leave the app working:** core and plan, then the Add screen, then the player.
+
+**Scope decision needed from the owner:**
+
+| Variant | What you get | ETA |
+|---|---|---|
+| One language, replacing the original | Pick one language to download; no player change; no switching later without a redownload | about 1 day |
+| Several languages, switchable in the player (recommended, with the one-language case as its first stage) | Tick the languages you want and switch while watching | about 2 working days |
+
+Breakdown of the full version, in hours: core 6 to 8 (parser keeps each track's language and name, the plan names which audio to fetch, storage layout, generated Kotlin bindings, tests); Add screen 4 to 5 (a portrait, no-scroll language control, its state, the request); player 3 to 4 (merging more than one audio source); tests, screenshots and CI 3 to 4. That is 16 to 21 h. The earlier "3 days" in this file was padded for a failed CI cycle and waiting on the owner's screenshot review; 2 days of work, about 3 on the calendar. The Add-screen change alters the golden screenshots, so the owner reviews them before any hash is pinned.
+
+### 4. Wanted: save a video's audio as a file (MP3 or M4A)
+
+New request from the owner (2026-12-23). Nothing is decided or started. Questions to settle first:
+
+- **Must it be MP3?** The audio in a YouTube download is Opus or AAC, never MP3, so a real MP3 means decoding and re-encoding. Android has no built-in MP3 encoder: one has to be bundled (LAME is the usual choice and is LGPL, which touches the project's Apache-2.0 licensing and the human-only release gate). An `.m4a` copy of the AAC audio needs no re-encoding and is lossless; Opus-only videos would still need a transcode or would save as `.webm`/`.opus`.
+- **Where does it start?** A button on a video already in the Library (extract its audio), and possibly an "audio only" choice when adding a link, which would also save downloading the video.
+- **Where does it go?** The phone's Music folder through MediaStore (other apps see it; no storage permission is needed on current Android), or only into this app's Library as an audio item.
+
+| Variant | ETA |
 |---|---|
-| Core: keep all audio tracks, plan variants, tests | 1 day |
-| Add-screen choice, goldens, owner review | 1 day |
-| Player check, instrumentation test, CI, docs | 1 day |
-| **Total** | about 3 days |
+| `.m4a` (copy of the existing audio) | about 1 day |
+| True MP3 (decode, bundle an encoder, licensing review) | 2 to 3 days |
 
-### 4. Optional: robustness of the YouTube path
+It adds a control to the Library or Add screens, so build it after the UI revamp (see the order below).
+
+### 5. Wanted: UI revamp
+
+New request from the owner (2026-12-23): the UI is functional but very generic and lacks style. This is a design problem before it is a code problem, so it starts with design, not implementation. Nothing is started. Needs the owner's input on the look: apps they like, dark or light first, playful or calm.
+
+1. **Design round, half a day to a day:** palette, typography, shape and icon language, and a few mocked-up screens for the owner to choose from.
+2. **Implementation, 4 to 6 days:** the theme, then Library, Downloads, Add, Player and Settings. The portrait-only rules (ADR 0005) and the Player fullscreen exception (ADR 0006) still apply: no scrolling controls outside the Library and Downloads lists.
+3. **Review:** every golden screenshot changes (`ProductionComposeGoldenTest`). The owner reviews the new screenshots before any hash is pinned, and the repo's CI must not modify test source.
+
+About 1 to 1.5 weeks in total, with the owner's review time on top.
+
+### 6. Optional: robustness of the YouTube path
 
 | Task | ETA |
 |---|---|
@@ -72,7 +105,7 @@ Today a dubbed video downloads only its original audio. Offering the others need
 | A scheduled run of the live smoke workflow so a breakage is noticed (needs the owner's OK, since live YouTube tests belong only in that workflow) | 1 h |
 | Re-measure Kotlin JVM coverage (36% at `39e2fe7`) and add tests where cheap | 2 to 4 h |
 
-### 5. Owner-only
+### 7. Owner-only
 
 | Task | ETA |
 |---|---|
@@ -82,9 +115,12 @@ Today a dubbed video downloads only its original audio. Offering the others need
 ### Order I would take
 
 1. Re-run the live smoke workflow (10 min). It confirms the new client from GitHub's runners.
-2. Delete the parked draft and tidy `tmp/` (15 min).
-3. Get the owner's decision on the release gate and on whether the dubbed-language choice is wanted.
-4. Do what they choose. Everything else in sections 3 and 4 is optional.
+2. Delete `tmp/` clutter (10 min). The parked draft is already deleted.
+3. Get the owner's decisions: the release gate, the scope of the language choice, and the MP3 questions.
+4. **UI revamp first** (at least the design system and the main screens). The language picker and the audio-export button both add controls to screens the revamp redoes; building them first means designing each screen twice and reviewing the golden screenshots twice.
+5. The player spike for multi-audio can run in parallel with the design round, since it touches no screens.
+6. Then the dubbed-language choice and the audio export, built on the new design.
+7. Section 6 is optional and can slot in anywhere.
 
 ## Standing rules (unchanged)
 
