@@ -84,3 +84,32 @@ C should not be started unless the legal/policy release gate is explicitly reope
 - Decision: **A + D.** Keep the honest streaming-only YouTube error, and add a non-YouTube source
   (direct links and/or local import) behind `MediaSource`. Options B and C are not pursued.
 - Date / decided by: 2026-12-13, repository owner.
+
+## Update, 2026-12-23: the streaming-only block is worked around (option B, reopened by the owner)
+
+The owner asked for YouTube downloads to work ("if it doesn't, the app isn't very useful") and told us to
+follow how yt-dlp does it. yt-dlp's default logged-out client is `visionos`. The core now asks the Innertube
+player endpoint as that client (`clientName` `VISIONOS`, version `1.02`, client number 101) when the watch page
+offers nothing downloadable, falling back to the older Android request. This **supersedes the "options B and C
+are not pursued" line above for B only**; C (SABR streaming and proof-of-origin tokens) is still not started.
+
+What was checked live on 2026-12-23, from this machine and from a GitHub runner:
+
+- The `visionos` request needs only the video id and the anonymous `VISITOR_DATA` that the watch page itself
+  returns (also sent as `X-Goog-Visitor-Id`). No cookies, no sign-in, no proof-of-origin token, no JavaScript
+  runtime. It returns direct URLs for the videos that had none, including a 23-language dubbed video.
+- Ranges from the start, middle and end of those files answered `206`. A 720p video and its audio downloaded
+  through the real downloader byte-exact and `ffprobe` reported the full length (252 s). The `ANDROID_VR` and
+  `IOS` clients also return URLs but serve only about the first minute, so they are not used.
+- YouTube throttles a long or open-ended request to about 250 KB/s but serves ranges of up to 10 MiB in under a
+  second (a range of 12 MiB or more is throttled part-way). The downloader therefore fetches known-size assets
+  over 1 MiB in bounded 10 MiB `Range` requests (`core/src/download/chunked.rs`). A server that ignores `Range`
+  answers `200` to the first request and the ordinary transfer continues from that response. A leftover partial
+  without resume validators is discarded and the asset fetched again.
+- A dubbed video lists the same audio itag once per language. The parser keeps the default (original) track;
+  choosing a dubbed language in the app is still not offered.
+
+Risks: this is an undocumented client identity that YouTube can stop answering at any time, as it did to the
+`android` client. yt-dlp ships updates for exactly that reason, so expect to chase it. The legal/policy release
+gate is unchanged and human-only: `docs/LEGAL_POLICY_RELEASE_GATE.md` still says v1 must not add "bypass logic
+for access restrictions", and whether this client identity counts is the owner's call before any public release.

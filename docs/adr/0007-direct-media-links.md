@@ -1,6 +1,6 @@
 # ADR 0007: Direct media links as a second source
 
-Status: accepted (decided 2026-12-13, see `docs/YOUTUBE_STREAMING_ONLY_DECISION_BRIEF_2026-12-13.md`, options A + D)
+Status: accepted (decided 2026-12-13, see `docs/YOUTUBE_STREAMING_ONLY_DECISION_BRIEF_2026-12-13.md`, options A + D). Update 2026-12-23: the YouTube adapter now also asks YouTube as the `visionos` client and works for most videos again; direct links remain a second source (see the update at the end of that brief).
 
 ## Context
 
