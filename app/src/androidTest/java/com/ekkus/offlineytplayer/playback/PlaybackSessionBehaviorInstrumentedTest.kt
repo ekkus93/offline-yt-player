@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -392,36 +393,63 @@ class PlaybackSessionBehaviorInstrumentedTest {
 
     @Test
     fun audioControlCyclesPersistedTracksAndWrapsOnTheSessionTrackSelection() {
+        val media = File(context.cacheDir, "multi-audio.mp4")
+        // Two AAC tracks with different tones and MP4 language tags (eng and fra).
+        instrumentation.context.assets.open("playback/multi_audio_2s.mp4").use { input ->
+            media.outputStream().use { output -> input.copyTo(output) }
+        }
+        val asset = LocalPlaybackAsset(
+            videoPath = media.absolutePath,
+            title = "Audio select fixture",
+            audioTracks = listOf(
+                LocalAudioTrack(media.absolutePath, "en", "English"),
+                LocalAudioTrack(media.absolutePath, "fr", "French"),
+            ),
+        )
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
         val observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
+        val restoration = StateRestorationTester(compose)
         try {
-            compose.setContent {
+            restoration.setContent {
                 PortraitPlayerScreen(
-                    asset = LocalPlaybackAsset(
-                        videoPath = File(context.cacheDir, "audio-select.mp4").absolutePath,
-                        title = "Audio select fixture",
-                        audioTracks = listOf(
-                            LocalAudioTrack(File(context.cacheDir, "en.m4a").absolutePath, "en", "English"),
-                            LocalAudioTrack(File(context.cacheDir, "fr.m4a").absolutePath, "fr", "French"),
-                        ),
-                    ),
+                    asset = asset,
                     settings = AppSettingsSnapshot(),
                     onUpdateSettings = {},
                     onBack = {},
                     positionGatewayFactory = { RecordingPositionGateway() },
                 )
             }
+            waitForControllerState(observer) { currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
             compose.onNodeWithContentDescription("Audio: English").performClick()
             compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
-            waitForControllerState(observer) { trackSelectionParameters.preferredAudioLanguages == listOf("fr") }
+            waitForControllerState(observer) { hasSelectedAudioLanguage("fr") }
+
+            // Reset the service-side preference so a retained session cannot mask a failed restore.
+            compose.runOnIdle {
+                observer.trackSelectionParameters = observer.trackSelectionParameters.buildUpon()
+                    .setPreferredAudioLanguage("en")
+                    .build()
+            }
+            waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
+            restoration.emulateSavedInstanceStateRestore()
+            compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+            waitForControllerState(observer) { hasSelectedAudioLanguage("fr") }
 
             compose.onNodeWithContentDescription("Audio: French").performClick()
             compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
-            waitForControllerState(observer) { trackSelectionParameters.preferredAudioLanguages == listOf("en") }
+            waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
         } finally {
             instrumentation.runOnMainSync { observer.release() }
+            media.delete()
         }
     }
+
+    private fun MediaController.hasSelectedAudioLanguage(language: String): Boolean =
+        currentTracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_AUDIO && (0 until group.length).any { index ->
+                group.isTrackSelected(index) && group.getTrackFormat(index).language == language
+            }
+        }
 
     @Test
     fun defaultPlaybackSpeedSettingIsAppliedToTheSessionPlayer() {

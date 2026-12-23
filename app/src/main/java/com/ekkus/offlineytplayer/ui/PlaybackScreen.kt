@@ -204,7 +204,23 @@ internal fun PortraitPlayerScreen(
                 mainHandler.postDelayed(this, 250L)
             }
         }
-        future.addListener({ if (!future.isCancelled) { runCatching { future.get() }.getOrNull()?.let { connected -> acquiredController = connected; connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(validated), configuredStartPositionMs); connected.setPlaybackSpeed(settings.playbackSpeed); connected.applySubtitleSelection(validated, selectedSubtitleIndex); connected.prepare(); if (resume.play) connected.play(); started = true; controller = connected; mainHandler.post(uiTicker); if (settings.rememberPlaybackPosition) mainHandler.postDelayed(periodicSaver, LocalPlaybackPolicy.PositionPersistCadenceMs) } } }, mainExecutor)
+        future.addListener({
+            if (future.isCancelled) return@addListener
+            val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
+            acquiredController = connected
+            connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(validated), configuredStartPositionMs)
+            connected.setPlaybackSpeed(settings.playbackSpeed)
+            connected.applySubtitleSelection(validated, selectedSubtitleIndex)
+            if (started) connected.applyAudioSelection(validated, selectedAudioIndex)
+            connected.prepare()
+            if (resume.play) connected.play()
+            started = true
+            controller = connected
+            mainHandler.post(uiTicker)
+            if (settings.rememberPlaybackPosition) {
+                mainHandler.postDelayed(periodicSaver, LocalPlaybackPolicy.PositionPersistCadenceMs)
+            }
+        }, mainExecutor)
         onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === acquiredController) controller = null; acquiredController?.release(); persistenceExecutor.shutdown() }
     }
 
