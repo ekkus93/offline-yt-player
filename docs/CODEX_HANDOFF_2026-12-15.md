@@ -1,6 +1,6 @@
 # Handoff to Codex — 2026-12-15
 
-Written by Claude Code on 2026-12-15 and updated after the audio-track fix landed: `master` = `fc066f4` plus this document. This is a snapshot: check `git log` and CI before relying on it.
+Written by Claude Code on 2026-12-15 and updated after the audio-track fix landed: `master` = `a4b562e` plus this document. This is a snapshot: check `git log` and CI before relying on it.
 
 ## Read first
 
@@ -24,6 +24,8 @@ No feature work is half-finished. Recent commits on `master`:
 | `3c99b6d` | `AddScreen` and `LibraryScreen` broken into smaller functions | 11/11 (goldens unchanged) |
 | `4d4bdd5` | This handoff document | docs only, no workflows ran |
 | `fc066f4` | Re-apply the chosen audio track when the player is recreated | 11/11, first attempt (smoke `51366825563`) |
+| `6ed4ab4` | Handoff update | docs only, no workflows ran |
+| `a4b562e` | 17 new JVM unit tests (shared-link parsing, core error messages, waiting-download selection, connectivity gate policy) | 11/11 (smoke `51380553349`) |
 
 ## What's left
 
@@ -40,7 +42,7 @@ No feature work is half-finished. Recent commits on `master`:
 
 ### 3. Optional, not requested yet
 
-- More Kotlin JVM tests. Line coverage was 36% at `39e2fe7`; screen code is mostly covered only by device tests.
+- More Kotlin JVM tests. `a4b562e` added 17 for the small pure functions that had none (`SupportedUrlPolicy.singleSupportedUrlFromText`, `safeUiMessage`, `startupReconciliationDiagnostic`, `WaitingDownloadRecovery.waitingJobIds`, `DownloadConnectivityGatePolicy`); each was checked against a deliberate break of the rule. A search for untested pure functions now finds almost nothing, so what remains is composable screen code and Android wrappers, which need device or Robolectric-style tests. JVM line coverage was 36% at `39e2fe7` and has not been re-measured since.
 - `AddScreen` (238 lines) and `LibraryScreen` (216) are still longish because their handlers are local functions sharing screen state. Going further would need state-holder classes; my view was that it isn't worth it.
 - `ProductionComposeBehaviorTest#paste_button_reads_clipboard_into_add_input` failed once on an API 36 emulator and then passed on every rerun; Paste works on the A54. Probably a flake, only worth revisiting if it recurs.
 
