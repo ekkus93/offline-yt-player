@@ -32,7 +32,7 @@ No feature work is half-finished. Recent commits on `master`:
 ### 1. Nothing is open from the earlier items
 
 - CI for `3c99b6d` (the screen refactor) passed 11/11, so the golden screenshot tests are unaffected.
-- The audio-track bug found at handoff time is fixed in `fc066f4`: the saved audio track is re-applied when the player is restored after Activity recreation. `PlaybackSessionBehaviorInstrumentedTest` now checks it with a two-track (eng/fra) fixture and `StateRestorationTester`. The test fails without the fix; the class passes 24/24 on API 29.
+- The audio-track bug found at handoff time is fixed in `fc066f4`: the saved audio track is re-applied when the player is restored after Activity recreation. `PlaybackSessionBehaviorInstrumentedTest` now checks it with a two-track (eng/fra) fixture and `StateRestorationTester`. The test fails without the fix; the class passed 24/24 on API 29 (before that emulator was deleted).
 - Not checked on the A54: the audio and subtitle choice surviving a dark-mode switch, and fullscreen surviving one. The device test covers audio; there is still no automated test of a full recreation of the real screen. Ask the owner before using the A54.
 
 ### 2. Known gaps in the player-recreation work
@@ -66,7 +66,15 @@ No feature work is half-finished. Recent commits on `master`:
 - `adb` is not on `PATH`: `export PATH=$HOME/Android/Sdk/platform-tools:$PATH`. Always pin `ANDROID_SERIAL`.
 - The adb server is shared with other sessions: don't kill, restart or start another one. When it restarts anyway, `adb reverse` mappings drop and need re-adding.
 - **Samsung A54** (`R5CW31AX4FL`, Android 16) is shared with other sessions; the owner decides who has it. It was released at the end of this session, so **ask before using it**. Never enter the PIN or grant app permissions on it. `connectedDebugAndroidTest` uninstalls the app and wipes its data.
-- **Emulators:** `ci29` (API 29, used on port 5580) and `readme36` (API 36, port 5590) are stopped and free to use. `a54like36` (port 5560) was running and used by another session: leave it alone.
+- **Emulators:** the only AVD on this machine is `a54like36` (API 36, port 5560), which another session uses: leave it alone. The `ci29` (API 29) and `readme36` (API 36) emulators I used were deleted on 2026-12-15 to free disk space, and the API 29 system image was uninstalled. To run device tests on API 29 again, install it and create an AVD:
+
+  ```sh
+  export PATH=$HOME/Android/Sdk/cmdline-tools/latest/bin:$PATH
+  sdkmanager "system-images;android-29;default;x86_64"
+  avdmanager create avd -n ci29 -k "system-images;android-29;default;x86_64"
+  ```
+
+  CI's API compatibility matrix still covers API 29 either way. Disk space on `/home` was tight (about 92% used), so check `df -h /home` before downloading images.
 
 ## Useful commands and local helpers
 
