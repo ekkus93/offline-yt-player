@@ -1,6 +1,6 @@
 # Handoff to Codex — 2026-12-15
 
-Written by Claude Code at 15:25 PST on 2026-12-15, at `master` = `3c99b6d` (same as `origin/master`). This is a snapshot: check `git log` and CI before relying on it.
+Written by Claude Code on 2026-12-15 and updated after the audio-track fix landed: `master` = `fc066f4` plus this document. This is a snapshot: check `git log` and CI before relying on it.
 
 ## Read first
 
@@ -21,31 +21,22 @@ No feature work is half-finished. Recent commits on `master`:
 | `d6f7b93` | Downloads message clears when its download changes state | 11/11 |
 | `680c70e` | God files split into one file per screen (pure move) | 11/11, first attempt |
 | `3c22bfd` | Player stays open across Activity recreation | 11/11, first attempt |
-| `3c99b6d` | `AddScreen` and `LibraryScreen` broken into smaller functions | 10/11 passed; **Android smoke still running** when this was written |
+| `3c99b6d` | `AddScreen` and `LibraryScreen` broken into smaller functions | 11/11 (goldens unchanged) |
+| `4d4bdd5` | This handoff document | docs only, no workflows ran |
+| `fc066f4` | Re-apply the chosen audio track when the player is recreated | 11/11, first attempt (smoke `51366825563`) |
 
 ## What's left
 
-### 1. Confirm CI for `3c99b6d`
+### 1. Nothing is open from the earlier items
 
-Android smoke (run `49672250536`) was still in progress. It runs the golden screenshot tests, which were **not** run locally for this refactor.
+- CI for `3c99b6d` (the screen refactor) passed 11/11, so the golden screenshot tests are unaffected.
+- The audio-track bug found at handoff time is fixed in `fc066f4`: the saved audio track is re-applied when the player is restored after Activity recreation. `PlaybackSessionBehaviorInstrumentedTest` now checks it with a two-track (eng/fra) fixture and `StateRestorationTester`. The test fails without the fix; the class passes 24/24 on API 29.
+- Not checked on the A54: the audio and subtitle choice surviving a dark-mode switch, and fullscreen surviving one. The device test covers audio; there is still no automated test of a full recreation of the real screen. Ask the owner before using the A54.
 
-```sh
-gh run view 49672250536
-gh run list --commit 3c99b6d95e44e9daa1080fc038a6299bacd395da
-```
+### 2. Known gaps in the player-recreation work
 
-If a golden differs, treat it as a regression from the refactor first. Do not re-pin golden hashes without the owner reviewing the screenshots.
-
-### 2. Known bug: selected audio track is not re-applied after recreation
-
-Introduced as an incomplete part of `3c22bfd`. Found by reading the code; not reproduced on a device.
-
-- `selectedAudioIndex` is saved with `rememberSaveable` in `ui/PlaybackScreen.kt`.
-- On reconnect (the `future.addListener` block, ~line 207) the code calls `connected.applySubtitleSelection(...)` but never `connected.applyAudioSelection(...)`. The latter is only called from the Audio control's click handler (~line 471).
-- Expected effect: after a dark-mode/font-size change, a video with several audio tracks can play the default track while the UI shows the previously chosen one.
-- Likely fix: apply the audio selection on reconnect too (check that tracks are available at that point; it may need to wait for `onTracksChanged`/ready), and add a test.
-
-The A54 verification of `3c22bfd` covered only: player stays open, position kept, playing stays playing, paused stays paused. Restoring subtitle choice, audio choice and fullscreen was not checked on a device, and there is no automated test of a full recreation of the real screen.
+- Subtitle selection and fullscreen are saved and restored but have no recreation test (only audio does).
+- The restored play/pause state comes from the last value the 250 ms UI ticker saw. I suspect a recreation during buffering could resume paused, but I did not test that.
 
 ### 3. Optional, not requested yet
 
@@ -73,7 +64,7 @@ The A54 verification of `3c22bfd` covered only: player stays open, position kept
 - `adb` is not on `PATH`: `export PATH=$HOME/Android/Sdk/platform-tools:$PATH`. Always pin `ANDROID_SERIAL`.
 - The adb server is shared with other sessions: don't kill, restart or start another one. When it restarts anyway, `adb reverse` mappings drop and need re-adding.
 - **Samsung A54** (`R5CW31AX4FL`, Android 16) is shared with other sessions; the owner decides who has it. It was released at the end of this session, so **ask before using it**. Never enter the PIN or grant app permissions on it. `connectedDebugAndroidTest` uninstalls the app and wipes its data.
-- **Emulators:** `ci29` (API 29, used on port 5580) and `readme36` (API 36, port 5590) are stopped and free to use. `a54like36` (port 5560) is running and another session uses it: leave it alone.
+- **Emulators:** `ci29` (API 29, used on port 5580) and `readme36` (API 36, port 5590) are stopped and free to use. `a54like36` (port 5560) was running and used by another session: leave it alone.
 
 ## Useful commands and local helpers
 
