@@ -148,7 +148,7 @@ fn a_leftover_partial_without_validators_is_discarded_and_the_asset_refetched() 
 }
 
 #[test]
-fn a_server_that_ignores_range_falls_back_to_one_ordinary_transfer() {
+fn a_server_that_ignores_range_is_served_by_a_single_ordinary_transfer() {
     let data = body(25_000);
     let server = RangeServer::start(data.clone(), false);
     let root = tempfile::tempdir().unwrap();
@@ -160,8 +160,8 @@ fn a_server_that_ignores_range_falls_back_to_one_ordinary_transfer() {
         fs::read(root.path().join("items/x/video.mp4")).unwrap(),
         data
     );
-    // One probing range request, then the ordinary full request.
-    assert_eq!(server.ranges(), ["bytes=0-9999", "none"]);
+    // The probing range request's whole-asset answer is used; no second request is made.
+    assert_eq!(server.ranges(), ["bytes=0-9999"]);
 }
 
 #[test]

@@ -200,7 +200,7 @@ impl DownloadEngine {
         if existing == 0 {
             self.preflight_transfer_space(request, 0)?;
         }
-        if let Some(result) = self.try_chunked_transfer(
+        let mut response = match self.try_chunked_transfer(
             request,
             cancel,
             &mut on_progress,
@@ -208,9 +208,10 @@ impl DownloadEngine {
             &partial_path,
             existing,
         )? {
-            return Ok(result);
-        }
-        let mut response = self.request(&request.url, existing)?;
+            chunked::ChunkedOutcome::Done(result) => return Ok(result),
+            chunked::ChunkedOutcome::ServerIgnoresRange(response) => response,
+            chunked::ChunkedOutcome::NotApplicable => self.request(&request.url, existing)?,
+        };
         // A complete partial may survive a crash before final promotion.
         // Retry an unsatisfiable open-ended range as a full transfer.
         if existing > 0 && response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {

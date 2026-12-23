@@ -4,7 +4,7 @@
 //! requests at full speed (YouTube's CDN: a 10 MiB range takes a second, the same file in one
 //! request takes minutes). For an asset whose size the provider told us, fetch it as a series of
 //! bounded `Range` requests instead. A server that ignores `Range` answers `200`; then nothing has
-//! been written yet and the caller falls back to the ordinary single-request transfer.
+//! been written yet and the ordinary single-request transfer carries on from that response.
 
 use super::*;
 use reqwest::header::CONTENT_RANGE;
@@ -14,6 +14,17 @@ use reqwest::header::CONTENT_RANGE;
 pub(super) const RANGE_CHUNK_BYTES: u64 = 10 * 1024 * 1024;
 /// Assets at or below this size are not worth a ranged probe: even throttled they finish quickly.
 const RANGED_MIN_ASSET_BYTES: u64 = 1024 * 1024;
+
+/// What the ranged path did with a request.
+pub(super) enum ChunkedOutcome {
+    /// The asset was fetched, verified and promoted.
+    Done(TransferResult),
+    /// Ranged transfer does not apply; nothing was written. Do the ordinary transfer.
+    NotApplicable,
+    /// The server ignored `Range` and answered the first request with the whole asset. Nothing
+    /// was written; the ordinary transfer continues from this response instead of asking again.
+    ServerIgnoresRange(Response),
+}
 
 impl DownloadEngine {
     fn range_chunk_bytes(&self) -> u64 {
@@ -32,8 +43,7 @@ impl DownloadEngine {
             .map_err(map_reqwest_error)
     }
 
-    /// Transfers `request` in bounded ranges when that applies. `Ok(None)` means "not applicable
-    /// or not supported here, and nothing was written": the caller does the ordinary transfer.
+    /// Transfers `request` in bounded ranges when that applies.
     pub(super) fn try_chunked_transfer(
         &self,
         request: &TransferRequest,
@@ -42,24 +52,23 @@ impl DownloadEngine {
         final_path: &Path,
         partial_path: &Path,
         existing: u64,
-    ) -> Result<Option<TransferResult>, CoreError> {
+    ) -> Result<ChunkedOutcome, CoreError> {
         let chunk = self.range_chunk_bytes();
         let threshold = chunk.min(RANGED_MIN_ASSET_BYTES);
         let Some(expected) = request.expected_bytes.filter(|bytes| *bytes > threshold) else {
-            return Ok(None);
+            return Ok(ChunkedOutcome::NotApplicable);
         };
         // A partial that came with resume validators was written by the ordinary path, which
         // knows how to check them; a partial longer than the asset is not ours to extend.
         if existing > expected
             || (existing > 0 && crate::resume::resume_metadata_path(partial_path).exists())
         {
-            return Ok(None);
+            return Ok(ChunkedOutcome::NotApplicable);
         }
         // Ranged transfers record no validators, so a leftover partial cannot be shown to be the
         // same representation the server offers now. Like the ordinary path, start again and
         // require room for the whole asset, whatever the server would answer.
         if existing > 0 {
-            fs::remove_file(partial_path).map_err(io_error)?;
             self.preflight_transfer_space(request, 0)?;
         }
         let mut position = 0_u64;
@@ -70,8 +79,8 @@ impl DownloadEngine {
             let mut response = self.request_range(&request.url, position, last)?;
             if response.status() == reqwest::StatusCode::OK {
                 if file.is_none() {
-                    // The server ignores Range: let the ordinary transfer handle it.
-                    return Ok(None);
+                    // The server ignores Range: let the ordinary transfer use this response.
+                    return Ok(ChunkedOutcome::ServerIgnoresRange(response));
                 }
                 return Err(CoreError::new(
                     ErrorKind::IntegrityFailure,
@@ -89,6 +98,11 @@ impl DownloadEngine {
                 ));
             }
             if file.is_none() {
+                if existing > 0 {
+                    // No validators were recorded for it, so it cannot be shown to be the same
+                    // representation the server offers now.
+                    fs::remove_file(partial_path).map_err(io_error)?;
+                }
                 clear_resume_representation(partial_path)?;
                 let mut opened = open_partial(partial_path, false)?;
                 opened.set_len(0).map_err(io_error)?;
@@ -160,7 +174,7 @@ impl DownloadEngine {
         ensure_path_not_symlink(final_path)?;
         fs::rename(partial_path, final_path).map_err(io_error)?;
         clear_resume_representation(partial_path)?;
-        Ok(Some(TransferResult {
+        Ok(ChunkedOutcome::Done(TransferResult {
             relative_path: request.relative_path.clone(),
             bytes: expected,
             sha256: digest,
