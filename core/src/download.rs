@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod chunked;
 mod errors;
 mod integrity;
 mod library_paths;
@@ -95,6 +96,8 @@ pub struct DownloadEngine {
     policy: DownloadPolicy,
     #[cfg(test)]
     test_write_failure_after_bytes: Option<u64>,
+    #[cfg(test)]
+    test_range_chunk_bytes: Option<u64>,
 }
 
 impl DownloadEngine {
@@ -111,6 +114,8 @@ impl DownloadEngine {
             policy,
             #[cfg(test)]
             test_write_failure_after_bytes: None,
+            #[cfg(test)]
+            test_range_chunk_bytes: None,
         })
     }
 
@@ -194,6 +199,16 @@ impl DownloadEngine {
         }
         if existing == 0 {
             self.preflight_transfer_space(request, 0)?;
+        }
+        if let Some(result) = self.try_chunked_transfer(
+            request,
+            cancel,
+            &mut on_progress,
+            &final_path,
+            &partial_path,
+            existing,
+        )? {
+            return Ok(result);
         }
         let mut response = self.request(&request.url, existing)?;
         // A complete partial may survive a crash before final promotion.

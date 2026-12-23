@@ -581,6 +581,102 @@ fn innertube_android_request_names_only_the_video_and_public_client() {
 }
 
 #[test]
+fn innertube_visionos_request_names_only_the_video_the_public_client_and_visitor_id() {
+    let body: Value =
+        serde_json::from_str(&innertube_visionos_request("QLnP7oK--5Y", "Cgt4VISITOR%3D"))
+            .expect("valid JSON");
+    assert_eq!(body["videoId"], "QLnP7oK--5Y");
+    assert_eq!(body["context"]["client"]["clientName"], "VISIONOS");
+    assert_eq!(body["context"]["client"]["visitorData"], "Cgt4VISITOR%3D");
+    let keys: Vec<_> = body.as_object().expect("object").keys().cloned().collect();
+    assert!(
+        keys.iter().all(|key| matches!(
+            key.as_str(),
+            "context" | "videoId" | "playbackContext" | "contentCheckOk" | "racyCheckOk"
+        )),
+        "request must not carry cookies, tokens, or credentials: {keys:?}"
+    );
+}
+
+#[test]
+fn visitor_data_is_read_from_the_page_config_or_response_context_and_bounded() {
+    assert_eq!(
+        extract_visitor_data(r#"ytcfg.set({"VISITOR_DATA":"CgtAbC-_d%3D%3D","X":1})"#).as_deref(),
+        Some("CgtAbC-_d%3D%3D")
+    );
+    assert_eq!(
+        extract_visitor_data(r#"{"responseContext":{"visitorData":"Zm9v"}}"#).as_deref(),
+        Some("Zm9v")
+    );
+    // The page config wins over the response context.
+    assert_eq!(
+        extract_visitor_data(r#"{"visitorData":"B"} {"VISITOR_DATA":"A"}"#).as_deref(),
+        Some("A")
+    );
+    assert_eq!(extract_visitor_data("no token here"), None);
+    assert_eq!(extract_visitor_data(r#"{"VISITOR_DATA":""}"#), None);
+    // A token is cut at the first character that cannot be part of it.
+    assert_eq!(
+        extract_visitor_data(r#"{"VISITOR_DATA":"abc def"}"#).as_deref(),
+        Some("abc")
+    );
+    let oversized = format!(
+        r#"{{"VISITOR_DATA":"{}"}}"#,
+        "a".repeat(MAX_VISITOR_DATA_BYTES + 1)
+    );
+    assert_eq!(extract_visitor_data(&oversized), None);
+}
+
+#[test]
+fn dubbed_audio_tracks_offer_only_the_default_original_track() {
+    let audio = |url: &str, track: &str, default: bool| {
+        serde_json::json!({
+            "itag": 140,
+            "url": url,
+            "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+            "contentLength": "4000000",
+            "bitrate": 130000,
+            "audioTrack": {"id": track, "displayName": track, "audioIsDefault": default}
+        })
+    };
+    let player = serde_json::json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"title": "Dubbed", "lengthSeconds": "300"},
+        "streamingData": {"adaptiveFormats": [
+            {"itag": 137, "url": "https://media.example/v137",
+             "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+             "contentLength": "100000000", "bitrate": 3400000, "width": 1920, "height": 1080},
+            audio("https://media.example/a-fr", "fr.4", false),
+            audio("https://media.example/a-en", "en.4", true),
+            audio("https://media.example/a-es", "es.4", false)
+        ]}
+    });
+    let media = parse_player(&player).expect("duplicates across dubbed tracks are not an error");
+    let audio_streams: Vec<_> = media.streams.iter().filter(|s| s.id == "140").collect();
+    assert_eq!(audio_streams.len(), 1);
+    assert_eq!(audio_streams[0].url, "https://media.example/a-en");
+}
+
+#[test]
+fn duplicate_ids_without_audio_track_info_are_still_rejected() {
+    let format = |url: &str| {
+        serde_json::json!({
+            "itag": 140, "url": url, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+            "contentLength": "4000000", "bitrate": 130000
+        })
+    };
+    let player = serde_json::json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"title": "Dup", "lengthSeconds": "300"},
+        "streamingData": {"adaptiveFormats": [
+            format("https://media.example/a1"),
+            format("https://media.example/a2")
+        ]}
+    });
+    assert!(parse_player(&player).is_err());
+}
+
+#[test]
 fn innertube_android_response_with_direct_combined_stream_resolves() {
     let player = serde_json::json!({
         "playabilityStatus": {"status": "OK"},

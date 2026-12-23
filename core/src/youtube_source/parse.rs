@@ -15,6 +15,26 @@ pub(super) fn extract_player_json(html: &str) -> Result<Value, CoreError> {
         .map_err(|_| source_changed("YouTube player response JSON was malformed"))
 }
 
+/// The anonymous visitor ID the watch page assigns to this request (`"VISITOR_DATA"` in the page
+/// config, or `visitorData` in the response context). It is an opaque, URL-safe token; anything
+/// else, or anything oversized, is ignored rather than forwarded to the player endpoint.
+pub(super) fn extract_visitor_data(html: &str) -> Option<String> {
+    for key in ["\"VISITOR_DATA\":\"", "\"visitorData\":\""] {
+        let Some(start) = html.find(key).map(|index| index + key.len()) else {
+            continue;
+        };
+        let value: String = html[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '%' | '='))
+            .take(MAX_VISITOR_DATA_BYTES + 1)
+            .collect();
+        if !value.is_empty() && value.len() <= MAX_VISITOR_DATA_BYTES {
+            return Some(value);
+        }
+    }
+    None
+}
+
 pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError> {
     let status = v
         .pointer("/playabilityStatus/status")
@@ -76,6 +96,12 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
     // Well-formed format entries (a real positive `itag`) seen without a direct URL.
     let mut listed_formats = 0usize;
     for format in formats {
+        // A dubbed video lists the same audio itag once per language, each with an
+        // `audioTrack`. Offer the original (default) track only; the others are alternates
+        // of the same format, not extra formats.
+        if is_alternate_audio_track(format) {
+            continue;
+        }
         if format
             .get("itag")
             .and_then(Value::as_u64)
@@ -208,6 +234,13 @@ pub(super) fn parse_subtitles(v: &Value) -> Result<Vec<ExtractedSubtitle>, CoreE
         });
     }
     Ok(subtitles)
+}
+
+fn is_alternate_audio_track(format: &Value) -> bool {
+    format
+        .pointer("/audioTrack/audioIsDefault")
+        .and_then(Value::as_bool)
+        == Some(false)
 }
 
 pub(super) fn parse_stream(v: &Value) -> Result<Option<ExtractedStream>, CoreError> {

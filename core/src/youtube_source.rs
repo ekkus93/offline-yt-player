@@ -51,6 +51,37 @@ fn innertube_android_request(video_id: &str) -> String {
     .to_string()
 }
 
+// The `visionos` client is the one yt-dlp uses by default for logged-out requests. YouTube
+// answers it with direct, full-length download URLs and needs no proof-of-origin token or
+// JavaScript player. The request carries only the public client identity, the video ID and
+// the anonymous visitor ID that the watch page itself handed us.
+const INNERTUBE_VISIONOS_CLIENT_NUMBER: &str = "101";
+const INNERTUBE_VISIONOS_CLIENT_VERSION: &str = "1.02";
+const INNERTUBE_VISIONOS_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const MAX_VISITOR_DATA_BYTES: usize = 512;
+
+fn innertube_visionos_request(video_id: &str, visitor_data: &str) -> String {
+    serde_json::json!({
+        "context": {"client": {
+            "clientName": "VISIONOS",
+            "clientVersion": INNERTUBE_VISIONOS_CLIENT_VERSION,
+            "deviceMake": "Apple",
+            "deviceModel": "RealityDevice17,1",
+            "userAgent": INNERTUBE_VISIONOS_USER_AGENT,
+            "osName": "visionOS",
+            "osVersion": "26.5.23O471",
+            "hl": "en",
+            "gl": "US",
+            "visitorData": visitor_data
+        }},
+        "videoId": video_id,
+        "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}},
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    })
+    .to_string()
+}
+
 /// Narrow fail-closed production YouTube adapter described by the extraction ADR.
 #[derive(Debug, Clone)]
 pub struct YouTubeSource {
@@ -73,21 +104,64 @@ impl Default for YouTubeSource {
 impl YouTubeSource {
     fn fetch(&self, url: &str) -> Result<ExtractedYouTubeMedia, CoreError> {
         let recognized = recognize_youtube_video_url(url)?;
-        let watch = self.fetch_watch_page(&recognized.canonical_url);
-        match watch {
+        let html = self.fetch_watch_html(&recognized.canonical_url)?;
+        match parse_watch_html(&html) {
             // The watch page can answer with sign-in gating or with only
             // `serverAbrStreamingUrl`. Both leave nothing the downloader can fetch, so ask
-            // the Innertube player endpoint as the Android app does. Report the original
-            // watch-page error if that also fails.
+            // the Innertube player endpoint instead: first as the visionOS client (direct
+            // full-length URLs for almost every video), then as the Android app. Report the
+            // original watch-page error if both fail.
             Err(error)
                 if error.kind == ErrorKind::SourceChanged
                     || error.message == STREAMING_ONLY_MESSAGE =>
             {
-                self.fetch_innertube_android(&recognized.video_id)
-                    .map_err(|_| error)
+                let visitor_data = extract_visitor_data(&html);
+                let visionos = visitor_data
+                    .as_deref()
+                    .map(|visitor| self.fetch_innertube_visionos(&recognized.video_id, visitor));
+                match visionos {
+                    Some(Ok(media)) => Ok(media),
+                    _ => self
+                        .fetch_innertube_android(&recognized.video_id)
+                        .map_err(|_| error),
+                }
             }
             other => other,
         }
+    }
+
+    fn fetch_innertube_visionos(
+        &self,
+        video_id: &str,
+        visitor_data: &str,
+    ) -> Result<ExtractedYouTubeMedia, CoreError> {
+        let response = self
+            .client
+            .post(INNERTUBE_PLAYER_URL)
+            .header("Content-Type", "application/json")
+            .header("User-Agent", INNERTUBE_VISIONOS_USER_AGENT)
+            .header("X-YouTube-Client-Name", INNERTUBE_VISIONOS_CLIENT_NUMBER)
+            .header(
+                "X-YouTube-Client-Version",
+                INNERTUBE_VISIONOS_CLIENT_VERSION,
+            )
+            .header("X-Goog-Visitor-Id", visitor_data)
+            .header("Origin", "https://www.youtube.com")
+            .body(innertube_visionos_request(video_id, visitor_data))
+            .send()
+            .map_err(network_error)?;
+        if !response.status().is_success() {
+            return Err(CoreError::new(
+                ErrorKind::HttpStatus,
+                "YouTube player endpoint returned a non-success HTTP status",
+                provider_http_status_retryable(response.status()),
+            ));
+        }
+        ensure_provider_response_size("YouTube player", response.content_length(), 0)?;
+        let bytes = read_bounded_watch_body(response)?;
+        let player = serde_json::from_slice(&bytes)
+            .map_err(|_| source_changed("YouTube player endpoint response was malformed"))?;
+        parse_player(&player)
     }
 
     fn fetch_innertube_android(&self, video_id: &str) -> Result<ExtractedYouTubeMedia, CoreError> {
@@ -115,7 +189,12 @@ impl YouTubeSource {
         parse_player(&player)
     }
 
+    #[cfg(test)]
     fn fetch_watch_page(&self, canonical_url: &str) -> Result<ExtractedYouTubeMedia, CoreError> {
+        parse_watch_html(&self.fetch_watch_html(canonical_url)?)
+    }
+
+    fn fetch_watch_html(&self, canonical_url: &str) -> Result<String, CoreError> {
         let response = self
             .client
             .get(canonical_url)
@@ -131,11 +210,13 @@ impl YouTubeSource {
         }
         ensure_provider_response_size("YouTube watch", response.content_length(), 0)?;
         let bytes = read_bounded_watch_body(response)?;
-        let html = std::str::from_utf8(&bytes)
-            .map_err(|_| source_changed("YouTube watch response was not UTF-8"))?;
-        let player = extract_player_json(html)?;
-        parse_player(&player)
+        String::from_utf8(bytes).map_err(|_| source_changed("YouTube watch response was not UTF-8"))
     }
+}
+
+fn parse_watch_html(html: &str) -> Result<ExtractedYouTubeMedia, CoreError> {
+    let player = extract_player_json(html)?;
+    parse_player(&player)
 }
 
 // A declared Content-Length may be absent or dishonest. Stop reading after one byte
