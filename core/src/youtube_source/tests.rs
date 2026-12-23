@@ -43,11 +43,79 @@ fn parses_manual_and_auto_generated_caption_tracks() {
     assert_eq!(tracks[0].language, "en");
     assert_eq!(
         tracks[0].url,
-        "https://www.youtube.com/api/timedtext?v=x&lang=en"
+        "https://www.youtube.com/api/timedtext?v=x&lang=en&fmt=vtt"
     );
     assert!(!tracks[0].auto_generated);
     assert_eq!(tracks[1].language, "es");
     assert!(tracks[1].auto_generated);
+}
+
+#[test]
+fn caption_urls_request_webvtt_replacing_the_default_timed_text_format() {
+    // Shape of a real Innertube ANDROID caption URL: signed, and ending in fmt=srv3.
+    let signed = "https://www.youtube.com/api/timedtext?v=x&ei=e&caps=asr&expire=1&sparams=ip,ipbits,expire,v,ei,caps&signature=S1G.N&key=yt8&lang=en&fmt=srv3";
+    assert_eq!(
+        with_webvtt_format(signed),
+        "https://www.youtube.com/api/timedtext?v=x&ei=e&caps=asr&expire=1&sparams=ip,ipbits,expire,v,ei,caps&signature=S1G.N&key=yt8&lang=en&fmt=vtt"
+    );
+    let player = serde_json::json!({
+        "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+            {"baseUrl": signed, "languageCode": "en", "vssId": ".en"},
+            {"baseUrl": signed.replace("lang=en", "lang=en&kind=asr"), "languageCode": "en", "vssId": "a.en", "kind": "asr"}
+        ]}}
+    });
+    let tracks = parse_subtitles(&player).unwrap();
+    assert!(tracks.iter().all(|track| track.url.ends_with("&fmt=vtt")));
+    assert!(tracks.iter().all(|track| !track.url.contains("srv3")));
+    assert!(tracks[0].url.contains("&signature=S1G.N&"));
+}
+
+#[test]
+fn webvtt_format_is_added_when_absent_and_other_parameters_are_untouched() {
+    assert_eq!(
+        with_webvtt_format("https://example.com/t?a=1&b=2"),
+        "https://example.com/t?a=1&b=2&fmt=vtt"
+    );
+    assert_eq!(
+        with_webvtt_format("https://example.com/t"),
+        "https://example.com/t?fmt=vtt"
+    );
+    // Only a parameter named exactly `fmt` is replaced, not one that merely contains it.
+    assert_eq!(
+        with_webvtt_format("https://example.com/t?xfmt=srv3&fmtx=1&fmt=json3&k=v%20w"),
+        "https://example.com/t?xfmt=srv3&fmtx=1&fmt=vtt&k=v%20w"
+    );
+    // A bare `fmt` with no value, repeated `fmt`, and a fragment.
+    assert_eq!(
+        with_webvtt_format("https://example.com/t?fmt"),
+        "https://example.com/t?fmt=vtt"
+    );
+    assert_eq!(
+        with_webvtt_format("https://example.com/t?fmt=srv1&fmt=srv3#frag"),
+        "https://example.com/t?fmt=vtt&fmt=vtt#frag"
+    );
+}
+
+#[test]
+fn a_caption_url_is_bounded_after_the_webvtt_format_is_added() {
+    // `validate_http_url` accepts at most 4096 bytes; "&fmt=vtt" adds 8 bytes to a URL that
+    // already has a query and no fmt parameter.
+    const MAX_VALIDATED_URL_BYTES: usize = 4_096;
+    let url_of_len = |len: usize| {
+        let base = "https://www.youtube.com/api/timedtext?x=";
+        format!("{base}{}", "y".repeat(len - base.len()))
+    };
+    let parse = |url: String| {
+        parse_subtitles(&serde_json::json!({
+            "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+                {"baseUrl": url, "languageCode": "en", "vssId": ".en"}
+            ]}}
+        }))
+    };
+    let fits = parse(url_of_len(MAX_VALIDATED_URL_BYTES - 8)).unwrap();
+    assert_eq!(fits[0].url.len(), MAX_VALIDATED_URL_BYTES);
+    // Within the bound as received, but over it once the format parameter is added.
+    assert!(parse(url_of_len(MAX_VALIDATED_URL_BYTES - 7)).is_err());
 }
 
 #[test]

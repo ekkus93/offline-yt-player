@@ -121,6 +121,47 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
     })
 }
 
+/// Returns `url` with its `fmt` query parameter set to `vtt`, replacing any existing value
+/// (YouTube sends `fmt=srv3`) or adding it when absent. `fmt` is not one of the signed
+/// parameters (`sparams`), so the signature stays valid. Everything else, including the
+/// order, escaping and any fragment, is left byte for byte as received.
+pub(super) fn with_webvtt_format(url: &str) -> String {
+    let (without_fragment, fragment) = match url.split_once('#') {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (url, None),
+    };
+    let (base, query) = match without_fragment.split_once('?') {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (without_fragment, None),
+    };
+    let mut replaced = false;
+    let mut params: Vec<String> = query
+        .map(|query| {
+            query
+                .split('&')
+                .map(|param| {
+                    let name = param.split_once('=').map_or(param, |(name, _)| name);
+                    if name == "fmt" {
+                        replaced = true;
+                        "fmt=vtt".to_owned()
+                    } else {
+                        param.to_owned()
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !replaced {
+        params.push("fmt=vtt".to_owned());
+    }
+    let mut result = format!("{base}?{}", params.join("&"));
+    if let Some(fragment) = fragment {
+        result.push('#');
+        result.push_str(fragment);
+    }
+    result
+}
+
 pub(super) fn parse_subtitles(v: &Value) -> Result<Vec<ExtractedSubtitle>, CoreError> {
     let tracks = v
         .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
@@ -135,7 +176,12 @@ pub(super) fn parse_subtitles(v: &Value) -> Result<Vec<ExtractedSubtitle>, CoreE
             .and_then(Value::as_str)
             .ok_or_else(|| source_changed("YouTube caption track URL was absent"))?;
         ensure_provider_url_bound("YouTube caption track URL", base_url)?;
-        crate::validate_http_url(base_url)
+        // YouTube's caption URLs default to its own timed-text XML (`fmt=srv3`), but the app
+        // saves and validates these files as WebVTT (the player rejects anything else).
+        // Validate the rewritten URL, since adding the parameter makes it longer.
+        let base_url = with_webvtt_format(base_url);
+        ensure_provider_url_bound("YouTube caption track URL", &base_url)?;
+        crate::validate_http_url(&base_url)
             .map_err(|_| source_changed("YouTube caption track URL was invalid"))?;
         let language = track
             .get("languageCode")
@@ -155,7 +201,7 @@ pub(super) fn parse_subtitles(v: &Value) -> Result<Vec<ExtractedSubtitle>, CoreE
             .ok_or_else(|| source_changed("YouTube caption track identity was invalid"))?;
         subtitles.push(ExtractedSubtitle {
             id,
-            url: base_url.to_owned(),
+            url: base_url,
             language: language.to_owned(),
             label,
             auto_generated,
