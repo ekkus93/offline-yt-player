@@ -14,8 +14,12 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -438,6 +442,90 @@ class PlaybackSessionBehaviorInstrumentedTest {
             compose.onNodeWithContentDescription("Audio: French").performClick()
             compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
             waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
+        } finally {
+            instrumentation.runOnMainSync { observer.release() }
+            media.delete()
+        }
+    }
+
+    @Test
+    fun audioControlOffersTheTracksInsideTheMediaWhenNoTrackMetadataIsPersisted() {
+        // The production Library route never supplies audioTracks, so the control must learn the
+        // choices from the media itself: the same two-track file, with no persisted metadata.
+        val media = File(context.cacheDir, "detected-multi-audio.mp4")
+        instrumentation.context.assets.open("playback/multi_audio_2s.mp4").use { input ->
+            media.outputStream().use { output -> input.copyTo(output) }
+        }
+        val asset = LocalPlaybackAsset(videoPath = media.absolutePath, title = "Detected audio fixture")
+        val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
+        val observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
+        val restoration = StateRestorationTester(compose)
+        try {
+            restoration.setContent {
+                PortraitPlayerScreen(
+                    asset = asset,
+                    settings = AppSettingsSnapshot(),
+                    onUpdateSettings = {},
+                    onBack = {},
+                    positionGatewayFactory = { RecordingPositionGateway() },
+                )
+            }
+            waitForControllerState(observer) { currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
+            // Shows what is playing (the default track), and is enabled because there is a choice.
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Audio: English").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Audio: English").assertIsEnabled()
+            waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
+
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+            waitForControllerState(observer) { hasSelectedAudioLanguage("fr") }
+
+            // Drop the session player's own selection so a retained session cannot mask a failed
+            // restore: the saved choice must be applied again once the tracks are known.
+            compose.runOnIdle {
+                observer.trackSelectionParameters = observer.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .build()
+            }
+            waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
+            restoration.emulateSavedInstanceStateRestore()
+            compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+            waitForControllerState(observer) { hasSelectedAudioLanguage("fr") }
+
+            compose.onNodeWithContentDescription("Audio: French").performClick()
+            compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
+            waitForControllerState(observer) { hasSelectedAudioLanguage("en") }
+        } finally {
+            instrumentation.runOnMainSync { observer.release() }
+            media.delete()
+        }
+    }
+
+    @Test
+    fun audioControlStaysDisabledForMediaWithASingleAudioTrack() {
+        val media = File(context.cacheDir, "single-audio.mp4")
+        val encoded = instrumentation.context.assets.open("playback/combined_0p5s.mp4.b64")
+            .use { it.readBytes().toString(Charsets.US_ASCII) }
+        media.writeBytes(Base64.decode(encoded, Base64.DEFAULT))
+        val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
+        val observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
+        try {
+            compose.setContent {
+                PortraitPlayerScreen(
+                    asset = LocalPlaybackAsset(videoPath = media.absolutePath, title = "Single audio fixture"),
+                    settings = AppSettingsSnapshot(),
+                    onUpdateSettings = {},
+                    onBack = {},
+                    positionGatewayFactory = { RecordingPositionGateway() },
+                )
+            }
+            waitForControllerState(observer) { currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
+            // Give the screen time to have read the tracks, then confirm there is nothing to choose.
+            compose.waitForIdle()
+            // One track reads "Audio: <name>" (as a single persisted track does) and is disabled.
+            compose.onNode(hasContentDescription("Audio", substring = true)).assertIsNotEnabled()
         } finally {
             instrumentation.runOnMainSync { observer.release() }
             media.delete()

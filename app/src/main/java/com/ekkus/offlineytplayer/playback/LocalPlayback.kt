@@ -26,6 +26,12 @@ internal data class LocalAudioTrack(
     val label: String? = null,
 )
 
+/** An audio track found inside the playing media (from Media3's track list), before labelling. */
+internal data class DetectedAudioInfo(
+    val language: String? = null,
+    val label: String? = null,
+)
+
 internal data class LocalPlaybackAsset(
     val videoPath: String,
     val audioPath: String? = null,
@@ -156,6 +162,26 @@ internal object LocalPlaybackPolicy {
                 ?: track.language?.takeIf(String::isNotBlank)
                 ?: "Track ${index + 1}",
         )
+    }
+
+    /**
+     * Labels for the audio tracks that are actually inside the playing media, in track order.
+     * Production downloads carry one audio stream, so the player learns about alternatives from
+     * the media itself (a direct link to a dual-audio file) rather than from persisted metadata.
+     * A readable language name wins ("English"), then the container's own label, then "Track N".
+     * Repeated labels get a number so every track stays distinguishable.
+     */
+    fun detectedAudioLabels(tracks: List<DetectedAudioInfo>, locale: java.util.Locale): List<String> {
+        val base = tracks.mapIndexed { index, track ->
+            val languageName = track.language
+                ?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }
+                ?.let { tag -> java.util.Locale.forLanguageTag(tag).getDisplayLanguage(locale) }
+                ?.takeIf { it.isNotBlank() && !it.equals(track.language, ignoreCase = true) }
+            displayTrackLabel(languageName ?: track.label?.takeIf(String::isNotBlank) ?: "Track ${index + 1}")
+        }
+        return base.mapIndexed { index, label ->
+            if (base.count { it == label } > 1) "$label ${base.take(index + 1).count { it == label }}" else label
+        }
     }
 
     /** Subtitle control cycles every persisted track, then Off (-1), then the first track again. */

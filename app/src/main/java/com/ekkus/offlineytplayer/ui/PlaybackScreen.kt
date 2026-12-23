@@ -56,11 +56,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiPlaybackPositionGateway
+import com.ekkus.offlineytplayer.playback.DetectedAudioInfo
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
@@ -132,12 +136,17 @@ internal fun PortraitPlayerScreen(
     }
     val context = LocalContext.current
     val subtitleLabels = remember(validated) { LocalPlaybackPolicy.availableSubtitleLabels(validated) }
-    val audioLabels = remember(validated) { LocalPlaybackPolicy.availableAudioLabels(validated) }
+    // Persisted audio tracks (when a caller supplies them) win. Otherwise the choices are the audio
+    // tracks found inside the playing media, which is how a downloaded dual-audio file is offered.
+    val assetAudioLabels = remember(validated) { LocalPlaybackPolicy.availableAudioLabels(validated) }
+    val audioFromAsset = assetAudioLabels.isNotEmpty()
+    var detectedAudio by remember(asset) { mutableStateOf<List<DetectedAudio>>(emptyList()) }
+    val audioLabels = if (audioFromAsset) assetAudioLabels else detectedAudio.map { it.label }
     // Saved, with the position, play state and fullscreen below, so a recreated Activity
     // (dark mode, font size, language) carries on where the viewer was instead of
     // restarting from the asset's start position with default tracks.
     var selectedSubtitleIndex by rememberSaveable(asset) { mutableIntStateOf(if (subtitleLabels.isEmpty()) -1 else 0) }
-    var selectedAudioIndex by rememberSaveable(asset) { mutableIntStateOf(if (audioLabels.isEmpty()) -1 else 0) }
+    var selectedAudioIndex by rememberSaveable(asset) { mutableIntStateOf(if (assetAudioLabels.isEmpty()) -1 else 0) }
     var controller by remember(asset) { mutableStateOf<MediaController?>(null) }
     var displayedTitle by remember(asset) { mutableStateOf(validated.title) }
     var mediaReady by remember(asset) { mutableStateOf(false) }
@@ -212,6 +221,27 @@ internal fun PortraitPlayerScreen(
             connected.setPlaybackSpeed(settings.playbackSpeed)
             connected.applySubtitleSelection(validated, selectedSubtitleIndex)
             if (started) connected.applyAudioSelection(validated, selectedAudioIndex)
+            // Offer the audio tracks the media actually contains. A choice made earlier (a recreated
+            // screen or restarted session player) is applied once, when the tracks are first known;
+            // after that the player is left to follow whatever the viewer picks.
+            var audioChoiceRestored = false
+            fun refreshDetectedAudio(tracks: Tracks) {
+                if (disposed || validated.audioTracks.isNotEmpty()) return
+                val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 && it.isSupported }
+                val labels = LocalPlaybackPolicy.detectedAudioLabels(
+                    groups.map { DetectedAudioInfo(it.getTrackFormat(0).language, it.getTrackFormat(0).label) },
+                    java.util.Locale.getDefault(),
+                )
+                detectedAudio = groups.zip(labels) { group, label -> DetectedAudio(group, label) }
+                if (groups.isEmpty() || audioChoiceRestored) return
+                audioChoiceRestored = true
+                detectedAudio.getOrNull(selectedAudioIndex)?.takeIf { !it.group.isSelected }
+                    ?.let { connected.selectAudioGroup(it.group) }
+            }
+            connected.addListener(object : Player.Listener {
+                override fun onTracksChanged(tracks: Tracks) = refreshDetectedAudio(tracks)
+            })
+            refreshDetectedAudio(connected.currentTracks)
             connected.prepare()
             if (resume.play) connected.play()
             started = true
@@ -235,7 +265,12 @@ internal fun PortraitPlayerScreen(
     val shownPositionMs = seekDragValue?.let { PlayerSeekPolicy.seekTargetMs(it, displayedDurationMs) } ?: displayedPositionMs
     val subtitleSelected = selectedSubtitleIndex in subtitleLabels.indices
     val subtitleLabel = subtitleControlLabel(subtitleLabels, selectedSubtitleIndex)
-    val audioLabel = audioControlLabel(audioLabels, selectedAudioIndex)
+    // With detected tracks and no choice made yet, show what the player is actually playing.
+    val shownAudioIndex = when {
+        audioFromAsset || selectedAudioIndex in detectedAudio.indices -> selectedAudioIndex
+        else -> detectedAudio.indexOfFirst { it.group.isSelected }.coerceAtLeast(0)
+    }
+    val audioLabel = audioControlLabel(audioLabels, shownAudioIndex)
     val speedText = PlayerSeekPolicy.speedLabel(settings.playbackSpeed)
 
     // Fullscreen (ADR 0006): landscape with hidden system bars while on; Back, Exit fullscreen,
@@ -480,16 +515,18 @@ internal fun PortraitPlayerScreen(
                     }
                     PlayerSegment(
                         description = audioLabel,
-                        enabled = controller != null && LocalPlaybackPolicy.shouldEnableAudioSelection(validated),
+                        enabled = controller != null && audioLabels.size > 1,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            selectedAudioIndex = LocalPlaybackPolicy.nextAudioSelection(selectedAudioIndex, audioLabels.size)
-                            controller?.applyAudioSelection(validated, selectedAudioIndex)
+                            val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
+                            selectedAudioIndex = next
+                            if (audioFromAsset) controller?.applyAudioSelection(validated, next)
+                            else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
                         },
                     ) {
                         Icon(painterResource(R.drawable.ic_music_note), contentDescription = null, modifier = Modifier.size(22.dp))
                         Text(
-                            if (audioLabels.size > 1 && selectedAudioIndex in audioLabels.indices) audioLabels[selectedAudioIndex] else "Audio",
+                            if (audioLabels.size > 1 && shownAudioIndex in audioLabels.indices) audioLabels[shownAudioIndex] else "Audio",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
@@ -743,6 +780,18 @@ private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, se
         builder.setPreferredTextLanguage(asset.subtitleTracks[selectedIndex].language)
     }
     trackSelectionParameters = builder.build()
+}
+/** An audio track found in the playing media: its Media3 group (for an exact selection) and label. */
+private class DetectedAudio(val group: Tracks.Group, val label: String)
+
+/**
+ * Selects exactly this audio track on the session player. Unlike a preferred language, this also
+ * tells apart tracks that have no language or share one.
+ */
+private fun MediaController.selectAudioGroup(group: Tracks.Group) {
+    trackSelectionParameters = trackSelectionParameters.buildUpon()
+        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(0)))
+        .build()
 }
 private fun MediaController.applyAudioSelection(asset: LocalPlaybackAsset, selectedIndex: Int) {
     val language = asset.audioTracks.getOrNull(selectedIndex)?.language?.takeIf { it.isNotBlank() } ?: return
