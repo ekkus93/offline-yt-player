@@ -1,6 +1,6 @@
 # Handoff to Codex — 2026-12-15
 
-Written by Claude Code on 2026-12-15 and updated after the audio-track fix landed: `master` = `a4b562e` plus this document. This is a snapshot: check `git log` and CI before relying on it.
+Written by Claude Code on 2026-12-15 and updated after the audio-track fix landed: `master` = `ec913ba` plus this document (updated 2026-12-23). This is a snapshot: check `git log` and CI before relying on it.
 
 ## Read first
 
@@ -26,6 +26,8 @@ No feature work is half-finished. Recent commits on `master`:
 | `fc066f4` | Re-apply the chosen audio track when the player is recreated | 11/11, first attempt (smoke `51366825563`) |
 | `6ed4ab4` | Handoff update | docs only, no workflows ran |
 | `a4b562e` | 17 new JVM unit tests (shared-link parsing, core error messages, waiting-download selection, connectivity gate policy) | 11/11 (smoke `51380553349`) |
+| `f227b25`, `f19ad31` | Handoff updates (emulators removed; Audio control finding) | docs only, no workflows ran |
+| `ec913ba` | YouTube captions are requested as WebVTT, so downloaded subtitles are playable | 11/11, first attempt (smoke `51397528085`) |
 
 ## What's left
 
@@ -34,7 +36,9 @@ No feature work is half-finished. Recent commits on `master`:
 - CI for `3c99b6d` (the screen refactor) passed 11/11, so the golden screenshot tests are unaffected.
 - The audio-track bug found at handoff time is fixed in `fc066f4`: the saved audio track is re-applied when the player is restored after Activity recreation. `PlaybackSessionBehaviorInstrumentedTest` now checks it with a two-track (eng/fra) fixture and `StateRestorationTester`. The test fails without the fix; the class passed 24/24 on API 29 (before that emulator was deleted).
 - **Audio choice cannot be checked on the A54, and the Audio control is disabled in the real app.** `LibraryPlaybackRoute.playbackAssetCandidate` (`ui/LibraryScreen.kt`) builds the player's `LocalPlaybackAsset` from the library row's video path, one optional audio path and its subtitle tracks, and never fills `audioTracks`. Nothing in production code constructs a `LocalAudioTrack` (only tests do), so `shouldEnableAudioSelection` is false. On 2026-12-15 on the A54 (Android 16, a direct-link download, installed build `3c22bfd`) the Subtitles and Audio buttons were greyed out and tapping them did nothing. The `fc066f4` fix and its emulator test are correct but only matter if multi-audio selection is wired up (the core downloads at most one audio format today, so that would need a design decision from the owner).
-- **Subtitle choice and fullscreen surviving a dark-mode switch are still unchecked on a real device.** Subtitle tracks come only from downloads that have them, which in practice means YouTube; direct links never have any. Checking needs one live YouTube video with subtitles, and live YouTube needs the owner's OK. There is still no automated test of a full recreation of the real screen. Ask the owner before using the A54.
+- **Checked on the A54 on 2026-12-23** (Android 16, a live YouTube download, build `3c22bfd`): with the player open, switching dark mode to light and back kept the player open and playing, kept the chosen subtitle track (Off) and the position, and kept fullscreen (landscape, still playing). Still not covered by an automated test of the real screen: that was a manual check only.
+- **Fixed in `ec913ba`: downloaded YouTube subtitles could never display.** YouTube's caption URLs carry `fmt=srv3` (timed-text XML), and the extractor saved that XML as `en.vtt`, so the player showed "Some local subtitles are missing or invalid". `with_webvtt_format` (`core/src/youtube_source/parse.rs`) now replaces `fmt` with `vtt` (it is not a signed parameter), and the rewritten URL is length-checked against `validate_http_url`'s 4096-byte limit. Verified on the A54: `en.vtt` starts with `WEBVTT`, the warning is gone and captions render (CC badge, caption text over the video). Before this commit, no YouTube caption could have worked, so the earlier subtitle-related tests all used fixtures.
+- **Live YouTube extraction can fail per video:** `https://www.youtube.com/watch?v=jNQXAC9IJRY` ("Me at the zoo") failed twice on the A54 with "Source metadata changed or could not be parsed", while `dQw4w9WgXcQ` resolved and downloaded. Not investigated. Use `curl` with the Innertube ANDROID request in `core/src/youtube_source.rs` to see the response (the web watch-page caption URLs return empty bodies without a proof-of-origin token).
 
 ### 2. Known gaps in the player-recreation work
 
