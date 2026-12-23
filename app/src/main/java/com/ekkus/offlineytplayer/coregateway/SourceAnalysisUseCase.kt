@@ -104,8 +104,14 @@ class SourceAnalysisUseCase(
                 SourceAnalysisState.Failed(
                     error.copy(message = NO_DOWNLOADABLE_FORMAT_MESSAGE, retryable = false),
                 )
-            normalizedKind.contains("SOURCE_CHANGED") || normalizedKind.contains("SOURCECHANGE") ||
-                normalizedKind.contains("PARSER") ->
+            // YouTube answered, but said it will not serve this video to the app (removed, private,
+            // region-restricted) or wants a sign-in. The core reports both as SourceChanged with
+            // these fixed messages; retrying cannot help, and "metadata changed" would mislead.
+            isSourceChanged(normalizedKind) && error.message.trim() == PROVIDER_NOT_PLAYABLE_CORE_MESSAGE ->
+                SourceAnalysisState.Failed(error.copy(message = PROVIDER_NOT_PLAYABLE_MESSAGE, retryable = false))
+            isSourceChanged(normalizedKind) && error.message.trim() == PROVIDER_SIGN_IN_CORE_MESSAGE ->
+                SourceAnalysisState.Failed(error.copy(message = PROVIDER_SIGN_IN_MESSAGE, retryable = false))
+            isSourceChanged(normalizedKind) || normalizedKind.contains("PARSER") ->
                 SourceAnalysisState.SourceChanged(error.copy(message = "Source metadata changed or could not be parsed. Analyze again."))
             normalizedKind == "SOURCE_ANALYSIS_UNAVAILABLE" ->
                 SourceAnalysisState.Failed(error.copy(message = "Source analysis is unavailable."))
@@ -114,6 +120,22 @@ class SourceAnalysisUseCase(
         }
     }
 }
+
+private fun isSourceChanged(normalizedKind: String): Boolean =
+    normalizedKind.contains("SOURCE_CHANGED") || normalizedKind.contains("SOURCECHANGE")
+
+/**
+ * Fixed messages the Rust core uses when YouTube's playability status is not OK
+ * (`parse_player` in `core/src/youtube_source/parse.rs`). They cross the FFI unchanged, so the
+ * app can tell these cases apart from a real change in the source's format.
+ */
+internal const val PROVIDER_NOT_PLAYABLE_CORE_MESSAGE = "YouTube did not make this media playable to this request"
+internal const val PROVIDER_SIGN_IN_CORE_MESSAGE = "YouTube requires sign-in for this request"
+
+internal const val PROVIDER_NOT_PLAYABLE_MESSAGE =
+    "YouTube says this video isn't available to the app. It may be removed, private or restricted. Analyzing again won't help."
+internal const val PROVIDER_SIGN_IN_MESSAGE =
+    "YouTube requires you to sign in for this video, which the app can't do. Analyzing again won't help."
 
 internal const val NO_DOWNLOADABLE_FORMAT_MESSAGE =
     "This link isn't available in a downloadable format right now. Analyzing again won't help."

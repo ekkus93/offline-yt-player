@@ -50,6 +50,40 @@ fn parses_manual_and_auto_generated_caption_tracks() {
     assert!(tracks[1].auto_generated);
 }
 
+/// The Android app tells "YouTube will not serve this video" apart from a real source change
+/// by these exact messages (`PROVIDER_*_CORE_MESSAGE` in `SourceAnalysisUseCase.kt`). They must
+/// stay unchanged by the FFI's redaction, so a rewording here has to be mirrored there.
+#[test]
+fn playability_refusals_use_the_fixed_messages_the_app_matches_on() {
+    let refusal = |status: &str| {
+        parse_player(&serde_json::json!({"playabilityStatus": {"status": status, "reason": "private detail"}}))
+            .unwrap_err()
+    };
+    for (status, message) in [
+        (
+            "ERROR",
+            "YouTube did not make this media playable to this request",
+        ),
+        (
+            "UNPLAYABLE",
+            "YouTube did not make this media playable to this request",
+        ),
+        (
+            "LOGIN_REQUIRED",
+            "YouTube requires sign-in for this request",
+        ),
+    ] {
+        let error = refusal(status);
+        assert_eq!(error.kind, ErrorKind::SourceChanged, "{status}");
+        assert_eq!(error.message, message, "{status}");
+        assert_eq!(
+            crate::security::redact_sensitive(&error.message),
+            message,
+            "{status}"
+        );
+    }
+}
+
 #[test]
 fn caption_urls_request_webvtt_replacing_the_default_timed_text_format() {
     // Shape of a real Innertube ANDROID caption URL: signed, and ending in fmt=srv3.

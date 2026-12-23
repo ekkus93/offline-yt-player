@@ -67,6 +67,60 @@ class SourceAnalysisUseCaseTest {
         assertTrue(!failed.error.message.contains("Analyze again"))
     }
 
+    private fun analyzeErrorWithMessage(kind: String, message: String): SourceAnalysisState =
+        SourceAnalysisUseCase(
+            RecordingSourceGateway(
+                result = CoreGatewayResult(value = null, error = CoreGatewayError(kind, message, retryable = true)),
+            ),
+        ).analyzeBlocking(supportedWatchUrl())
+
+    @Test
+    fun aVideoYoutubeWillNotServeIsAFinalFailureNotASourceChange() {
+        // Seen live on 2026-12-23: the "Me at the zoo" video returned playabilityStatus ERROR.
+        listOf("SourceChanged", "SOURCE_CHANGED").forEach { kind ->
+            val state = analyzeErrorWithMessage(kind, PROVIDER_NOT_PLAYABLE_CORE_MESSAGE)
+            assertTrue(kind, state is SourceAnalysisState.Failed)
+            val error = (state as SourceAnalysisState.Failed).error
+            assertEquals(PROVIDER_NOT_PLAYABLE_MESSAGE, error.message)
+            assertTrue(!error.retryable)
+            assertTrue(!error.message.contains("Analyze again"))
+            assertEquals(kind, error.kind)
+        }
+    }
+
+    @Test
+    fun aSignInRequirementIsAFinalFailureWithItsOwnMessage() {
+        val state = analyzeErrorWithMessage("SourceChanged", "  $PROVIDER_SIGN_IN_CORE_MESSAGE  ")
+        assertTrue(state is SourceAnalysisState.Failed)
+        val error = (state as SourceAnalysisState.Failed).error
+        assertEquals(PROVIDER_SIGN_IN_MESSAGE, error.message)
+        assertTrue(!error.retryable)
+    }
+
+    @Test
+    fun otherSourceChangedMessagesStillSuggestAnalyzingAgain() {
+        listOf(
+            "YouTube returned an unrecognized playability status",
+            "YouTube video details were absent",
+            "",
+            "$PROVIDER_NOT_PLAYABLE_CORE_MESSAGE, plus extra private detail",
+        ).forEach { message ->
+            val state = analyzeErrorWithMessage("SourceChanged", message)
+            assertTrue(message, state is SourceAnalysisState.SourceChanged)
+            assertEquals(
+                "Source metadata changed or could not be parsed. Analyze again.",
+                (state as SourceAnalysisState.SourceChanged).error.message,
+            )
+        }
+    }
+
+    @Test
+    fun theProviderMessagesAreOnlyAppliedToSourceChangedErrors() {
+        // The same text under another kind must not be reinterpreted.
+        val state = analyzeErrorWithMessage("NETWORK_FAILURE", PROVIDER_NOT_PLAYABLE_CORE_MESSAGE)
+        assertTrue(state is SourceAnalysisState.NetworkFailure)
+    }
+
     @Test
     fun providerErrorsNeverExposeSecretsInPresentationState() {
         val leaked = "Authorization: Bearer PRIVATE-TOKEN; Cookie: session=PRIVATE-COOKIE; " +
