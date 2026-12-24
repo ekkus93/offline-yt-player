@@ -91,6 +91,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.media3.common.PlaybackException
+import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
+import com.ekkus.offlineytplayer.playback.AudioSwitch
 import com.ekkus.offlineytplayer.R
 
 internal object PlayerLayoutPolicy {
@@ -108,6 +111,10 @@ internal fun PortraitPlayerScreen(
     positionGatewayFactory: (databasePath: String) -> AppPlaybackPositionGateway = GeneratedUniffiPlaybackPositionGateway::open,
     fullscreenWindow: PlayerFullscreenWindow? = null,
     initialFullscreen: Boolean = false,
+    // The hooks for remembering the language per video: the stored choice comes in, and each
+    // choice the viewer makes goes out.
+    rememberedAudioLanguageId: String? = null,
+    onAudioLanguageSelected: (itemId: String, entryId: String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val validated = remember(asset) { LocalPlaybackPolicy.validate(asset) }
@@ -141,7 +148,16 @@ internal fun PortraitPlayerScreen(
     val assetAudioLabels = remember(validated) { LocalPlaybackPolicy.availableAudioLabels(validated) }
     val audioFromAsset = assetAudioLabels.isNotEmpty()
     var detectedAudio by remember(asset) { mutableStateOf<List<DetectedAudio>>(emptyList()) }
-    val audioLabels = if (audioFromAsset) assetAudioLabels else detectedAudio.map { it.label }
+    // Stored languages are separate files (ADR 0008). When there are any, they are the Audio
+    // control's choices; tracks inside one media file are offered only without them.
+    val languages = remember(validated) { AudioLanguagePolicy.entries(validated) }
+    val hasLanguages = AudioLanguagePolicy.canSwitch(languages)
+    var audioLanguageId by rememberSaveable(asset) { mutableStateOf(AudioLanguagePolicy.resolveSelection(languages, rememberedAudioLanguageId)) }
+    val audioLabels = when {
+        hasLanguages -> languages.map { it.label }
+        audioFromAsset -> assetAudioLabels
+        else -> detectedAudio.map { it.label }
+    }
     // Saved, with the position, play state and fullscreen below, so a recreated Activity
     // (dark mode, font size, language) carries on where the viewer was instead of
     // restarting from the asset's start position with default tracks.
@@ -158,7 +174,7 @@ internal fun PortraitPlayerScreen(
     var started by rememberSaveable(asset) { mutableStateOf(false) }
     var playbackEnded by remember(asset) { mutableStateOf(false) }
 
-    DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
+    DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.storedAudio, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         val mainHandler = Handler(Looper.getMainLooper())
@@ -204,7 +220,9 @@ internal fun PortraitPlayerScreen(
                         "Unable to play local media. Check the downloaded file and try again."
                     } else null
                     displayedPositionMs = active.currentPosition.coerceAtLeast(0L)
+                    // Keep the seek bar as it is while a language switch loads the same video again.
                     displayedDurationMs = active.knownDurationMs()
+                        ?: displayedDurationMs.takeIf { active.playbackState == androidx.media3.common.Player.STATE_BUFFERING }
                     isPlaying = active.isPlaying
                     playbackEnded = active.playbackState == androidx.media3.common.Player.STATE_ENDED
                     displayedTitle = active.currentMediaItem?.mediaMetadata?.title?.toString()
@@ -217,16 +235,16 @@ internal fun PortraitPlayerScreen(
             if (future.isCancelled) return@addListener
             val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
             acquiredController = connected
-            connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(validated), configuredStartPositionMs)
+            connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(AudioLanguagePolicy.assetPlaying(validated, audioLanguageId)), configuredStartPositionMs)
             connected.setPlaybackSpeed(settings.playbackSpeed)
             connected.applySubtitleSelection(validated, selectedSubtitleIndex)
-            if (started) connected.applyAudioSelection(validated, selectedAudioIndex)
+            if (started && !hasLanguages) connected.applyAudioSelection(validated, selectedAudioIndex)
             // Offer the audio tracks the media actually contains. A choice made earlier (a recreated
             // screen or restarted session player) is applied once, when the tracks are first known;
             // after that the player is left to follow whatever the viewer picks.
             var audioChoiceRestored = false
             fun refreshDetectedAudio(tracks: Tracks) {
-                if (disposed || validated.audioTracks.isNotEmpty()) return
+                if (disposed || hasLanguages || validated.audioTracks.isNotEmpty()) return
                 val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 && it.isSupported }
                 val labels = LocalPlaybackPolicy.detectedAudioLabels(
                     groups.map { DetectedAudioInfo(it.getTrackFormat(0).language, it.getTrackFormat(0).label) },
@@ -240,6 +258,16 @@ internal fun PortraitPlayerScreen(
             }
             connected.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) = refreshDetectedAudio(tracks)
+
+                // A missing or unreadable language file fails the whole merged source, so fall
+                // back to the original (ADR 0008). The remembered choice is left alone.
+                override fun onPlayerError(error: PlaybackException) {
+                    if (disposed) return
+                    val fallback = AudioLanguagePolicy.switchTo(validated, audioLanguageId, AudioLanguagePolicy.OriginalId, connected.currentPosition, connected.playWhenReady)
+                    if (fallback !is AudioSwitch.Reload) return
+                    audioLanguageId = fallback.selectedId
+                    connected.reload(fallback)
+                }
             })
             refreshDetectedAudio(connected.currentTracks)
             connected.prepare()
@@ -265,6 +293,7 @@ internal fun PortraitPlayerScreen(
     val subtitleLabel = subtitleControlLabel(subtitleLabels, selectedSubtitleIndex)
     // With detected tracks and no choice made yet, show what the player is actually playing.
     val shownAudioIndex = when {
+        hasLanguages -> languages.indexOfFirst { it.id == audioLanguageId }
         audioFromAsset || selectedAudioIndex in detectedAudio.indices -> selectedAudioIndex
         else -> detectedAudio.indexOfFirst { it.group.isSelected }.coerceAtLeast(0)
     }
@@ -516,10 +545,22 @@ internal fun PortraitPlayerScreen(
                         enabled = controller != null && audioLabels.size > 1,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
-                            selectedAudioIndex = next
-                            if (audioFromAsset) controller?.applyAudioSelection(validated, next)
-                            else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
+                            if (hasLanguages) {
+                                controller?.let { active ->
+                                    val next = AudioLanguagePolicy.nextSelection(languages, audioLanguageId)
+                                    val change = AudioLanguagePolicy.switchTo(validated, audioLanguageId, next, active.currentPosition, active.playWhenReady)
+                                    if (change is AudioSwitch.Reload) {
+                                        audioLanguageId = change.selectedId
+                                        active.reload(change)
+                                        LocalPlaybackPolicy.persistableItemId(validated)?.let { onAudioLanguageSelected(it, change.selectedId) }
+                                    }
+                                }
+                            } else {
+                                val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
+                                selectedAudioIndex = next
+                                if (audioFromAsset) controller?.applyAudioSelection(validated, next)
+                                else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
+                            }
                         },
                     ) {
                         Icon(painterResource(R.drawable.ic_music_note), contentDescription = null, modifier = Modifier.size(22.dp))
@@ -540,6 +581,7 @@ internal fun PortraitPlayerScreen(
 }
 
 /** Media3's PlayerView without its own controls; the app draws every control in Compose. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier) {
     // Media3 shows its shutter until the first frame renders; painting the soft art on
@@ -551,6 +593,8 @@ private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier)
             PlayerView(viewContext).apply {
                 layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
                 useController = false
+                // Keeps the last frame up, not the shutter, while a language switch reloads.
+                setKeepContentOnPlayerReset(true)
                 findViewById<android.view.View>(androidx.media3.ui.R.id.exo_shutter)?.background =
                     android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.BL_TR,
@@ -778,6 +822,15 @@ private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, se
         builder.setPreferredTextLanguage(asset.subtitleTracks[selectedIndex].language)
     }
     trackSelectionParameters = builder.build()
+}
+/**
+ * Loads the video again with another audio file, at the same position. Speed and the subtitle
+ * choice are settings of the session player, so they carry over by themselves.
+ */
+private fun MediaController.reload(change: AudioSwitch.Reload) {
+    setMediaItem(LocalPlaybackPolicy.mediaItemFor(change.asset), change.asset.startPositionMs)
+    playWhenReady = change.play
+    prepare()
 }
 /** An audio track found in the playing media: its Media3 group (for an exact selection) and label. */
 private class DetectedAudio(val group: Tracks.Group, val label: String)
