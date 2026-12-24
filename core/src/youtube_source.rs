@@ -18,6 +18,8 @@ use reqwest::blocking::Client;
 use serde_json::Value;
 use std::io::Read;
 
+#[cfg(test)]
+mod lifecycle_tests;
 mod parse;
 #[cfg(test)]
 mod tests;
