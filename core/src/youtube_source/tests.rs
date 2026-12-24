@@ -1385,3 +1385,90 @@ fn one_language_added_later_is_selected_like_a_planned_one() {
     assert_eq!(original.kind, ErrorKind::InvalidInput);
     assert!(!original.retryable);
 }
+
+/// An M4A original, and dubs whose highest-bitrate stream is not the one downloaded: an
+/// Opus stream for French, and for Spanish two streams of equal bitrate.
+fn unequal_dub_streams() -> (MediaInfo, ExtractedYouTubeMedia, &'static str) {
+    let mut player = dubbed_player(&[
+        (
+            "https://media.example/a-en",
+            "en.4",
+            "English original",
+            true,
+        ),
+        ("https://media.example/a-fr", "fr.4", "French", false),
+        ("https://media.example/a-es", "es.4", "Spanish", false),
+    ]);
+    let formats = player["streamingData"]["adaptiveFormats"]
+        .as_array_mut()
+        .unwrap();
+    for (itag, url, mime, bytes, bitrate, track, name) in [
+        (
+            251,
+            "https://media.example/a-fr-opus",
+            "audio/webm; codecs=\"opus\"",
+            "9000000",
+            160_000,
+            "fr.4",
+            "French",
+        ),
+        (
+            139,
+            "https://media.example/a-es-other",
+            "audio/mp4; codecs=\"mp4a.40.2\"",
+            "1500000",
+            130_000,
+            "es.4",
+            "Spanish",
+        ),
+    ] {
+        formats.push(serde_json::json!({
+            "itag": itag, "url": url, "mimeType": mime,
+            "contentLength": bytes, "bitrate": bitrate,
+            "audioTrack": {"id": track, "displayName": name, "audioIsDefault": false}
+        }));
+    }
+    let extracted = parse_player(&player).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    (media, extracted, url)
+}
+
+#[test]
+fn the_size_shown_for_a_language_is_that_of_the_stream_the_plan_downloads() {
+    let (media, extracted, url) = unequal_dub_streams();
+    let choice = curate_quality_choices(&media).remove(0);
+    let extras = ["fr.4".to_owned(), "es.4".to_owned()];
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &extras,
+        },
+    )
+    .unwrap();
+    let shown = crate::FfiMediaSummary::from(&media).audio_tracks;
+    let shown_for = |track_id: &str| {
+        shown
+            .iter()
+            .find(|track| track.track_id == track_id)
+            .unwrap()
+            .estimated_bytes
+    };
+    let french = &plan.assets[2];
+    assert_eq!(french.url, "https://media.example/a-fr");
+    assert_eq!(french.expected_bytes, Some(4_000_000));
+    assert_eq!(shown_for("fr.4"), french.expected_bytes);
+    assert_eq!(shown_for("es.4"), plan.assets[3].expected_bytes);
+    assert_eq!(shown_for("en.4"), plan.assets[1].expected_bytes);
+    // Adding a language later to an M4A original fetches that same size.
+    for track_id in ["fr.4", "es.4"] {
+        let added = plan_extra_audio_from_fresh_media(&media, url, &extracted, track_id, "m4a");
+        assert_eq!(added.unwrap().expected_bytes, shown_for(track_id));
+    }
+}

@@ -40,11 +40,46 @@ pub fn default_original_audio(formats: &[MediaFormat]) -> Option<&MediaFormat> {
         .max_by_key(|format| (format.bitrate_bps.unwrap_or(0), &format.format_id))
 }
 
+/// The stream that carries an audio track beside the original: the same container as the
+/// original where the source offers it, else the closest compatible stream; the highest
+/// bitrate within that. Planning and the size shown before downloading both use it.
+#[must_use]
+pub(crate) fn audio_track_stream<'a>(
+    formats: &'a [MediaFormat],
+    track_id: &str,
+    original_container: Option<&str>,
+) -> Option<&'a MediaFormat> {
+    formats
+        .iter()
+        .filter(|format| {
+            format.role == StreamRole::AudioOnly
+                && format.compatible_direct_play
+                && format
+                    .audio
+                    .as_ref()
+                    .and_then(|audio| audio.track.as_ref())
+                    .is_some_and(|track| track.track_id == track_id)
+        })
+        .max_by_key(|format| {
+            (
+                Some(format.container.as_str()) == original_container,
+                format.bitrate_bps.unwrap_or(0),
+                &format.format_id,
+            )
+        })
+}
+
 /// The audio languages a source offers, original first. Empty when the source has a single
 /// audio track, so the app shows no language choice for it.
+///
+/// Each size is that of the stream a download fetches when the original keeps its default
+/// format. A user who picks an original format in another container gets the languages in
+/// that container where offered, and their sizes can then differ from these.
 #[must_use]
 pub fn available_audio_tracks(media: &MediaInfo) -> Vec<AudioTrack> {
-    let mut tracks: Vec<(AudioTrack, u64)> = Vec::new();
+    let original = default_original_audio(&media.formats);
+    let original_container = original.map(|format| format.container.as_str());
+    let mut tracks: Vec<AudioTrack> = Vec::new();
     for format in &media.formats {
         if format.role != StreamRole::AudioOnly || !format.compatible_direct_play {
             continue;
@@ -55,33 +90,33 @@ pub fn available_audio_tracks(media: &MediaInfo) -> Vec<AudioTrack> {
         let Some(track) = audio.track.as_ref() else {
             continue;
         };
-        let bitrate = format.bitrate_bps.unwrap_or(0);
-        match tracks
-            .iter_mut()
-            .find(|(existing, _)| existing.track_id == track.track_id)
+        if tracks
+            .iter()
+            .any(|existing| existing.track_id == track.track_id)
         {
-            // The size shown is that of the highest-bitrate stream, the one a plan prefers.
-            Some((existing, best)) if bitrate > *best => {
-                existing.estimated_bytes = format.content_length;
-                *best = bitrate;
-            }
-            Some(_) => {}
-            None => tracks.push((
-                AudioTrack {
-                    track_id: track.track_id.clone(),
-                    language: audio
-                        .language
-                        .clone()
-                        .unwrap_or_else(|| track.track_id.clone()),
-                    display_name: track.display_name.clone(),
-                    is_original: track.is_original,
-                    estimated_bytes: format.content_length,
-                },
-                bitrate,
-            )),
+            continue;
         }
+        // The original's file is the item's default audio, not chosen like a language.
+        let downloaded = original
+            .filter(|original| {
+                original
+                    .audio
+                    .as_ref()
+                    .and_then(|audio| audio.track.as_ref())
+                    .is_some_and(|chosen| chosen.track_id == track.track_id)
+            })
+            .or_else(|| audio_track_stream(&media.formats, &track.track_id, original_container));
+        tracks.push(AudioTrack {
+            track_id: track.track_id.clone(),
+            language: audio
+                .language
+                .clone()
+                .unwrap_or_else(|| track.track_id.clone()),
+            display_name: track.display_name.clone(),
+            is_original: track.is_original,
+            estimated_bytes: downloaded.and_then(|stream| stream.content_length),
+        });
     }
-    let mut tracks: Vec<AudioTrack> = tracks.into_iter().map(|(track, _)| track).collect();
     tracks.sort_by(|a, b| {
         b.is_original
             .cmp(&a.is_original)
@@ -296,6 +331,33 @@ mod tests {
             local_audio_track_identity(&asset("audio::x", MediaKind::Audio)),
             None
         );
+    }
+
+    #[test]
+    fn a_track_is_sized_from_the_stream_in_the_originals_container() {
+        let stream = |id: &str, track: &str, original, container: &str, bitrate, bytes| {
+            let mut stream = audio(id, Some((track, track, original)), bitrate, bytes);
+            stream.container = container.into();
+            stream
+        };
+        let sizes = |formats: Vec<MediaFormat>| -> Vec<Option<u64>> {
+            available_audio_tracks(&media(formats))
+                .into_iter()
+                .map(|track| track.estimated_bytes)
+                .collect()
+        };
+        let offered = |original_bitrate| {
+            vec![
+                stream("140", "ko", true, "m4a", original_bitrate, 1),
+                stream("251", "ko", true, "webm", 140_000, 2),
+                stream("140-fr", "fr", false, "m4a", 130_000, 3),
+                stream("251-fr", "fr", false, "webm", 160_000, 4),
+            ]
+        };
+        // The original is M4A, so French is too, although its Opus stream is larger.
+        assert_eq!(sizes(offered(150_000)), [Some(1), Some(3)]);
+        // The original is Opus, so French is too.
+        assert_eq!(sizes(offered(128_000)), [Some(2), Some(4)]);
     }
 
     #[test]

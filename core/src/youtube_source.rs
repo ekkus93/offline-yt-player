@@ -528,32 +528,12 @@ fn plan_download_assets_from_fresh_media(
     })
 }
 
-/// The stream that carries an audio language: the same container as the original where the
-/// source offers it, else the closest compatible stream; the highest bitrate within that.
 fn select_extra_audio<'a>(
     fresh: &'a MediaInfo,
     track_id: &str,
     original_container: &str,
 ) -> Result<&'a crate::MediaFormat, CoreError> {
-    fresh
-        .formats
-        .iter()
-        .filter(|format| {
-            format.role == StreamRole::AudioOnly
-                && format.compatible_direct_play
-                && format
-                    .audio
-                    .as_ref()
-                    .and_then(|audio| audio.track.as_ref())
-                    .is_some_and(|track| track.track_id == track_id)
-        })
-        .max_by_key(|format| {
-            (
-                format.container == original_container,
-                format.bitrate_bps.unwrap_or(0),
-                format.format_id.clone(),
-            )
-        })
+    crate::audio_tracks::audio_track_stream(&fresh.formats, track_id, Some(original_container))
         .ok_or_else(|| {
             CoreError::new(
                 ErrorKind::NoCompatibleFormat,
