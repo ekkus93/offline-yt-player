@@ -50,6 +50,7 @@ class AppLibraryPlaybackGatewayMappingTest {
         val extraAudioTracks: List<AudioTrackRecord> = emptyList(),
         val audioLanguage: String? = null,
         val audioDisplayName: String? = null,
+        val selectedAudioTrackId: String? = null,
     )
 
     class ResultRecord(val assets: List<AssetRecord>, val errorMessage: String? = null)
@@ -85,6 +86,7 @@ class AppLibraryPlaybackGatewayMappingTest {
             ),
             audioLanguage = "ko",
             audioDisplayName = "Korean",
+            selectedAudioTrackId = "en.4",
         )
         val gateway = gateway(FakeService(ResultRecord(listOf(record))))
 
@@ -110,6 +112,7 @@ class AppLibraryPlaybackGatewayMappingTest {
                     ),
                     audioLanguage = "ko",
                     audioDisplayName = "Korean",
+                    selectedAudioTrackId = "en.4",
                 ),
             ),
             result.value,

@@ -33,6 +33,8 @@ data class CoreLibraryPlaybackAsset(
     /** Language and name of the original audio; absent for items stored before they were kept. */
     val audioLanguage: String? = null,
     val audioDisplayName: String? = null,
+    /** Track id of the extra language the viewer chose; null for the original. */
+    val selectedAudioTrackId: String? = null,
 )
 
 interface AppLibraryPlaybackGateway : Closeable {
@@ -112,6 +114,7 @@ private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibrar
     extraAudioTracks = readList(record, "extraAudioTracks", "extra_audio_tracks").map(::mapPlaybackAudioTrack),
     audioLanguage = readNullable(record, "audioLanguage", "audio_language") as String?,
     audioDisplayName = readNullable(record, "audioDisplayName", "audio_display_name") as String?,
+    selectedAudioTrackId = readNullable(record, "selectedAudioTrackId", "selected_audio_track_id") as String?,
 )
 
 private fun mapPlaybackAudioTrack(record: Any): CoreLibraryPlaybackAudioTrack = CoreLibraryPlaybackAudioTrack(

@@ -42,6 +42,7 @@ class PlayerRecreationStateTest {
                     LocalExtraAudioTrack("en.4", "/lib/a/en.4.m4a", "en", "English"),
                     LocalExtraAudioTrack("es.3", "/lib/a/es.3.m4a", "es"),
                 ),
+                rememberedTrackId = "es.3",
             ),
         )
         assertEquals(asset, roundTrip(asset))
@@ -69,6 +70,27 @@ class PlayerRecreationStateTest {
                 subtitleTracks = listOf(LocalSubtitleTrack("/lib/d/en.vtt", "en", null, "text/vtt")),
             ),
             LocalPlaybackAssetSaver.restore(saved),
+        )
+    }
+
+    @Test
+    fun stateSavedBeforeTheRememberedLanguageStillRestores() {
+        val saved = listOf<Any?>(
+            "/lib/e/video.mp4",
+            "/lib/e/audio.m4a",
+            "Snowfall",
+            0L,
+            "item-e",
+            ArrayList<String?>(),
+            ArrayList<String?>(),
+            "ko",
+            "Korean",
+            ArrayList(listOf("en.4", "/lib/e/en.4.m4a", "en", "English")),
+        )
+
+        assertEquals(
+            StoredAudioLanguages("ko", "Korean", listOf(LocalExtraAudioTrack("en.4", "/lib/e/en.4.m4a", "en", "English"))),
+            LocalPlaybackAssetSaver.restore(saved)!!.storedAudio,
         )
     }
 

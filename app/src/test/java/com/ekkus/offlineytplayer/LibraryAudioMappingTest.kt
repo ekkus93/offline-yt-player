@@ -62,6 +62,15 @@ class LibraryAudioMappingTest {
     }
 
     @Test
+    fun theRememberedLanguageIsCarriedToTheStoredLanguages() {
+        val root = folder.newFolder("library")
+
+        val stored = record().copy(selectedAudioTrackId = "en.4").storedAudioLanguages(root)
+
+        assertEquals("en.4", stored.rememberedTrackId)
+    }
+
+    @Test
     fun anUnplayableItemCarriesNoLanguages() {
         assertEquals(StoredAudioLanguages(), record(playable = false).storedAudioLanguages(folder.root))
     }

@@ -4,7 +4,7 @@ This document defines the v1 persistence contract that the portable Rust core ow
 
 ## Database and directory semantics
 
-The library database is SQLite and is opened/migrated by `core::persistence::LibraryStore`. `schema_meta.version` is the authoritative schema version; the current schema version is `2` (version 2 added nullable audio track language, track id and display name columns to asset rows, ADR 0008). Library rows store portable source identity, display metadata, quality, completion state, and playback position. Asset rows belong to a library item and store an asset kind, byte count, optional digest/MIME type, and a **relative path**.
+The library database is SQLite and is opened/migrated by `core::persistence::LibraryStore`. `schema_meta.version` is the authoritative schema version; the current schema version is `2` (version 2 added nullable audio track language, track id and display name columns to asset rows, and a nullable selected audio track id column to Library item rows, ADR 0008). Library rows store portable source identity, display metadata, quality, completion state, playback position, and the track id of the audio language the viewer chose (`NULL` means the original; a value that matches no stored extra language is read as `NULL`). Asset rows belong to a library item and store an asset kind, byte count, optional digest/MIME type, and a **relative path**.
 
 Incomplete transfer metadata is separate from completed library state. `staged_assets` and durable `download_jobs` represent work that has not yet been promoted. A completed item is promoted transactionally only after verification. Startup/recovery logic may reconcile incomplete state, but partial files must never be represented as a completed item.
 

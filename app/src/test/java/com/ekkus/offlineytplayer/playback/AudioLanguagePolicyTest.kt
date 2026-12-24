@@ -160,6 +160,28 @@ class AudioLanguagePolicyTest {
         )
     }
 
+    private fun remembering(trackId: String?, asset: LocalPlaybackAsset) =
+        asset.copy(storedAudio = asset.storedAudio.copy(rememberedTrackId = trackId))
+
+    private fun opening(asset: LocalPlaybackAsset) = AudioLanguagePolicy.openingEntry(asset, Locale.ENGLISH)
+
+    @Test
+    fun aVideoOpensWithTheRememberedLanguage() {
+        assertEquals(
+            AudioLanguageEntry("es.3", "Spanish", "/lib/a/es.3.m4a", false),
+            opening(remembering("es.3", asset(english, spanish))),
+        )
+    }
+
+    @Test
+    fun aVideoOpensWithTheOriginalWhenNothingOrARemovedLanguageIsRemembered() {
+        val original = AudioLanguageEntry("original", "Korean", "/lib/a/audio.m4a", true)
+
+        assertEquals(original, opening(asset(english)))
+        assertEquals(original, opening(remembering("es.3", asset(english))))
+        assertEquals(original, opening(remembering("es.3", asset())))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun remoteExtraAudioIsRejected() {
         LocalPlaybackPolicy.validate(asset(english.copy(path = "https://example.invalid/en.m4a")))

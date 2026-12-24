@@ -65,6 +65,13 @@ internal object AudioLanguagePolicy {
     fun resolveSelection(entries: List<AudioLanguageEntry>, rememberedId: String?): String =
         rememberedId?.takeIf { id -> entries.any { it.id == id } } ?: OriginalId
 
+    /** The entry to play when the video opens: the remembered language if it is still stored. */
+    fun openingEntry(asset: LocalPlaybackAsset, locale: Locale = Locale.getDefault()): AudioLanguageEntry {
+        val entries = entries(asset, locale)
+        val id = resolveSelection(entries, asset.storedAudio.rememberedTrackId)
+        return entries.first { it.id == id }
+    }
+
     /** The Audio control cycles every language and wraps; audio is never off. */
     fun nextSelection(entries: List<AudioLanguageEntry>, currentId: String?): String {
         if (entries.isEmpty()) return OriginalId

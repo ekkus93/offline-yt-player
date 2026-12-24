@@ -42,6 +42,8 @@ internal data class StoredAudioLanguages(
     val originalLanguage: String? = null,
     val originalDisplayName: String? = null,
     val extraTracks: List<LocalExtraAudioTrack> = emptyList(),
+    /** Track id of the extra language chosen for this video; null for the original. */
+    val rememberedTrackId: String? = null,
 )
 
 /** An audio track found inside the playing media (from Media3's track list), before labelling. */

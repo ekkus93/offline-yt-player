@@ -1,6 +1,6 @@
 use crate::{
-    LibraryItem, LibraryStore, MediaKind, local_subtitle_asset_identity, local_subtitle_assets,
-    offline_thumbnail_asset, validate_relative_library_path,
+    CoreError, LibraryItem, LibraryStore, MediaKind, local_subtitle_asset_identity,
+    local_subtitle_assets, offline_thumbnail_asset, validate_relative_library_path,
 };
 use std::sync::Arc;
 
@@ -43,6 +43,9 @@ pub struct FfiLibraryPlaybackAsset {
     pub audio_language: Option<String>,
     #[uniffi(default = None)]
     pub audio_display_name: Option<String>,
+    /// Track id of the extra language the viewer chose; absent for the original.
+    #[uniffi(default = None)]
+    pub selected_audio_track_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -74,9 +77,15 @@ impl FfiLibraryPlaybackService {
     }
 
     pub fn library_playback_assets(&self) -> FfiLibraryPlaybackAssetsResult {
-        match self.library.list(None) {
-            Ok(items) => FfiLibraryPlaybackAssetsResult {
-                assets: items.iter().map(playback_asset).collect(),
+        let assets = self.library.list(None).and_then(|items| {
+            items
+                .iter()
+                .map(|item| self.remembered_playback_asset(item))
+                .collect()
+        });
+        match assets {
+            Ok(assets) => FfiLibraryPlaybackAssetsResult {
+                assets,
                 error_message: None,
             },
             Err(error) => FfiLibraryPlaybackAssetsResult {
@@ -84,6 +93,26 @@ impl FfiLibraryPlaybackService {
                 error_message: Some(error.message),
             },
         }
+    }
+}
+
+impl FfiLibraryPlaybackService {
+    fn remembered_playback_asset(
+        &self,
+        item: &LibraryItem,
+    ) -> Result<FfiLibraryPlaybackAsset, CoreError> {
+        let mut asset = playback_asset(item);
+        // Only a language this record offers for playback is reported as chosen.
+        asset.selected_audio_track_id = self
+            .library
+            .selected_audio_track_id(&item.item_id)?
+            .filter(|id| {
+                asset
+                    .extra_audio_tracks
+                    .iter()
+                    .any(|track| &track.track_id == id)
+            });
+        Ok(asset)
     }
 }
 
@@ -168,6 +197,7 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         total_bytes: total_bytes(item),
         audio_language: original_label.map(|label| label.language.clone()),
         audio_display_name: original_label.map(|label| label.display_name.clone()),
+        selected_audio_track_id: None,
     }
 }
 
@@ -184,6 +214,7 @@ fn unavailable(item: &LibraryItem, reason: &str) -> FfiLibraryPlaybackAsset {
         total_bytes: total_bytes(item),
         audio_language: None,
         audio_display_name: None,
+        selected_audio_track_id: None,
     }
 }
 

@@ -20,5 +20,6 @@ internal fun CoreLibraryPlaybackAsset.storedAudioLanguages(libraryRoot: File): S
                 LocalExtraAudioTrack(track.trackId, path, track.language, track.displayName)
             }
         },
+        rememberedTrackId = selectedAudioTrackId,
     )
 }

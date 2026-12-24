@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod audio_selection;
 mod follow_ups;
 mod rows;
 mod snapshots;
@@ -25,8 +26,9 @@ fn has_playable_media_asset(item: &LibraryItem) -> bool {
     })
 }
 
-/// Version 2: the audio track names of a stored file. Existing rows stay NULL.
-fn add_audio_label_columns(connection: &Connection) -> Result<(), CoreError> {
+/// Version 2: the audio track names of a stored file, and the track the viewer chose for an
+/// item. Existing rows stay NULL.
+fn add_audio_language_columns(connection: &Connection) -> Result<(), CoreError> {
     let transaction =
         Transaction::new_unchecked(connection, TransactionBehavior::Immediate).map_err(db_error)?;
     // Read again under the write lock: several services open the same database, and
@@ -39,7 +41,8 @@ fn add_audio_label_columns(connection: &Connection) -> Result<(), CoreError> {
     if version < 2 {
         transaction
             .execute_batch(
-                "ALTER TABLE assets ADD COLUMN audio_language TEXT;
+                "ALTER TABLE library_items ADD COLUMN selected_audio_track_id TEXT;
+                 ALTER TABLE assets ADD COLUMN audio_language TEXT;
                  ALTER TABLE assets ADD COLUMN audio_track_id TEXT;
                  ALTER TABLE assets ADD COLUMN audio_display_name TEXT;
                  UPDATE schema_meta SET version=2 WHERE id=1;",
@@ -158,7 +161,7 @@ impl LibraryStore {
                 .map_err(db_error)?;
         }
         if version < 2 {
-            add_audio_label_columns(&connection)?;
+            add_audio_language_columns(&connection)?;
         }
         // Additive and version-neutral: an older build ignores this table, so installing
         // it over a newer database still opens. `attempt` stays a monotonic claim fence;
@@ -403,15 +406,28 @@ impl LibraryStore {
     }
 
     /// Removes one asset row. Callers delete the file first, so an interruption leaves
-    /// a row that can be removed again instead of a file nothing owns.
+    /// a row that can be removed again instead of a file nothing owns. A remembered
+    /// choice of a removed language is cleared in the same transaction, so adding that
+    /// language again later does not switch to it unasked.
     pub(crate) fn delete_asset(&self, item_id: &str, asset_id: &str) -> Result<(), CoreError> {
-        self.connection()?
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        transaction
             .execute(
                 "DELETE FROM assets WHERE item_id=?1 AND asset_id=?2",
                 params![item_id, asset_id],
             )
             .map_err(db_error)?;
-        Ok(())
+        if let Some(identity) =
+            crate::extra_audio_identity(crate::domain::MediaKind::Audio, asset_id)
+        {
+            audio_selection::forget_selected_audio_track(
+                &transaction,
+                item_id,
+                &identity.track_id,
+            )?;
+        }
+        transaction.commit().map_err(db_error)
     }
 
     pub fn validate_item_assets(

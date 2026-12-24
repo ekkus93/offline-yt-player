@@ -1031,7 +1031,8 @@ fn downgrade_to_version_1(path: &std::path::Path) {
     rusqlite::Connection::open(path)
         .unwrap()
         .execute_batch(
-            "ALTER TABLE assets DROP COLUMN audio_language;
+            "ALTER TABLE library_items DROP COLUMN selected_audio_track_id;
+             ALTER TABLE assets DROP COLUMN audio_language;
              ALTER TABLE assets DROP COLUMN audio_track_id;
              ALTER TABLE assets DROP COLUMN audio_display_name;
              UPDATE schema_meta SET version=1 WHERE id=1;",
@@ -1054,17 +1055,38 @@ fn a_version_1_database_migrates_and_its_items_load_without_audio_names() {
     assert_eq!(store.schema_version().unwrap(), 2);
     assert_eq!(store.get("item-1").unwrap(), Some(stored.clone()));
 
-    // The migrated table keeps names from now on.
+    // Nothing was chosen before the column existed.
+    assert_eq!(store.selected_audio_track_id("item-1").unwrap(), None);
+
+    // The migrated tables keep names and the chosen language from now on.
     let mut labeled = stored;
     labeled.assets[0].audio_label = Some(crate::AudioTrackLabel {
         language: "ko".into(),
         track_id: "ko.2".into(),
         display_name: "Korean".into(),
     });
+    labeled.assets.push(LocalAsset {
+        audio_label: None,
+        asset_id: "audio:en:en.4".into(),
+        kind: MediaKind::Audio,
+        relative_path: "items/item-1/audio/en.4.m4a".into(),
+        bytes: 1,
+        sha256: None,
+        mime_type: None,
+    });
+    // Assets load in asset-id order.
+    labeled.assets.sort_by(|a, b| a.asset_id.cmp(&b.asset_id));
     store.promote_completed("job-1", &labeled).unwrap();
+    store
+        .save_selected_audio_track("item-1", Some("en.4"))
+        .unwrap();
     drop(store);
     let reopened = LibraryStore::open(&path).unwrap();
     assert_eq!(reopened.get("item-1").unwrap(), Some(labeled));
+    assert_eq!(
+        reopened.selected_audio_track_id("item-1").unwrap(),
+        Some("en.4".into())
+    );
 }
 
 #[test]
@@ -1084,14 +1106,16 @@ fn a_failed_audio_name_migration_rolls_back_every_column() {
         ErrorKind::Persistence
     );
     let connection = rusqlite::Connection::open(&path).unwrap();
-    let (version, added): (i64, i64) = connection
+    let (version, added, chosen): (i64, i64, i64) = connection
         .query_row(
             "SELECT (SELECT version FROM schema_meta WHERE id=1),
                     (SELECT COUNT(*) FROM pragma_table_info('assets')
-                     WHERE name IN ('audio_language', 'audio_track_id'))",
+                     WHERE name IN ('audio_language', 'audio_track_id')),
+                    (SELECT COUNT(*) FROM pragma_table_info('library_items')
+                     WHERE name='selected_audio_track_id')",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
-    assert_eq!((version, added), (1, 0));
+    assert_eq!((version, added, chosen), (1, 0, 0));
 }

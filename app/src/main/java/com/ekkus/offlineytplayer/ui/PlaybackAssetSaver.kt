@@ -29,6 +29,7 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                 asset.storedAudio.originalLanguage,
                 asset.storedAudio.originalDisplayName,
                 ArrayList(asset.storedAudio.extraTracks.flatMap { listOf(it.trackId, it.path, it.language, it.displayName) }),
+                asset.storedAudio.rememberedTrackId,
             )
         }
     },
@@ -59,6 +60,7 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                     extraTracks = extras.chunked(4).map { (trackId, path, language, displayName) ->
                         LocalExtraAudioTrack(trackId!!, path!!, language!!, displayName)
                     },
+                    rememberedTrackId = saved.getOrNull(10) as String?,
                 ),
             )
         }
