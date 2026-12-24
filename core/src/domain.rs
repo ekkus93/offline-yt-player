@@ -142,6 +142,15 @@ pub struct SubtitleAssetIdentity {
     pub track_id: String,
 }
 
+/// The names of the audio track a file holds, kept with the item so a language can be
+/// shown without asking the source again (ADR 0008).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTrackLabel {
+    pub language: String,
+    pub track_id: String,
+    pub display_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalAsset {
     pub asset_id: String,
@@ -151,6 +160,10 @@ pub struct LocalAsset {
     pub bytes: u64,
     pub sha256: Option<String>,
     pub mime_type: Option<String>,
+    /// Absent for files without an audio track choice, and for items stored before
+    /// names were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_label: Option<AudioTrackLabel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +188,9 @@ pub struct DownloadPlanAsset {
     pub expected_bytes: Option<u64>,
     pub expected_sha256: Option<String>,
     pub mime_type: Option<String>,
+    /// Defaulted because plans persisted before names were kept have no such field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_label: Option<AudioTrackLabel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,6 +267,7 @@ mod tests {
     #[test]
     fn local_asset_uses_portable_relative_path() {
         let asset = LocalAsset {
+            audio_label: None,
             asset_id: "video".into(),
             kind: MediaKind::Video,
             relative_path: "items/abc/video.mp4".into(),
@@ -260,5 +277,16 @@ mod tests {
         };
         assert!(!asset.relative_path.contains("://"));
         assert!(!asset.relative_path.starts_with('/'));
+    }
+
+    #[test]
+    fn plans_persisted_before_audio_names_still_load() {
+        let asset: DownloadPlanAsset = serde_json::from_str(
+            r#"{"asset_id":"audio","kind":"Audio","url":"https://media.example/a",
+                "relative_path":"items/one/audio.m4a","expected_bytes":1,
+                "expected_sha256":null,"mime_type":null}"#,
+        )
+        .unwrap();
+        assert_eq!(asset.audio_label, None);
     }
 }

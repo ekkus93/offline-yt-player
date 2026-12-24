@@ -847,6 +847,7 @@ mod tests {
             duration_ms: None,
             quality_label: "fixture".into(),
             assets: vec![LocalAsset {
+                audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,
                 relative_path: "items/ffi-library-item/video.mp4".into(),

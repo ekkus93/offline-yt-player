@@ -562,6 +562,7 @@ impl DownloadWorker {
                 bytes: result.bytes,
                 sha256: Some(result.sha256),
                 mime_type: plan_asset.mime_type.clone(),
+                audio_label: plan_asset.audio_label.clone(),
             };
             self.library.stage_asset(&item.job_id, &local)?;
             assets.push(local);

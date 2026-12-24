@@ -21,6 +21,8 @@ pub enum ThumbnailCleanupDisposition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+// One short-lived value per recovery check; boxing the asset would only change callers.
+#[allow(clippy::large_enum_variant)]
 pub enum ThumbnailRecoveryAction {
     Healthy,
     Redownload(DownloadPlanAsset),
@@ -94,6 +96,7 @@ pub fn thumbnail_download_asset(media: &MediaInfo) -> Result<Option<DownloadPlan
     crate::validate_http_url(url)?;
     let plan = thumbnail_asset_plan(&media.source.media_id, "jpg", "image/jpeg")?;
     Ok(Some(DownloadPlanAsset {
+        audio_label: None,
         asset_id: plan.asset_id,
         kind: MediaKind::Thumbnail,
         url: url.to_owned(),
@@ -238,6 +241,7 @@ mod tests {
     #[test]
     fn offline_display_uses_persisted_thumbnail_asset_only() {
         let thumbnail = LocalAsset {
+            audio_label: None,
             asset_id: THUMBNAIL_ASSET_ID.into(),
             kind: MediaKind::Thumbnail,
             relative_path: "items/item-1/thumbnails/thumbnail.webp".into(),
@@ -254,6 +258,7 @@ mod tests {
     fn missing_thumbnail_produces_bounded_redownload_recovery() {
         let root = tempdir().unwrap();
         let thumbnail = LocalAsset {
+            audio_label: None,
             asset_id: THUMBNAIL_ASSET_ID.into(),
             kind: MediaKind::Thumbnail,
             relative_path: "items/item-1/thumbnails/thumbnail.jpg".into(),
@@ -285,6 +290,7 @@ mod tests {
         let root = tempdir().unwrap();
         let expected = format!("{:x}", Sha256::digest(b"good"));
         let thumbnail = LocalAsset {
+            audio_label: None,
             asset_id: THUMBNAIL_ASSET_ID.into(),
             kind: MediaKind::Thumbnail,
             relative_path: "items/item-1/thumbnails/thumbnail.jpg".into(),
@@ -315,6 +321,7 @@ mod tests {
     fn unhealthy_thumbnail_without_refreshed_remote_thumbnail_removes_stale_metadata() {
         let root = tempdir().unwrap();
         let thumbnail = LocalAsset {
+            audio_label: None,
             asset_id: THUMBNAIL_ASSET_ID.into(),
             kind: MediaKind::Thumbnail,
             relative_path: "items/item-1/thumbnails/thumbnail.jpg".into(),
@@ -341,6 +348,7 @@ mod tests {
     #[test]
     fn cleanup_removes_orphaned_thumbnail_assets_only() {
         let thumbnail = LocalAsset {
+            audio_label: None,
             asset_id: THUMBNAIL_ASSET_ID.into(),
             kind: MediaKind::Thumbnail,
             relative_path: "items/item-1/thumbnails/thumbnail.jpg".into(),
@@ -349,6 +357,7 @@ mod tests {
             mime_type: Some("image/jpeg".into()),
         };
         let video = LocalAsset {
+            audio_label: None,
             asset_id: "video".into(),
             kind: MediaKind::Video,
             relative_path: "items/item-1/video.mp4".into(),

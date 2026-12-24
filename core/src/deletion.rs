@@ -1,5 +1,5 @@
 use crate::resume::resume_metadata_path;
-use crate::{CoreError, ErrorKind, LibraryItem, LibraryStore};
+use crate::{CoreError, DownloadState, ErrorKind, LibraryItem, LibraryStore};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 
@@ -19,6 +19,147 @@ pub fn delete_library_item_owned_assets(
         None => return Ok(None),
     };
 
+    let canonical_root = canonical_library_root(library_root)?;
+    // Validate every asset's namespace before any deletion, including partials
+    // and resume sidecars. Being inside library_root does not prove ownership.
+    let owned_directory = owned_item_directory(item_id)?;
+    for asset in &item.assets {
+        validate_owned_asset_path(&owned_directory, &asset.relative_path)?;
+    }
+    for asset in &item.assets {
+        validate_delete_path(&asset.relative_path)?;
+        for path in asset_file_paths(library_root, &asset.relative_path) {
+            remove_owned_file(library_root, &canonical_root, &path)?;
+        }
+    }
+
+    store.delete(item_id)
+}
+
+/// Removes one extra audio language from a completed item (ADR 0008): its file, transfer
+/// partial, resume sidecar, asset row, and any download of that language that is not
+/// running. A language that only has such a download (it failed) is removed the same way.
+/// The original audio and every other asset are never touched.
+///
+/// Like item deletion, the row outlives the files, so an interrupted removal can be
+/// repeated.
+pub fn delete_library_item_audio_language(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+    track_id: &str,
+) -> Result<(), CoreError> {
+    let item = store
+        .get(item_id)?
+        .ok_or_else(|| not_found("Library item was not found"))?;
+    if !item.completed {
+        return Err(CoreError::new(
+            ErrorKind::InvalidInput,
+            "audio languages can only be removed from a completed item",
+            false,
+        ));
+    }
+    let is_original = track_id == crate::ORIGINAL_AUDIO_ASSET_ID
+        || item.assets.iter().any(|asset| {
+            asset.asset_id == crate::ORIGINAL_AUDIO_ASSET_ID
+                && asset
+                    .audio_label
+                    .as_ref()
+                    .is_some_and(|label| label.track_id == track_id)
+        });
+    if is_original {
+        return Err(CoreError::new(
+            ErrorKind::InvalidInput,
+            "the original audio cannot be removed",
+            false,
+        ));
+    }
+
+    let (targets, kept): (Vec<_>, Vec<_>) = item.assets.iter().partition(|asset| {
+        crate::local_audio_track_identity(asset)
+            .is_some_and(|identity| identity.track_id == track_id)
+    });
+    let downloads: Vec<_> = store
+        .load_download_snapshots()?
+        .into_iter()
+        .filter(|snapshot| {
+            crate::parse_audio_language_job_id(&snapshot.job_id)
+                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
+        })
+        .collect();
+    if targets.is_empty() && downloads.is_empty() {
+        return Err(not_found("Audio language was not found"));
+    }
+    // A running transfer would write its file again, or add it back to the item.
+    if downloads.iter().any(|snapshot| {
+        matches!(
+            snapshot.state,
+            DownloadState::Resolving | DownloadState::Downloading | DownloadState::Verifying
+        )
+    }) {
+        return Err(language_download_busy());
+    }
+
+    let mut relative_paths: Vec<String> = targets
+        .iter()
+        .map(|asset| asset.relative_path.clone())
+        .collect();
+    for snapshot in &downloads {
+        if let Some(planned) = store.planned_asset_paths(&snapshot.job_id)? {
+            relative_paths.extend(planned);
+        }
+    }
+    // Every path is checked before anything is deleted or discarded.
+    let canonical_root = canonical_library_root(library_root)?;
+    let owned_directory = owned_item_directory(item_id)?;
+    let kept: Vec<PathBuf> = kept
+        .iter()
+        .map(|asset| normalized(&asset.relative_path))
+        .collect();
+    let mut files = Vec::new();
+    for relative_path in &relative_paths {
+        validate_owned_asset_path(&owned_directory, relative_path)?;
+        if kept.contains(&normalized(relative_path)) {
+            return Err(CoreError::new(
+                ErrorKind::InvalidInput,
+                "audio language path belongs to another asset of the item",
+                false,
+            ));
+        }
+        for path in asset_file_paths(library_root, relative_path) {
+            owned_parent_exists(library_root, &canonical_root, &path)?;
+            files.push(path);
+        }
+    }
+
+    // The queue row goes first, so no worker can claim a download whose files are going.
+    for snapshot in &downloads {
+        if !store.discard_download_records_if_state(&snapshot.job_id, snapshot.state)? {
+            return Err(language_download_busy());
+        }
+    }
+    for path in &files {
+        remove_owned_file(library_root, &canonical_root, path)?;
+    }
+    for asset in targets {
+        store.delete_asset(item_id, &asset.asset_id)?;
+    }
+    Ok(())
+}
+
+fn not_found(message: &str) -> CoreError {
+    CoreError::new(ErrorKind::MissingAsset, message, false)
+}
+
+fn language_download_busy() -> CoreError {
+    CoreError::new(
+        ErrorKind::InvalidInput,
+        "this audio language is downloading; cancel its download first",
+        true,
+    )
+}
+
+fn canonical_library_root(library_root: &Path) -> Result<PathBuf, CoreError> {
     // The root itself must be an owned directory. Canonicalizing a symbolic
     // link first would redefine an external directory as our deletion boundary.
     // Keep all file/sidecar operations and metadata untouched on invalid roots.
@@ -33,39 +174,38 @@ pub fn delete_library_item_owned_assets(
         Ok(_) => {}
         Err(error) => return Err(delete_io_error(error)),
     }
-    let canonical_root = std::fs::canonicalize(library_root).map_err(delete_io_error)?;
-    // Validate every asset's namespace before any deletion, including partials
-    // and resume sidecars. Being inside library_root does not prove ownership.
-    let owned_directory = owned_item_directory(item_id)?;
-    for asset in &item.assets {
-        validate_delete_path(&asset.relative_path)?;
-        let normalized_path: PathBuf = Path::new(&asset.relative_path)
-            .components()
-            .filter_map(|component| match component {
-                Component::Normal(name) => Some(name),
-                _ => None,
-            })
-            .collect();
-        if !normalized_path.starts_with(&owned_directory) || normalized_path == owned_directory {
-            return Err(CoreError::new(
-                ErrorKind::InvalidInput,
-                "asset path does not belong to the selected library item",
-                false,
-            ));
-        }
-    }
-    for asset in &item.assets {
-        validate_delete_path(&asset.relative_path)?;
-        let asset_path = library_root.join(&asset.relative_path);
-        let partial_path = transfer_partial_path(&asset_path);
-        let resume_path = resume_metadata_path(&partial_path);
+    std::fs::canonicalize(library_root).map_err(delete_io_error)
+}
 
-        remove_owned_file(library_root, &canonical_root, &asset_path)?;
-        remove_owned_file(library_root, &canonical_root, &partial_path)?;
-        remove_owned_file(library_root, &canonical_root, &resume_path)?;
-    }
+fn normalized(relative_path: &str) -> PathBuf {
+    Path::new(relative_path)
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect()
+}
 
-    store.delete(item_id)
+fn validate_owned_asset_path(owned_directory: &Path, relative_path: &str) -> Result<(), CoreError> {
+    validate_delete_path(relative_path)?;
+    let normalized_path = normalized(relative_path);
+    if !normalized_path.starts_with(owned_directory) || normalized_path == owned_directory {
+        return Err(CoreError::new(
+            ErrorKind::InvalidInput,
+            "asset path does not belong to the selected library item",
+            false,
+        ));
+    }
+    Ok(())
+}
+
+/// The asset file, its transfer partial and the partial's resume sidecar.
+fn asset_file_paths(library_root: &Path, relative_path: &str) -> [PathBuf; 3] {
+    let asset_path = library_root.join(relative_path);
+    let partial_path = transfer_partial_path(&asset_path);
+    let resume_path = resume_metadata_path(&partial_path);
+    [asset_path, partial_path, resume_path]
 }
 
 fn owned_item_directory(item_id: &str) -> Result<PathBuf, CoreError> {
@@ -104,6 +244,23 @@ fn remove_owned_file(
     canonical_root: &Path,
     path: &Path,
 ) -> Result<(), CoreError> {
+    if !owned_parent_exists(library_root, canonical_root, path)? {
+        return Ok(());
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(delete_io_error(error)),
+    }
+}
+
+/// Refuses a path whose parent leaves the library or passes through a link. `false` when
+/// the parent does not exist, so there is nothing to delete.
+fn owned_parent_exists(
+    library_root: &Path,
+    canonical_root: &Path,
+    path: &Path,
+) -> Result<bool, CoreError> {
     let Some(parent) = path.parent() else {
         return Err(CoreError::new(
             ErrorKind::InvalidInput,
@@ -133,14 +290,14 @@ fn remove_owned_file(
                     ));
                 }
                 Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
                 Err(err) => return Err(delete_io_error(err)),
             }
         }
     }
     let canonical_parent = match std::fs::canonicalize(parent) {
         Ok(parent) => parent,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(delete_io_error(error)),
     };
     if !canonical_parent.starts_with(canonical_root) {
@@ -157,11 +314,7 @@ fn remove_owned_file(
             false,
         ));
     }
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(delete_io_error(error)),
-    }
+    Ok(true)
 }
 
 fn validate_delete_path(value: &str) -> Result<(), CoreError> {
@@ -219,6 +372,7 @@ mod tests {
             quality_label: "720p".into(),
             assets: vec![
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "video".into(),
                     kind: MediaKind::Video,
                     relative_path: "items/item-1/video.mp4".into(),
@@ -227,6 +381,7 @@ mod tests {
                     mime_type: Some("video/mp4".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "audio".into(),
                     kind: MediaKind::Audio,
                     relative_path: "items/item-1/audio.m4a".into(),
@@ -235,6 +390,7 @@ mod tests {
                     mime_type: Some("audio/mp4".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "z-subtitle".into(),
                     kind: MediaKind::Subtitle,
                     relative_path: "items/item-1/subtitles/en.vtt".into(),
@@ -243,6 +399,7 @@ mod tests {
                     mime_type: Some("text/vtt".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: THUMBNAIL_ASSET_ID.into(),
                     kind: MediaKind::Thumbnail,
                     relative_path: "items/item-1/thumbnails/thumbnail.jpg".into(),

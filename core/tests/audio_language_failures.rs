@@ -2,10 +2,10 @@
 //! download, which can be retried. Runs against a local HTTP server.
 
 use offline_yt_core::{
-    Compatibility, DownloadPlan, DownloadPlanAsset, DownloadState, DurableDownloadWorkItem,
-    DurableDownloadWorkStore, ErrorKind, FfiDownloadControlService, FfiDownloadWorkerService,
-    FfiLibraryPlaybackService, FfiLibraryRemoveService, LibraryStore, MediaKind, QualityChoice,
-    SourceIdentity, ffi_audio_language_download,
+    AudioTrackLabel, Compatibility, DownloadPlan, DownloadPlanAsset, DownloadState,
+    DurableDownloadWorkItem, DurableDownloadWorkStore, ErrorKind, FfiDownloadControlService,
+    FfiDownloadWorkerService, FfiLibraryPlaybackService, FfiLibraryRemoveService, LibraryStore,
+    MediaKind, QualityChoice, SourceIdentity, ffi_audio_language_download,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,8 +45,23 @@ fn serve(french_status: u16) -> Fixture {
     }
 }
 
+fn label(asset_id: &str) -> Option<AudioTrackLabel> {
+    let (language, track_id, display_name) = match asset_id {
+        "audio" => ("ko", "ko.2", "Korean"),
+        "audio:en:en.4" => ("en", "en.4", "English"),
+        "audio:fr:fr.4" => ("fr", "fr.4", "French"),
+        _ => return None,
+    };
+    Some(AudioTrackLabel {
+        language: language.into(),
+        track_id: track_id.into(),
+        display_name: display_name.into(),
+    })
+}
+
 fn asset(fixture: &Fixture, asset_id: &str, kind: MediaKind, file: &str) -> DownloadPlanAsset {
     DownloadPlanAsset {
+        audio_label: label(asset_id),
         asset_id: asset_id.into(),
         kind,
         url: format!("{}/{file}", fixture.address),
@@ -219,6 +234,18 @@ fn a_language_that_fails_for_good_leaves_a_playable_item_and_can_be_retried() {
         .map(|track| track.track_id.as_str())
         .collect();
     assert_eq!(tracks, ["en.4", "fr.4"]);
+    // The name planned for the language survived its failure and retry.
+    let names: Vec<_> = playback.assets[0]
+        .extra_audio_tracks
+        .iter()
+        .map(|track| track.display_name.as_deref())
+        .collect();
+    assert_eq!(names, [Some("English"), Some("French")]);
+    assert_eq!(playback.assets[0].audio_language.as_deref(), Some("ko"));
+    assert_eq!(
+        playback.assets[0].audio_display_name.as_deref(),
+        Some("Korean")
+    );
 }
 
 #[test]
@@ -307,4 +334,187 @@ fn a_failed_video_still_fails_the_whole_download() {
     assert!(result.failed && !result.completed, "{result:?}");
     assert!(setup.library.get(JOB).unwrap().is_none());
     assert!(state_of(&setup.library, FRENCH_JOB).is_none());
+}
+
+fn remove_language(setup: &Setup, track_id: &str) -> offline_yt_core::FfiLibraryRemoveResult {
+    FfiLibraryRemoveService::open(setup.database.clone())
+        .unwrap()
+        .remove_audio_language(
+            setup.root.to_string_lossy().into_owned(),
+            JOB.into(),
+            track_id.into(),
+            true,
+        )
+}
+
+/// The transfer partial and resume sidecar a download of the French file would leave.
+fn french_leftovers(root: &Path) -> [PathBuf; 2] {
+    let directory = root.join("items").join(JOB).join("audio");
+    [
+        directory.join(".fr.4.m4a.partial"),
+        directory.join(".fr.4.m4a.partial.resume.json"),
+    ]
+}
+
+fn write_all(paths: &[PathBuf]) {
+    for path in paths {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"left over").unwrap();
+    }
+}
+
+fn downloaded(french_status: u16) -> (Fixture, Setup) {
+    let fixture = serve(french_status);
+    let setup = queue_dubbed_download(&fixture);
+    assert!(setup.worker.execute_job(JOB.into(), 10_000, 1).completed);
+    (fixture, setup)
+}
+
+#[test]
+fn removing_a_language_deletes_its_files_and_row_and_keeps_the_rest_playable() {
+    let (_fixture, setup) = downloaded(200);
+    write_all(&french_leftovers(&setup.root));
+
+    let removed = remove_language(&setup, "fr.4");
+    assert!(removed.removed, "{removed:?}");
+
+    assert_eq!(
+        asset_ids(&setup.library),
+        ["audio", "audio:en:en.4", "video"]
+    );
+    assert!(!french_file(&setup.root).exists());
+    assert!(french_leftovers(&setup.root).iter().all(|p| !p.exists()));
+    setup
+        .library
+        .validate_item_assets(&setup.root, JOB)
+        .unwrap();
+    let playback = FfiLibraryPlaybackService::open(setup.database.clone())
+        .unwrap()
+        .library_playback_assets();
+    assert!(playback.assets[0].playable);
+    assert_eq!(playback.assets[0].extra_audio_tracks.len(), 1);
+
+    let again = remove_language(&setup, "fr.4");
+    assert_eq!(
+        again.error_message.as_deref(),
+        Some("Audio language was not found")
+    );
+}
+
+#[test]
+fn removing_a_failed_language_discards_its_download_and_partial() {
+    let (_fixture, setup) = downloaded(404);
+    write_all(&french_leftovers(&setup.root));
+
+    let removed = remove_language(&setup, "fr.4");
+    assert!(removed.removed, "{removed:?}");
+
+    assert!(state_of(&setup.library, FRENCH_JOB).is_none());
+    assert!(french_leftovers(&setup.root).iter().all(|p| !p.exists()));
+    assert!(state_of(&setup.library, JOB).is_some());
+    assert_eq!(
+        asset_ids(&setup.library),
+        ["audio", "audio:en:en.4", "video"]
+    );
+}
+
+#[test]
+fn a_language_that_is_downloading_is_not_removed() {
+    let (_fixture, setup) = downloaded(404);
+    write_all(&french_leftovers(&setup.root));
+    let mut running = state_of(&setup.library, FRENCH_JOB).unwrap();
+    running.state = DownloadState::Downloading;
+    setup.library.save_download_snapshot(&running).unwrap();
+
+    let refused = remove_language(&setup, "fr.4");
+    assert!(!refused.removed, "{refused:?}");
+    assert_eq!(state_of(&setup.library, FRENCH_JOB), Some(running));
+    assert!(french_leftovers(&setup.root).iter().all(|p| p.exists()));
+}
+
+#[test]
+fn the_original_unknown_targets_and_unconfirmed_requests_delete_nothing() {
+    let (_fixture, setup) = downloaded(200);
+    // The original by asset id and by track id, other assets, and an unknown track.
+    for (track_id, message) in [
+        ("audio", "the original audio cannot be removed"),
+        ("ko.2", "the original audio cannot be removed"),
+        ("video", "Audio language was not found"),
+        ("de.4", "Audio language was not found"),
+    ] {
+        let refused = remove_language(&setup, track_id);
+        assert!(!refused.removed, "{track_id}");
+        assert_eq!(refused.error_message.as_deref(), Some(message));
+    }
+    let service = FfiLibraryRemoveService::open(setup.database.clone()).unwrap();
+    let root = setup.root.to_string_lossy().into_owned();
+    let unconfirmed = service.remove_audio_language(root.clone(), JOB.into(), "fr.4".into(), false);
+    assert!(unconfirmed.error_message.unwrap().contains("confirmation"));
+    let unknown = service.remove_audio_language(root, "missing".into(), "fr.4".into(), true);
+    assert_eq!(
+        unknown.error_message.as_deref(),
+        Some("Library item was not found")
+    );
+    let error = offline_yt_core::delete_library_item_audio_language(
+        &setup.library,
+        &setup.root,
+        JOB,
+        "de.4",
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::MissingAsset);
+    assert!(!error.retryable);
+
+    assert_eq!(
+        asset_ids(&setup.library),
+        ["audio", "audio:en:en.4", "audio:fr:fr.4", "video"]
+    );
+    setup
+        .library
+        .validate_item_assets(&setup.root, JOB)
+        .unwrap();
+}
+
+#[test]
+fn a_language_path_outside_its_item_or_shared_with_another_asset_is_refused() {
+    let (_fixture, setup) = downloaded(200);
+    let outside = setup.root.join("items/other/fr.4.m4a");
+    write_all(std::slice::from_ref(&outside));
+    let original = setup.root.join("items").join(JOB).join("audio.m4a");
+
+    for path in [
+        "items/other/fr.4.m4a".to_owned(),
+        format!("items/{JOB}/../other/fr.4.m4a"),
+        outside.to_string_lossy().into_owned(),
+        format!("items/{JOB}/audio.m4a"),
+    ] {
+        rusqlite::Connection::open(&setup.database)
+            .unwrap()
+            .execute(
+                "UPDATE assets SET relative_path=?1 WHERE asset_id='audio:fr:fr.4'",
+                [&path],
+            )
+            .unwrap();
+        let refused = remove_language(&setup, "fr.4");
+        assert!(!refused.removed, "{path}: {refused:?}");
+        assert!(outside.exists() && original.exists() && french_file(&setup.root).exists());
+        assert_eq!(asset_ids(&setup.library).len(), 4);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_language_folder_replaced_by_a_link_is_refused() {
+    let (_fixture, setup) = downloaded(404);
+    let outside = tempfile::tempdir().unwrap();
+    let victim = outside.path().join(".fr.4.m4a.partial");
+    std::fs::write(&victim, b"not ours").unwrap();
+    let audio = setup.root.join("items").join(JOB).join("audio");
+    std::fs::remove_dir_all(&audio).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &audio).unwrap();
+
+    let refused = remove_language(&setup, "fr.4");
+    assert!(!refused.removed, "{refused:?}");
+    assert!(victim.exists());
+    assert!(state_of(&setup.library, FRENCH_JOB).is_some());
 }

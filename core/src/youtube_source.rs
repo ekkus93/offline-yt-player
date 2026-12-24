@@ -392,6 +392,8 @@ fn plan_download_assets_from_fresh_media(
         .iter()
         .find(|stream| stream.id == video.format_id)
         .ok_or_else(|| source_changed("Selected YouTube stream URL was absent"))?;
+    // A source with one audio track has no language to name.
+    let several_audio_tracks = has_several_audio_tracks(&fresh);
     let mut assets = vec![asset(
         video_stream,
         "video",
@@ -440,12 +442,14 @@ fn plan_download_assets_from_fresh_media(
             .iter()
             .find(|stream| stream.id == audio.format_id)
             .ok_or_else(|| source_changed("Selected YouTube audio URL was absent"))?;
-        assets.push(asset(
+        let mut original = asset(
             audio_stream,
             crate::ORIGINAL_AUDIO_ASSET_ID,
             MediaKind::Audio,
             &media.source.media_id,
-        )?);
+        )?;
+        original.audio_label = audio_label(audio).filter(|_| several_audio_tracks);
+        assets.push(original);
         let mut planned_tracks: Vec<&str> = Vec::new();
         for requested in extra_audio_track_ids {
             if planned_tracks.contains(&requested.as_str()) {
@@ -494,12 +498,10 @@ fn plan_download_assets_from_fresh_media(
                 .as_ref()
                 .and_then(|audio| audio.language.as_deref())
                 .unwrap_or(requested.as_str());
-            assets.push(extra_audio_asset(
-                extra_stream,
-                language,
-                requested,
-                &media.source.media_id,
-            )?);
+            let mut planned =
+                extra_audio_asset(extra_stream, language, requested, &media.source.media_id)?;
+            planned.audio_label = audio_label(extra);
+            assets.push(planned);
             planned_tracks.push(requested.as_str());
         }
     } else if !extra_audio_track_ids.is_empty() {
@@ -549,6 +551,36 @@ fn plan_download_assets_from_fresh_media(
     })
 }
 
+fn has_several_audio_tracks(media: &MediaInfo) -> bool {
+    let mut track_ids = media
+        .formats
+        .iter()
+        .filter(|format| format.role == StreamRole::AudioOnly)
+        .map(|format| {
+            format
+                .audio
+                .as_ref()
+                .and_then(|audio| audio.track.as_ref())
+                .map(|track| track.track_id.as_str())
+        });
+    let first = track_ids.next();
+    track_ids.any(|track_id| Some(track_id) != first)
+}
+
+fn audio_label(format: &crate::MediaFormat) -> Option<crate::AudioTrackLabel> {
+    let audio = format.audio.as_ref()?;
+    let track = audio.track.as_ref()?;
+    Some(crate::AudioTrackLabel {
+        // The same fallback the track list shows when the source states no language.
+        language: audio
+            .language
+            .clone()
+            .unwrap_or_else(|| track.track_id.clone()),
+        track_id: track.track_id.clone(),
+        display_name: track.display_name.clone(),
+    })
+}
+
 fn asset(
     stream: &ExtractedStream,
     asset_id: &str,
@@ -561,6 +593,7 @@ fn asset(
         _ => "bin",
     };
     Ok(DownloadPlanAsset {
+        audio_label: None,
         asset_id: asset_id.to_owned(),
         kind,
         url: stream.url.clone(),
@@ -584,6 +617,7 @@ fn extra_audio_asset(
         _ => "bin",
     };
     Ok(DownloadPlanAsset {
+        audio_label: None,
         asset_id: crate::extra_audio_asset_id(language, track_id),
         kind: MediaKind::Audio,
         url: stream.url.clone(),

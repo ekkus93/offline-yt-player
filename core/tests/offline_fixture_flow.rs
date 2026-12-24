@@ -178,6 +178,7 @@ fn deterministic_fixture_flow_survives_restart_and_reconstructs_offline() {
     assert_eq!(fs::read(&final_path).unwrap(), media_bytes);
 
     let local_asset = LocalAsset {
+        audio_label: None,
         asset_id: plan_asset.asset_id.clone(),
         kind: plan_asset.kind,
         relative_path: transfer.relative_path.clone(),

@@ -151,6 +151,7 @@ mod tests {
             quality_label: "720p".into(),
             assets: vec![
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "combined".into(),
                     kind: MediaKind::Video,
                     relative_path: "items/item-1/video.mp4".into(),
@@ -159,6 +160,7 @@ mod tests {
                     mime_type: Some("video/mp4".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "subtitle:en:human-en".into(),
                     kind: MediaKind::Subtitle,
                     relative_path: "items/item-1/subtitles/en.vtt".into(),
@@ -167,6 +169,7 @@ mod tests {
                     mime_type: Some("text/vtt".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "subtitle:bad".into(),
                     kind: MediaKind::Subtitle,
                     relative_path: "../outside.vtt".into(),

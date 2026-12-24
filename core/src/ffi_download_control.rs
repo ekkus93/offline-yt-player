@@ -462,6 +462,7 @@ mod stale_control_tests {
                     compatibility: crate::Compatibility::Preferred,
                 },
                 assets: vec![crate::DownloadPlanAsset {
+                    audio_label: None,
                     asset_id: "video".into(),
                     kind: crate::MediaKind::Video,
                     url: "http://127.0.0.1/fixture".into(),

@@ -946,6 +946,54 @@ fn a_plan_holds_the_original_plus_the_chosen_languages() {
     for asset in &plan.assets {
         crate::validate_relative_library_path(&asset.relative_path).unwrap();
     }
+
+    let labels: Vec<_> = plan
+        .assets
+        .iter()
+        .map(|asset| {
+            asset.audio_label.as_ref().map(|label| {
+                (
+                    label.language.as_str(),
+                    label.track_id.as_str(),
+                    label.display_name.as_str(),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        vec![
+            None,
+            Some(("en", "en.4", "English")),
+            Some(("fr", "fr.4", "French")),
+            Some(("es", "es.4", "Spanish")),
+        ]
+    );
+}
+
+#[test]
+fn a_source_with_one_audio_track_plans_no_audio_label() {
+    let player = dubbed_player(&[(
+        "https://media.example/a-en",
+        "en.4",
+        "English original",
+        true,
+    )]);
+    let extracted = parse_player(&player).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    let choice = curate_quality_choices(&media).remove(0);
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice,
+        url,
+        &extracted,
+        PlanSelection::default(),
+    )
+    .unwrap();
+    assert_eq!(plan.assets.len(), 2);
+    assert!(plan.assets.iter().all(|asset| asset.audio_label.is_none()));
 }
 
 #[test]

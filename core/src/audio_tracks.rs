@@ -233,6 +233,7 @@ mod tests {
     #[test]
     fn extra_audio_asset_ids_round_trip_and_the_original_has_no_track_identity() {
         let asset = |id: &str, kind| LocalAsset {
+            audio_label: None,
             asset_id: id.into(),
             kind,
             relative_path: "items/one/audio/en.4.m4a".into(),

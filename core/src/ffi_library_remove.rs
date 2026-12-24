@@ -1,4 +1,6 @@
-use crate::{CoreError, LibraryStore, delete_library_item_owned_assets};
+use crate::{
+    CoreError, LibraryStore, delete_library_item_audio_language, delete_library_item_owned_assets,
+};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -64,6 +66,39 @@ impl FfiLibraryRemoveService {
             },
         }
     }
+
+    /// Removes one extra audio language from an item; the item itself stays.
+    pub fn remove_audio_language(
+        &self,
+        library_root: String,
+        item_id: String,
+        track_id: String,
+        confirmed: bool,
+    ) -> FfiLibraryRemoveResult {
+        let outcome = if confirmed {
+            delete_library_item_audio_language(
+                &self.library,
+                Path::new(&library_root),
+                &item_id,
+                &track_id,
+            )
+            .map_err(|error| error.message)
+        } else {
+            Err("Destructive audio language removal requires explicit confirmation".into())
+        };
+        match outcome {
+            Ok(()) => FfiLibraryRemoveResult {
+                removed: true,
+                item_id: Some(item_id),
+                error_message: None,
+            },
+            Err(message) => FfiLibraryRemoveResult {
+                removed: false,
+                item_id: None,
+                error_message: Some(message),
+            },
+        }
+    }
 }
 
 fn remove_item(
@@ -112,6 +147,7 @@ mod tests {
             quality_label: "720p".into(),
             assets: vec![
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "video".into(),
                     kind: MediaKind::Video,
                     relative_path: "items/item-1/video.mp4".into(),
@@ -120,6 +156,7 @@ mod tests {
                     mime_type: Some("video/mp4".into()),
                 },
                 LocalAsset {
+                    audio_label: None,
                     asset_id: "subtitle".into(),
                     kind: MediaKind::Subtitle,
                     relative_path: "items/item-1/subtitles/en.vtt".into(),

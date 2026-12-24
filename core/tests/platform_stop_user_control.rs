@@ -44,6 +44,7 @@ fn work(job_id: &str, url: String, size: usize) -> DownloadWorkItem {
                 compatibility: Compatibility::Preferred,
             },
             assets: vec![DownloadPlanAsset {
+                audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,
                 url,

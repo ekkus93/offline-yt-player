@@ -433,6 +433,7 @@ mod tests {
             .stage_asset(
                 "staged-only",
                 &LocalAsset {
+                    audio_label: None,
                     asset_id: "video".into(),
                     kind: MediaKind::Video,
                     relative_path: "staged/video.mp4.partial".into(),
@@ -471,6 +472,7 @@ mod tests {
             duration_ms: None,
             quality_label: "fixture".into(),
             assets: vec![LocalAsset {
+                audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,
                 relative_path: "media/missing.mp4".into(),
@@ -583,6 +585,7 @@ mod tests {
                 compatibility: Compatibility::Preferred,
             },
             assets: vec![DownloadPlanAsset {
+                audio_label: None,
                 asset_id: "combined".into(),
                 kind: MediaKind::Video,
                 url: format!("https://fixture.invalid/{job_id}.mp4"),
@@ -682,6 +685,7 @@ mod tests {
                 .save_download_snapshot(&snapshot("retry-wait", DownloadState::RetryWait))
                 .unwrap();
             let staged = LocalAsset {
+                audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,
                 relative_path: "items/item-1/video.mp4.partial".into(),

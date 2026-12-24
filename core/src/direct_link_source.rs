@@ -337,6 +337,7 @@ impl MediaSource for DirectLinkSource {
                 duration_ms: media.duration_ms,
                 quality: original_choice(format),
                 assets: vec![DownloadPlanAsset {
+                    audio_label: None,
                     asset_id: if media_type.audio_only {
                         "audio"
                     } else {

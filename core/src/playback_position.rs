@@ -71,6 +71,7 @@ mod tests {
             duration_ms: Some(60_000),
             quality_label: "720p".into(),
             assets: vec![LocalAsset {
+                audio_label: None,
                 asset_id: "combined".into(),
                 kind: MediaKind::Video,
                 relative_path: "items/item-1/video.mp4".into(),

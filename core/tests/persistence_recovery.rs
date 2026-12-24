@@ -14,6 +14,7 @@ fn item() -> LibraryItem {
         duration_ms: Some(30_000),
         quality_label: "720p".into(),
         assets: vec![LocalAsset {
+            audio_label: None,
             asset_id: "combined".into(),
             kind: MediaKind::Video,
             relative_path: "items/item-restart/video.mp4".into(),

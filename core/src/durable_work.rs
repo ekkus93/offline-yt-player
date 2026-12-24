@@ -291,6 +291,7 @@ mod tests {
                     compatibility: Compatibility::Preferred,
                 },
                 assets: vec![DownloadPlanAsset {
+                    audio_label: None,
                     asset_id: "video".into(),
                     kind: MediaKind::Video,
                     url: "http://127.0.0.1/fixture".into(),

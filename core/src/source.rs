@@ -241,6 +241,7 @@ impl MediaSource for DirectFixtureSource {
                     compatibility: crate::domain::Compatibility::Preferred,
                 },
                 assets: vec![DownloadPlanAsset {
+                    audio_label: None,
                     asset_id: "combined".into(),
                     kind: MediaKind::Video,
                     url: fixture.media_url.clone(),

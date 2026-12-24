@@ -14,6 +14,7 @@ fn item(completed: bool) -> LibraryItem {
         duration_ms: Some(60_000),
         quality_label: "720p".into(),
         assets: vec![LocalAsset {
+            audio_label: None,
             asset_id: "combined".into(),
             kind: MediaKind::Video,
             relative_path: "items/item-1/video.mp4".into(),
@@ -1023,4 +1024,74 @@ fn discarding_a_download_record_requires_the_state_that_was_checked() {
     );
     assert!(store.load_download_snapshots().unwrap().is_empty());
     assert_eq!(store.retry_budget_offset("job").unwrap(), 0);
+}
+
+/// Turns a current database back into the version 1 layout, as an earlier build left it.
+fn downgrade_to_version_1(path: &std::path::Path) {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute_batch(
+            "ALTER TABLE assets DROP COLUMN audio_language;
+             ALTER TABLE assets DROP COLUMN audio_track_id;
+             ALTER TABLE assets DROP COLUMN audio_display_name;
+             UPDATE schema_meta SET version=1 WHERE id=1;",
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_version_1_database_migrates_and_its_items_load_without_audio_names() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v1.sqlite3");
+    let stored = item(true);
+    LibraryStore::open(&path)
+        .unwrap()
+        .promote_completed("job-1", &stored)
+        .unwrap();
+    downgrade_to_version_1(&path);
+
+    let store = LibraryStore::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.get("item-1").unwrap(), Some(stored.clone()));
+
+    // The migrated table keeps names from now on.
+    let mut labeled = stored;
+    labeled.assets[0].audio_label = Some(crate::AudioTrackLabel {
+        language: "ko".into(),
+        track_id: "ko.2".into(),
+        display_name: "Korean".into(),
+    });
+    store.promote_completed("job-1", &labeled).unwrap();
+    drop(store);
+    let reopened = LibraryStore::open(&path).unwrap();
+    assert_eq!(reopened.get("item-1").unwrap(), Some(labeled));
+}
+
+#[test]
+fn a_failed_audio_name_migration_rolls_back_every_column() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v1-conflict.sqlite3");
+    drop(LibraryStore::open(&path).unwrap());
+    downgrade_to_version_1(&path);
+    // The last column already exists, so the migration fails after adding the others.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("ALTER TABLE assets ADD COLUMN audio_display_name TEXT;")
+        .unwrap();
+
+    assert_eq!(
+        LibraryStore::open(&path).unwrap_err().kind,
+        ErrorKind::Persistence
+    );
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let (version, added): (i64, i64) = connection
+        .query_row(
+            "SELECT (SELECT version FROM schema_meta WHERE id=1),
+                    (SELECT COUNT(*) FROM pragma_table_info('assets')
+                     WHERE name IN ('audio_language', 'audio_track_id'))",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((version, added), (1, 0));
 }

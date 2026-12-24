@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::AudioTrackLabel;
 
 pub(super) fn escape_like(value: &str) -> String {
     value
@@ -71,8 +72,9 @@ pub(super) fn insert_asset(
 ) -> Result<(), CoreError> {
     transaction
         .execute(
-            "INSERT INTO assets(item_id, asset_id, kind_json, relative_path, bytes, sha256, mime_type)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO assets(item_id, asset_id, kind_json, relative_path, bytes, sha256, mime_type,
+                 audio_language, audio_track_id, audio_display_name)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 item_id,
                 asset.asset_id,
@@ -80,7 +82,10 @@ pub(super) fn insert_asset(
                 asset.relative_path,
                 to_i64(asset.bytes)?,
                 asset.sha256,
-                asset.mime_type
+                asset.mime_type,
+                asset.audio_label.as_ref().map(|label| &label.language),
+                asset.audio_label.as_ref().map(|label| &label.track_id),
+                asset.audio_label.as_ref().map(|label| &label.display_name)
             ],
         )
         .map_err(db_error)?;
@@ -132,7 +137,8 @@ pub(super) fn load_assets(
 ) -> Result<Vec<LocalAsset>, CoreError> {
     let mut statement = connection
         .prepare(
-            "SELECT asset_id, kind_json, relative_path, bytes, sha256, mime_type
+            "SELECT asset_id, kind_json, relative_path, bytes, sha256, mime_type,
+                    audio_language, audio_track_id, audio_display_name
              FROM assets WHERE item_id=?1 ORDER BY asset_id",
         )
         .map_err(db_error)?;
@@ -153,6 +159,14 @@ pub(super) fn load_assets(
                 bytes: from_i64(row.get(3)?)?,
                 sha256: row.get(4)?,
                 mime_type: row.get(5)?,
+                audio_label: match (row.get(6)?, row.get(7)?, row.get(8)?) {
+                    (Some(language), Some(track_id), Some(display_name)) => Some(AudioTrackLabel {
+                        language,
+                        track_id,
+                        display_name,
+                    }),
+                    _ => None,
+                },
             })
         })
         .map_err(db_error)?;

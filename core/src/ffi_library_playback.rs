@@ -20,6 +20,9 @@ pub struct FfiLibraryPlaybackAudioTrack {
     pub relative_path: String,
     pub language: String,
     pub track_id: String,
+    /// The source's name for the track; absent for items stored before names were kept.
+    #[uniffi(default = None)]
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -35,6 +38,11 @@ pub struct FfiLibraryPlaybackAsset {
     pub thumbnail_relative_path: Option<String>,
     /// Managed bytes for the item; same definition as `FfiLibraryDetails::total_bytes`.
     pub total_bytes: u64,
+    /// Language of the original audio file, when the source offered several tracks.
+    #[uniffi(default = None)]
+    pub audio_language: Option<String>,
+    #[uniffi(default = None)]
+    pub audio_display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -131,12 +139,18 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
                     relative_path: asset.relative_path.clone(),
                     language: identity.language,
                     track_id: identity.track_id,
+                    display_name: asset
+                        .audio_label
+                        .as_ref()
+                        .map(|label| label.display_name.clone()),
                 })
             })
             .collect()
     } else {
         Vec::new()
     };
+
+    let original_label = audio.and_then(|asset| asset.audio_label.as_ref());
 
     FfiLibraryPlaybackAsset {
         item_id: item.item_id.clone(),
@@ -152,6 +166,8 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         unavailable_reason: None,
         thumbnail_relative_path: thumbnail_path(item),
         total_bytes: total_bytes(item),
+        audio_language: original_label.map(|label| label.language.clone()),
+        audio_display_name: original_label.map(|label| label.display_name.clone()),
     }
 }
 
@@ -166,6 +182,8 @@ fn unavailable(item: &LibraryItem, reason: &str) -> FfiLibraryPlaybackAsset {
         unavailable_reason: Some(reason.into()),
         thumbnail_relative_path: thumbnail_path(item),
         total_bytes: total_bytes(item),
+        audio_language: None,
+        audio_display_name: None,
     }
 }
 
@@ -200,6 +218,7 @@ mod tests {
 
     fn asset(id: &str, kind: MediaKind, path: &str) -> LocalAsset {
         LocalAsset {
+            audio_label: None,
             asset_id: id.into(),
             kind,
             relative_path: path.into(),
@@ -233,6 +252,7 @@ mod tests {
         assert_eq!(
             descriptor.extra_audio_tracks,
             vec![FfiLibraryPlaybackAudioTrack {
+                display_name: None,
                 relative_path: "items/item-1/audio/en.4.m4a".into(),
                 language: "en".into(),
                 track_id: "en.4".into(),

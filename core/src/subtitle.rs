@@ -77,6 +77,7 @@ pub fn subtitle_download_asset(
     crate::validate_http_url(url)?;
     let plan = subtitle_asset_plan(item_id, track)?;
     Ok(DownloadPlanAsset {
+        audio_label: None,
         asset_id: format!("subtitle:{}:{}", plan.language, plan.track_id),
         kind: MediaKind::Subtitle,
         url: url.to_owned(),
@@ -270,6 +271,7 @@ mod tests {
     #[test]
     fn derives_persisted_subtitle_identity_from_asset_id_and_mime() {
         let subtitle = LocalAsset {
+            audio_label: None,
             asset_id: "subtitle:en:human-en".into(),
             kind: MediaKind::Subtitle,
             relative_path: "items/item/subtitles/en.vtt".into(),
@@ -291,6 +293,7 @@ mod tests {
     #[test]
     fn local_playback_discovers_only_safe_supported_subtitle_assets() {
         let subtitle = LocalAsset {
+            audio_label: None,
             asset_id: "subtitle:en:human-en".into(),
             kind: MediaKind::Subtitle,
             relative_path: "items/item/subtitles/en.vtt".into(),
@@ -299,6 +302,7 @@ mod tests {
             mime_type: Some("text/vtt".into()),
         };
         let unsafe_subtitle = LocalAsset {
+            audio_label: None,
             asset_id: "subtitle:bad".into(),
             kind: MediaKind::Subtitle,
             relative_path: "../outside.vtt".into(),
@@ -307,6 +311,7 @@ mod tests {
             mime_type: Some("text/vtt".into()),
         };
         let unsupported_subtitle = LocalAsset {
+            audio_label: None,
             asset_id: "subtitle:ass".into(),
             kind: MediaKind::Subtitle,
             relative_path: "items/item/subtitles/en.ass".into(),

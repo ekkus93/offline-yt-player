@@ -1,7 +1,7 @@
 use crate::domain::{CoreError, ErrorKind, LibraryItem, LocalAsset, SourceIdentity};
 use crate::events::DurableDownloadSnapshot;
 use crate::state::DownloadState;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -14,7 +14,7 @@ mod tests;
 pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
 use rows::*;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 fn has_playable_media_asset(item: &LibraryItem) -> bool {
     item.assets.iter().any(|asset| {
@@ -23,6 +23,30 @@ fn has_playable_media_asset(item: &LibraryItem) -> bool {
             crate::domain::MediaKind::Video | crate::domain::MediaKind::Audio
         )
     })
+}
+
+/// Version 2: the audio track names of a stored file. Existing rows stay NULL.
+fn add_audio_label_columns(connection: &Connection) -> Result<(), CoreError> {
+    let transaction =
+        Transaction::new_unchecked(connection, TransactionBehavior::Immediate).map_err(db_error)?;
+    // Read again under the write lock: several services open the same database, and
+    // adding a column twice fails.
+    let version: i64 = transaction
+        .query_row("SELECT version FROM schema_meta WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .map_err(db_error)?;
+    if version < 2 {
+        transaction
+            .execute_batch(
+                "ALTER TABLE assets ADD COLUMN audio_language TEXT;
+                 ALTER TABLE assets ADD COLUMN audio_track_id TEXT;
+                 ALTER TABLE assets ADD COLUMN audio_display_name TEXT;
+                 UPDATE schema_meta SET version=2 WHERE id=1;",
+            )
+            .map_err(db_error)?;
+    }
+    transaction.commit().map_err(db_error)
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +156,9 @@ impl LibraryStore {
                      COMMIT;",
                 )
                 .map_err(db_error)?;
+        }
+        if version < 2 {
+            add_audio_label_columns(&connection)?;
         }
         // Additive and version-neutral: an older build ignores this table, so installing
         // it over a newer database still opens. `attempt` stays a monotonic claim fence;
@@ -373,6 +400,18 @@ impl LibraryStore {
                 .map_err(db_error)?;
         }
         Ok(item)
+    }
+
+    /// Removes one asset row. Callers delete the file first, so an interruption leaves
+    /// a row that can be removed again instead of a file nothing owns.
+    pub(crate) fn delete_asset(&self, item_id: &str, asset_id: &str) -> Result<(), CoreError> {
+        self.connection()?
+            .execute(
+                "DELETE FROM assets WHERE item_id=?1 AND asset_id=?2",
+                params![item_id, asset_id],
+            )
+            .map_err(db_error)?;
+        Ok(())
     }
 
     pub fn validate_item_assets(
