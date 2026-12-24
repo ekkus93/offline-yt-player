@@ -103,12 +103,12 @@ class SettingsPagesRuntimeInstrumentedTest {
 
         compose.onNodeWithText("Theme: System").performClick()
         compose.onNodeWithText("Theme: Light").assertIsDisplayed()
-        compose.onNodeWithText("Library layout: List").performClick()
-        compose.onNodeWithText("Library layout: Grid").assertIsDisplayed()
+        compose.onNodeWithText("Library layout: Grid").performClick()
+        compose.onNodeWithText("Library layout: List").assertIsDisplayed()
 
         val reopened = reopenedSnapshot()
         assertEquals(AppearanceSetting.Light, reopened.appearance)
-        assertEquals(LibraryLayoutSetting.Grid, reopened.libraryLayout)
+        assertEquals(LibraryLayoutSetting.List, reopened.libraryLayout)
     }
 
     private fun showPage(section: SettingsSection) {

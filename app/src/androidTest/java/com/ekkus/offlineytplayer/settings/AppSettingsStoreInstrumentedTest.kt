@@ -78,7 +78,7 @@ class AppSettingsStoreInstrumentedTest {
         SharedPreferencesAppSettingsStore.open(context).use { store ->
             val snapshot = store.snapshot()
             assertEquals(AppearanceSetting.System, snapshot.appearance)
-            assertEquals(LibraryLayoutSetting.List, snapshot.libraryLayout)
+            assertEquals(LibraryLayoutSetting.Grid, snapshot.libraryLayout)
             assertEquals(1, snapshot.maxConcurrentDownloads)
         }
     }

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,21 +24,14 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -95,19 +91,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SegmentedButton
@@ -227,30 +218,33 @@ internal fun OfflineYTPlayerApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun FixedRegionScaffold(title: String, destination: AppDestination, onDestinationSelected: (AppDestination) -> Unit, downloadsAttention: Int = 0, content: @Composable (PaddingValues) -> Unit) { Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing, topBar = { if (destination == AppDestination.Settings) TopAppBar(title = { Text(title) }) }, bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) { AppDestination.entries.forEach { item -> NavigationBarItem(selected = destination == item, onClick = { onDestinationSelected(item) }, icon = { DestinationIcon(item, selected = destination == item, attention = if (item == AppDestination.Downloads) downloadsAttention else 0) }, label = { Text(item.label, style = MaterialTheme.typography.labelMedium, fontSize = navLabelFontSize(), fontWeight = if (destination == item) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }) } } }, content = content) }
-
-/** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
-@Composable private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int) {
-    val icon = @Composable { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = item.accessibilityLabel) }
-    if (attention <= 0) {
-        icon()
-        return
-    }
-    val description = if (attention == 1) "1 download needs attention" else "$attention downloads need attention"
-    BadgedBox(
-        badge = {
-            Badge(Modifier.clearAndSetSemantics { contentDescription = description }) {
-                Text(if (attention > 9) "9+" else "$attention")
+@Composable
+internal fun FixedRegionScaffold(
+    title: String,
+    destination: AppDestination,
+    onDestinationSelected: (AppDestination) -> Unit,
+    downloadsAttention: Int = 0,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            // The other destinations draw their own title as part of the screen.
+            if (destination == AppDestination.Settings) {
+                ProgramScreenTitle(
+                    title,
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(start = 24.dp, end = 24.dp, top = 20.dp),
+                )
             }
         },
-    ) { icon() }
+        bottomBar = { ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
+        content = content,
+    )
 }
 
 @Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, downloadSchedulerStarting: Boolean, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
-
-/** labelMedium size, but never larger than 13 dp on screen, so "Downloads" fits a 320 dp bar at large font scales. */
-@Composable
-private fun navLabelFontSize(): TextUnit {
-    val base = MaterialTheme.typography.labelMedium.fontSize
-    return with(LocalDensity.current) { minOf(base.toDp().value, 13f).dp.toSp() }
-}

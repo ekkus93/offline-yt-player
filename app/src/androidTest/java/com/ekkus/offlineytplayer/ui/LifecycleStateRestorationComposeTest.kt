@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,6 +32,7 @@ class LifecycleStateRestorationComposeTest {
             )
         }
 
+        compose.onNodeWithContentDescription("Search your library").performClick()
         compose.onNodeWithText("Search your library").performTextInput("Alpha")
         compose.onNodeWithText("Alpha fixture").assertIsDisplayed()
         compose.onNodeWithText("Beta fixture").assertDoesNotExist()

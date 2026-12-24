@@ -171,7 +171,7 @@ class SharedPreferencesAppSettingsStoreTest {
         prefs.seed("appearance.theme", "Sepia")
         prefs.seed("appearance.library_layout", "")
         assertEquals(AppearanceSetting.System, store().snapshot().appearance)
-        assertEquals(LibraryLayoutSetting.List, store().snapshot().libraryLayout)
+        assertEquals(LibraryLayoutSetting.Grid, store().snapshot().libraryLayout)
 
         // Enum lookup is case-sensitive.
         prefs.seed("appearance.theme", "dark")

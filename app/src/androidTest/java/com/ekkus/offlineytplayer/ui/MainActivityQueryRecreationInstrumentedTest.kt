@@ -1,6 +1,12 @@
 package com.ekkus.offlineytplayer.ui
 
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.ekkus.offlineytplayer.downloads.Rmd1501AndroidRuntimeFixtureInstrumentedTest
+import org.junit.Before
+import org.junit.After
+import androidx.test.core.app.ActivityScenario
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,20 +21,36 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class MainActivityQueryRecreationInstrumentedTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createEmptyComposeRule()
+
+    // Search is offered once the Library holds a video, so one is downloaded first, with the
+    // deterministic local fixture of RMD-1501 (no live network).
+    private val fixture = Rmd1501AndroidRuntimeFixtureInstrumentedTest()
+
+    @Before
+    fun seedOneVideo() {
+        fixture.cleanRuntimeState()
+        fixture.generatedWorkerExecutesDeterministicFixtureIntoCompletedLibraryState()
+    }
+
+    @After
+    fun removeSeededVideo() = fixture.cleanRuntimeState()
 
     @Test
     fun realActivityRecreationRestoresLibrarySearchDraft() {
-        compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Search your library").assertExists() }.isSuccess
-        }
-        compose.onNodeWithText("Search your library").performTextInput("Alpha")
-        compose.onNodeWithText("Alpha").assertExists()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(15_000) {
+                runCatching { compose.onNodeWithContentDescription("Search your library").assertExists() }.isSuccess
+            }
+            compose.onNodeWithContentDescription("Search your library").performClick()
+            compose.onNodeWithText("Search your library").performTextInput("RMD")
+            compose.onNodeWithText("RMD").assertExists()
 
-        compose.activityRule.scenario.recreate()
-        compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Alpha").assertExists() }.isSuccess
+            scenario.recreate()
+            compose.waitUntil(15_000) {
+                runCatching { compose.onNodeWithText("RMD").assertExists() }.isSuccess
+            }
+            compose.onNodeWithText("RMD").assertExists()
         }
-        compose.onNodeWithText("Alpha").assertExists()
     }
 }

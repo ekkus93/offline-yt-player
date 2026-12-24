@@ -128,7 +128,7 @@ class ProductionComposeBehaviorTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("No offline videos yet").assertIsDisplayed()
+        compose.onNodeWithText("Nothing saved yet").assertIsDisplayed()
         compose.onNodeWithText("Add video").assertIsDisplayed()
 
         compose.runOnIdle {
@@ -266,7 +266,7 @@ class ProductionComposeBehaviorTest {
         }
 
         // A partly watched item appears in both the Continue watching card and the list.
-        compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Continue at 0:12", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
         compose.libraryPlay().performClick()
         compose.onNodeWithText("Fixture playable").assertIsDisplayed()
@@ -277,7 +277,7 @@ class ProductionComposeBehaviorTest {
         compose.onNodeWithContentDescription("Subtitles").assertIsDisplayed()
         compose.onNodeWithContentDescription("Audio").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Continue at 0:12", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Fixture playable")[0].assertIsDisplayed()
     }
 
@@ -341,8 +341,8 @@ class ProductionComposeBehaviorTest {
         settingsButton("Appearance").performClick()
         compose.onNodeWithText("Theme: System").performClick()
         compose.onNodeWithText("Theme: Light").assertIsDisplayed()
-        compose.onNodeWithText("Library layout: List").performClick()
-        compose.onNodeWithText("Library layout: Grid").assertIsDisplayed()
+        compose.onNodeWithText("Library layout: Grid").performClick()
+        compose.onNodeWithText("Library layout: List").assertIsDisplayed()
     }
 
     @Test

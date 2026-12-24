@@ -68,7 +68,7 @@ class ProductionComposeGoldenTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("No offline videos yet").assertIsDisplayed()
+        compose.onNodeWithText("Nothing saved yet").assertIsDisplayed()
         assertGolden("library_empty")
     }
 
@@ -114,7 +114,7 @@ class ProductionComposeGoldenTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("Continue watching", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Continue,", substring = true).assertIsDisplayed()
         awaitLibraryThumbnails()
         assertGolden(name)
     }

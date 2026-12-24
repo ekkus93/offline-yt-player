@@ -70,7 +70,7 @@ object AppSettingsDefaults {
     const val RememberPlaybackPosition = true
     const val PlaybackSpeed = 1.0f
     val Appearance = AppearanceSetting.System
-    val LibraryLayout = LibraryLayoutSetting.List
+    val LibraryLayout = LibraryLayoutSetting.Grid
 }
 
 const val APP_SETTINGS_SCHEMA_VERSION = 1

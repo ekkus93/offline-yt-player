@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.activity.OnBackPressedDispatcher
@@ -12,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -67,23 +69,7 @@ class ProductionComposeLayoutAccessibilityTest {
     }
 
     @Test
-    fun compact_library_keeps_fixed_primary_actions_visible_without_horizontal_scroll() {
-        setQualificationContent {
-            LibraryScreen(
-                onAdd = {},
-                onPlay = {},
-                state = LibraryScreenState.Ready(emptyList()),
-                settings = lightSettings,
-            
-                onUpdateSettings = {},
-                onQueryChanged = {},
-            )
-        }
-
-        assertInsideRoot(compose.onNodeWithText("Search your library"))
-        assertInsideRoot(compose.onNodeWithContentDescription("Show as grid"))
-        assertInsideRoot(compose.onNodeWithText("Add video"))
-    }
+    fun compact_library_keeps_fixed_primary_actions_visible_without_horizontal_scroll() = assertLibraryActionsVisible(1.0f)
 
     @Test
     fun compact_add_and_resolved_setup_keep_primary_actions_reachable() {
@@ -178,20 +164,47 @@ class ProductionComposeLayoutAccessibilityTest {
     }
 
     @Test
-    fun large_text_keeps_library_primary_actions_visible() {
-        setQualificationContent(fontScale = 1.30f) {
+    fun large_text_keeps_library_primary_actions_visible() = assertLibraryActionsVisible(1.30f)
+
+    // The empty Library offers "Add video"; search and the layout switch need videos.
+    private fun assertLibraryActionsVisible(fontScale: Float) {
+        val state = mutableStateOf<LibraryScreenState>(LibraryScreenState.Ready(emptyList()))
+        setQualificationContent(fontScale = fontScale) {
             LibraryScreen(
                 onAdd = {},
                 onPlay = {},
-                state = LibraryScreenState.Ready(emptyList()),
+                state = state.value,
                 settings = lightSettings,
-            
                 onUpdateSettings = {},
                 onQueryChanged = {},
             )
         }
-        assertInsideRoot(compose.onNodeWithContentDescription("Show as grid"))
         assertInsideRoot(compose.onNodeWithText("Add video"))
+        compose.runOnIdle { state.value = LibraryScreenState.Ready(listOf(LibraryRowModel("one", "One video", "720p"))) }
+        assertInsideRoot(compose.onNodeWithContentDescription("Search your library"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Show as list"))
+        assertMinimumTouchTarget(compose.onNodeWithContentDescription("Search your library"))
+        assertMinimumTouchTarget(compose.onNodeWithContentDescription("Show as list"))
+    }
+
+    @Test
+    fun largest_text_navigation_names_only_the_current_destination() {
+        setQualificationContent(fontScale = 2.0f) {
+            OfflineYTPlayerApp(
+                libraryState = LibraryScreenState.Ready(emptyList()),
+                settingsSnapshot = lightSettings,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+        listOf("Downloads", "Add", "Settings").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        listOf("Open offline library", "Open downloads", "Add a video", "Open settings").forEach { description ->
+            assertInsideRoot(compose.onNodeWithContentDescription(description, useUnmergedTree = true))
+        }
+        assertInsideRoot(compose.onNodeWithText("Add video"))
+        compose.onNodeWithContentDescription("Open downloads").performClick()
+        compose.onNodeWithContentDescription("Open downloads").assert(hasText("Downloads"))
+        compose.onNodeWithText("Library").assertDoesNotExist()
     }
 
     @Test
@@ -288,7 +301,9 @@ class ProductionComposeLayoutAccessibilityTest {
             compose.onNodeWithContentDescription(description, useUnmergedTree = true).assertExists()
         }
         assertMinimumTouchTarget(compose.onNodeWithText("Add video"))
-        assertMinimumTouchTarget(compose.onNodeWithContentDescription("Show as grid"))
+        listOf("Library", "Downloads", "Add", "Settings").forEach { label ->
+            assertMinimumTouchTarget(compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)))
+        }
     }
 
     @Test

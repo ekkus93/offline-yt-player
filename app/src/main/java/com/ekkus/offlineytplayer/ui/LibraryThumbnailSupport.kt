@@ -2,13 +2,64 @@ package com.ekkus.offlineytplayer.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import java.io.File
 
-/** Library header label: "N videos", plus " · size" only when every row reports managed bytes. */
-internal fun libraryCountLabel(rows: List<LibraryRowModel>): String {
+/** The line under the Library title. While searching it counts the matches instead. */
+internal fun libraryCountLabel(rows: List<LibraryRowModel>, searching: Boolean = false): String {
     val count = if (rows.size == 1) "1 video" else "${rows.size} videos"
-    if (rows.isEmpty() || rows.any { it.totalBytes == null }) return count
-    return "$count · ${DisplayFormat.bytes(rows.sumOf { it.totalBytes ?: 0L })}"
+    if (!searching) return "$count on this phone"
+    return if (rows.size == 1) "1 matching video" else "${rows.size} matching videos"
+}
+
+/** "18 min", or "42 sec" under a minute. */
+internal fun libraryLength(durationMs: Long): String =
+    if (durationMs < 60_000L) "${durationMs.coerceAtLeast(0L) / 1_000L} sec" else "${(durationMs + 30_000L) / 60_000L} min"
+
+/** The label above the video to continue. */
+internal fun libraryContinueLabel(row: LibraryRowModel): String {
+    val remaining = row.durationMs?.let { (it - row.resumePositionMs).coerceAtLeast(0L) }
+        ?: return "Continue at ${DisplayFormat.duration(row.resumePositionMs)}"
+    return "Continue, ${libraryLength(remaining)} left"
+}
+
+/** The audio languages a playable item holds, or none when the original's language is unknown. */
+internal fun libraryLanguageNames(row: LibraryRowModel): List<String> {
+    val asset = LibraryPlaybackRoute.assetFor(row) ?: return emptyList()
+    val stored = row.storedAudio
+    if (stored.originalDisplayName.isNullOrBlank() && stored.originalLanguage.isNullOrBlank()) return emptyList()
+    return AudioLanguagePolicy.entries(asset).map { it.label }
+}
+
+/**
+ * The details under a title. The video to continue lists its languages and size (its time is in
+ * the label above it); other videos list length and size, plus languages when there are several.
+ * An item that cannot play, or has none of these facts, keeps the repository's own description.
+ */
+internal fun libraryMetaLine(row: LibraryRowModel, featured: Boolean): String {
+    if (LibraryPlaybackRoute.assetFor(row) != null) {
+        val facts = buildList {
+            val languages = libraryLanguageNames(row)
+            if (featured || languages.size > 1) addAll(languages)
+            if (!featured) row.durationMs?.let { add(libraryLength(it)) }
+            row.totalBytes?.takeIf { it > 0L }?.let { add(DisplayFormat.bytes(it)) }
+        }
+        if (facts.isNotEmpty()) return facts.joinToString(", ")
+    }
+    return SourceMetadataPolicy.diagnostic(row.detail)
+}
+
+/** What removing [row] deletes, in plain words. */
+internal fun libraryRemoveWarning(row: LibraryRowModel): String {
+    val parts = buildList {
+        val extras = row.storedAudio.extraTracks.size
+        if (extras > 0) add("its ${extras + 1} audio languages")
+        if (row.subtitleTracks.isNotEmpty()) add("its subtitles")
+    }
+    val with = if (parts.isEmpty()) "" else ", with ${parts.joinToString(" and ")}"
+    val freeing = row.totalBytes?.takeIf { it > 0L }?.let { ", freeing ${DisplayFormat.bytes(it)}" }.orEmpty()
+    return "\"${SourceMetadataPolicy.title(row.title)}\" is deleted from this phone$with$freeing. This cannot be undone."
 }
 
 private const val ThumbnailTargetEdge = 640

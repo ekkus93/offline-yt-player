@@ -61,7 +61,7 @@ class CollectionScreensInstrumentedTest {
                 onQueryChanged = {},
             )
         }
-        compose.onNodeWithText("2 videos").assertIsDisplayed()
+        compose.onNodeWithText("2 videos on this phone").assertIsDisplayed()
         compose.onNodeWithText("Alpha clip").assertIsDisplayed()
         compose.onNodeWithText("Beta clip").assertIsDisplayed()
         compose.onNodeWithContentDescription(expectedLabel).performClick()
@@ -79,6 +79,7 @@ class CollectionScreensInstrumentedTest {
                 onQueryChanged = {},
             )
         }
+        compose.onNodeWithContentDescription("Search your library").performClick()
         val search = compose.onNode(hasSetTextAction())
 
         search.performTextInput("alpha")
@@ -92,6 +93,12 @@ class CollectionScreensInstrumentedTest {
 
         search.performTextClearance()
         compose.onNodeWithText("Alpha clip").assertIsDisplayed()
+        compose.onNodeWithText("Beta clip").assertIsDisplayed()
+
+        search.performTextInput("alpha")
+        compose.onNodeWithText("1 matching video").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close search").performClick()
+        search.assertDoesNotExist()
         compose.onNodeWithText("Beta clip").assertIsDisplayed()
     }
 
