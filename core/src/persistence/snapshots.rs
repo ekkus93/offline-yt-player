@@ -304,6 +304,13 @@ impl LibraryStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
     }
 
+    pub(crate) fn discard_staged_assets(&self, job_id: &str) -> Result<(), CoreError> {
+        self.connection()?
+            .execute("DELETE FROM staged_assets WHERE job_id=?1", [job_id])
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn staged_job_ids(&self) -> Result<Vec<String>, CoreError> {
         let connection = self.connection()?;
         let mut statement = connection

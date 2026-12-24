@@ -147,6 +147,72 @@ pub fn delete_library_item_audio_language(
     Ok(())
 }
 
+/// Drops every audio language download of an item that has left the Library, in whatever
+/// state, with its partial file and resume sidecar. A running one is stopped by its worker,
+/// which finds the item gone and clears anything it wrote after this.
+///
+/// The item is already gone, so this is best effort: what cannot be removed now is left to
+/// the startup cleanup.
+pub(crate) fn discard_removed_item_language_downloads(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+) {
+    let Ok(snapshots) = store.load_download_snapshots() else {
+        return;
+    };
+    for snapshot in snapshots {
+        let belongs = crate::parse_audio_language_job_id(&snapshot.job_id)
+            .is_some_and(|job| job.item_id == item_id);
+        if belongs {
+            let _ = discard_language_download(store, library_root, item_id, snapshot);
+        }
+    }
+}
+
+fn discard_language_download(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+    mut snapshot: crate::DurableDownloadSnapshot,
+) -> Result<(), CoreError> {
+    // Discarding the records also drops the plan that names the files.
+    let planned = store.planned_asset_paths(&snapshot.job_id)?;
+    // A worker may move the row on between the read and the delete.
+    for _ in 0..16 {
+        if store.discard_download_records_if_state(&snapshot.job_id, snapshot.state)? {
+            break;
+        }
+        match store
+            .load_download_snapshots()?
+            .into_iter()
+            .find(|row| row.job_id == snapshot.job_id)
+        {
+            Some(current) => snapshot = current,
+            None => break,
+        }
+    }
+    delete_language_download_files(library_root, item_id, &planned.unwrap_or_default())
+}
+
+/// Deletes what an audio language download of `item_id` wrote: the file, its partial and
+/// the resume sidecar. Only paths inside the item's own directory are touched.
+pub(crate) fn delete_language_download_files(
+    library_root: &Path,
+    item_id: &str,
+    relative_paths: &[String],
+) -> Result<(), CoreError> {
+    let canonical_root = canonical_library_root(library_root)?;
+    let owned_directory = owned_item_directory(item_id)?;
+    for relative_path in relative_paths {
+        validate_owned_asset_path(&owned_directory, relative_path)?;
+        for path in asset_file_paths(library_root, relative_path) {
+            remove_owned_file(library_root, &canonical_root, &path)?;
+        }
+    }
+    Ok(())
+}
+
 fn not_found(message: &str) -> CoreError {
     CoreError::new(ErrorKind::MissingAsset, message, false)
 }

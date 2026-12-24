@@ -114,20 +114,7 @@ fn remove_item(
         // Completed row is touched; anything else (a re-added link) is left alone.
         library.discard_download_records_if_state(job_id, crate::DownloadState::Completed)?;
         // Downloads of extra audio languages for this item have nothing left to add to.
-        // One that is running is left alone: it fails when it finds the item gone.
-        for snapshot in library.load_download_snapshots()? {
-            let belongs = crate::parse_audio_language_job_id(&snapshot.job_id)
-                .is_some_and(|job| &job.item_id == job_id);
-            let running = matches!(
-                snapshot.state,
-                crate::DownloadState::Resolving
-                    | crate::DownloadState::Downloading
-                    | crate::DownloadState::Verifying
-            );
-            if belongs && !running {
-                library.discard_download_records_if_state(&snapshot.job_id, snapshot.state)?;
-            }
-        }
+        crate::deletion::discard_removed_item_language_downloads(library, library_root, job_id);
     }
     Ok(removed)
 }

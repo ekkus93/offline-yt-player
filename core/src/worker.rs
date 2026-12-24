@@ -135,14 +135,16 @@ impl DownloadWorker {
             }
             // Durable position before this attempt; progress past it earns a fresh budget.
             let claimed_bytes = snapshot.bytes_downloaded;
-            match self.execute_one(
+            let outcome = self.execute_one(
                 &engine,
                 item,
                 &mut snapshot,
                 cancel,
                 platform_stop,
                 now_epoch_ms,
-            ) {
+            );
+            self.clear_removed_item_language(item);
+            match outcome {
                 Ok(progress_events) => {
                     report.progress_events.extend(progress_events);
                     report.completed.push(snapshot.job_id.clone());
@@ -657,6 +659,38 @@ impl DownloadWorker {
         Ok(progress_events)
     }
 
+    /// A video removed while its audio language was downloading leaves nothing that would
+    /// use what this attempt wrote, including anything written after the removal cleaned
+    /// up. Best effort: the startup cleanup covers whatever cannot be removed here.
+    fn clear_removed_item_language(&self, item: &DownloadWorkItem) {
+        let Some(job) = crate::parse_audio_language_job_id(&item.job_id) else {
+            return;
+        };
+        if !matches!(self.library.get(&job.item_id), Ok(None)) {
+            return;
+        }
+        // The same link added again downloads into the same directory.
+        let added_again = self.library.load_download_snapshots().map_or(true, |rows| {
+            rows.iter()
+                .any(|row| row.job_id == job.item_id && row.state != DownloadState::Completed)
+        });
+        if added_again {
+            return;
+        }
+        let paths: Vec<_> = item
+            .plan
+            .assets
+            .iter()
+            .map(|asset| asset.relative_path.clone())
+            .collect();
+        let _ = crate::deletion::delete_language_download_files(
+            &self.library_root,
+            &job.item_id,
+            &paths,
+        );
+        let _ = self.library.discard_staged_assets(&item.job_id);
+    }
+
     fn transfer_with_durable_stop(
         &self,
         engine: &DownloadEngine,
@@ -669,6 +703,8 @@ impl DownloadWorker {
         let transfer_stop = AtomicBool::new(false);
         let polling_done = AtomicBool::new(false);
         let poll_error = std::sync::Mutex::new(None);
+        // An audio language download also stops when its video leaves the Library.
+        let parent_item_id = crate::parse_audio_language_job_id(job_id).map(|job| job.item_id);
 
         let result = std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -679,8 +715,18 @@ impl DownloadWorker {
                         transfer_stop.store(true, Ordering::Release);
                         break;
                     }
-                    if let Err(error) =
-                        propagate_durable_stop(&self.library, job_id, &transfer_stop)
+                    let removed = parent_item_id.as_deref().map_or(Ok(false), |item_id| {
+                        self.library.get(item_id).map(|item| item.is_none())
+                    });
+                    if let Err(error) = removed
+                        .map(|removed| {
+                            if removed {
+                                transfer_stop.store(true, Ordering::Release);
+                            }
+                        })
+                        .and_then(|()| {
+                            propagate_durable_stop(&self.library, job_id, &transfer_stop)
+                        })
                     {
                         *poll_error.lock().expect("pause poll error mutex poisoned") = Some(error);
                         transfer_stop.store(true, Ordering::Release);
