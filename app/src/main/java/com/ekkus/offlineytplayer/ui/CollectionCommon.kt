@@ -75,6 +75,7 @@ import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import com.ekkus.offlineytplayer.resilience.RecoveryUiAction
 import com.ekkus.offlineytplayer.resilience.RecoveryUiState
@@ -118,6 +119,7 @@ internal data class LibraryRowModel(
     val thumbnailPath: String? = null,
     val totalBytes: Long? = null,
     val quality: String? = null,
+    val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
 )
 
 internal data class DownloadRowModel(
@@ -132,6 +134,8 @@ internal data class DownloadRowModel(
     val etaLabel: String = "ETA unavailable",
     /** Non-null while the core holds the download in RETRY_WAIT: why it is not moving. */
     val waitingLabel: String? = null,
+    /** Non-null when this is the download of one extra audio language. */
+    val audioLanguage: DownloadRowAudioLanguage? = null,
 )
 
 internal sealed class LibraryScreenState {

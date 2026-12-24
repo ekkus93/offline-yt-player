@@ -8,6 +8,8 @@ data class DownloadSelectionOptions(
     val qualityChoiceId: String?,
     val subtitleTrackId: String? = null,
     val audioFormatId: String? = null,
+    /** Languages beside the original, which is always downloaded (ADR 0008). */
+    val extraAudioTrackIds: List<String> = emptyList(),
 )
 
 interface AppDownloadControlGateway : Closeable {
@@ -19,12 +21,28 @@ interface AppDownloadControlGateway : Closeable {
     fun resume(jobId: String): CoreGatewayResult<Boolean>
     fun cancel(jobId: String): CoreGatewayResult<Boolean>
     fun retry(jobId: String): CoreGatewayResult<Boolean>
+
+    /** Non-null when [jobId] is the download of one extra audio language. */
+    fun audioLanguageDownload(jobId: String): CoreAudioLanguageDownload? = null
+
+    /**
+     * Queues one more language for a video in the Library, with freshly resolved links, and
+     * returns its download id. A null value without an error means nothing was queued.
+     */
+    fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> =
+        CoreGatewayResult(
+            value = null,
+            error = CoreGatewayError("unsupported", "Adding audio languages is unavailable", false),
+        )
 }
 
 class GeneratedUniffiDownloadControlGateway private constructor(
     private val ffiService: Any,
     private val dispatcher: CoreCallDispatcher,
 ) : AppDownloadControlGateway {
+    // A property, not a constructor parameter, so JVM tests can replace the native lookup.
+    internal var audioLanguageLookup: (String) -> CoreAudioLanguageDownload? = ::generatedAudioLanguageDownload
+
     fun enqueueAsync(
         jobId: String,
         choiceId: String? = null,
@@ -39,13 +57,24 @@ class GeneratedUniffiDownloadControlGateway private constructor(
 
     override fun enqueue(jobId: String, options: DownloadSelectionOptions): CoreGatewayResult<Boolean> {
         checkNotMainThread()
-        val result = callFfi(
-            "enqueueWithOptions",
-            jobId,
-            options.qualityChoiceId,
-            options.subtitleTrackId,
-            options.audioFormatId,
-        )
+        val result = if (options.extraAudioTrackIds.isEmpty()) {
+            callFfi(
+                "enqueueWithOptions",
+                jobId,
+                options.qualityChoiceId,
+                options.subtitleTrackId,
+                options.audioFormatId,
+            )
+        } else {
+            callFfi(
+                "enqueueWithAudioTracks",
+                jobId,
+                options.qualityChoiceId,
+                options.subtitleTrackId,
+                options.audioFormatId,
+                options.extraAudioTrackIds,
+            )
+        }
         return CoreGatewayResult(
             value = readBoolean(result, "updated"),
             error = readError(result),
@@ -59,6 +88,17 @@ class GeneratedUniffiDownloadControlGateway private constructor(
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = control("cancel", jobId)
 
     override fun retry(jobId: String): CoreGatewayResult<Boolean> = control("retry", jobId)
+
+    override fun audioLanguageDownload(jobId: String): CoreAudioLanguageDownload? = audioLanguageLookup(jobId)
+
+    override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
+        checkNotMainThread()
+        val result = callFfi("addAudioLanguage", itemId, trackId)
+        return CoreGatewayResult(
+            value = readNullable(result, "jobId", "job_id") as String?,
+            error = readError(result),
+        )
+    }
 
     override fun close() {
         dispatcher.close()
@@ -125,6 +165,9 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     val resumedJobIds = mutableListOf<String>()
     val canceledJobIds = mutableListOf<String>()
     val retriedJobIds = mutableListOf<String>()
+    val addedAudioLanguages = mutableListOf<Pair<String, String>>()
+    val audioLanguageDownloads = mutableMapOf<String, CoreAudioLanguageDownload>()
+    var addAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
 
     override fun enqueue(jobId: String): CoreGatewayResult<Boolean> {
         enqueuedJobIds += jobId
@@ -163,6 +206,13 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     override fun retry(jobId: String): CoreGatewayResult<Boolean> {
         retriedJobIds += jobId
         return CoreGatewayResult(value = true, error = null)
+    }
+
+    override fun audioLanguageDownload(jobId: String): CoreAudioLanguageDownload? = audioLanguageDownloads[jobId]
+
+    override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
+        addedAudioLanguages += itemId to trackId
+        return addAudioLanguageResult
     }
 
     override fun close() = Unit

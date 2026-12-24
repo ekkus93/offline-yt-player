@@ -31,6 +31,13 @@ class AppLibraryPlaybackGatewayMappingTest {
         val mimeType: String,
     )
 
+    class AudioTrackRecord(
+        val relativePath: String,
+        val language: String,
+        val trackId: String,
+        val displayName: String?,
+    )
+
     class AssetRecord(
         val itemId: String,
         val videoRelativePath: String?,
@@ -40,6 +47,9 @@ class AppLibraryPlaybackGatewayMappingTest {
         val subtitleTracks: List<SubtitleRecord> = emptyList(),
         val thumbnailRelativePath: String? = null,
         val totalBytes: Number? = null,
+        val extraAudioTracks: List<AudioTrackRecord> = emptyList(),
+        val audioLanguage: String? = null,
+        val audioDisplayName: String? = null,
     )
 
     class ResultRecord(val assets: List<AssetRecord>, val errorMessage: String? = null)
@@ -69,6 +79,12 @@ class AppLibraryPlaybackGatewayMappingTest {
             subtitleTracks = listOf(SubtitleRecord("s/en.vtt", "en", "vtt", "t1", "text/vtt")),
             thumbnailRelativePath = "t/item-1.jpg",
             totalBytes = 1_234L,
+            extraAudioTracks = listOf(
+                AudioTrackRecord("a/en.4.m4a", "en", "en.4", "English"),
+                AudioTrackRecord("a/es.3.m4a", "es", "es.3", null),
+            ),
+            audioLanguage = "ko",
+            audioDisplayName = "Korean",
         )
         val gateway = gateway(FakeService(ResultRecord(listOf(record))))
 
@@ -88,6 +104,12 @@ class AppLibraryPlaybackGatewayMappingTest {
                     ),
                     thumbnailRelativePath = "t/item-1.jpg",
                     totalBytes = 1_234L,
+                    extraAudioTracks = listOf(
+                        CoreLibraryPlaybackAudioTrack("a/en.4.m4a", "en", "en.4", "English"),
+                        CoreLibraryPlaybackAudioTrack("a/es.3.m4a", "es", "es.3", null),
+                    ),
+                    audioLanguage = "ko",
+                    audioDisplayName = "Korean",
                 ),
             ),
             result.value,
@@ -108,6 +130,9 @@ class AppLibraryPlaybackGatewayMappingTest {
         assertTrue(asset.subtitleTracks.isEmpty())
         assertNull(asset.thumbnailRelativePath)
         assertNull(asset.totalBytes)
+        assertTrue(asset.extraAudioTracks.isEmpty())
+        assertNull(asset.audioLanguage)
+        assertNull(asset.audioDisplayName)
     }
 
     @Test

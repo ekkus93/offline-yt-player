@@ -1,0 +1,132 @@
+package com.ekkus.offlineytplayer.ui
+
+import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudioLanguagePolicyTest {
+    private val korean = CoreSourceAudioTrack("ko.4", "ko", "Korean", isOriginal = true, estimatedBytes = 40)
+    private val english = CoreSourceAudioTrack("en.4", "en", "English", isOriginal = false, estimatedBytes = 48)
+    private val french = CoreSourceAudioTrack("fr.4", "fr", "French", isOriginal = false, estimatedBytes = 30)
+
+    private fun setup(vararg tracks: CoreSourceAudioTrack) = downloadSetupFor(
+        CoreSourceAnalysis(
+            sourceUrl = "https://youtu.be/abc",
+            title = "Harbor Sunrise",
+            durationMs = null,
+            thumbnailUrl = null,
+            qualityLabel = "1080p",
+            estimatedBytes = null,
+            qualityOptions = listOf(
+                CoreSourceQualityChoice("1080p", 1_000, choiceId = "q1080", separateAudio = true),
+                CoreSourceQualityChoice("360p", 300, choiceId = "q360"),
+            ),
+            audioTracks = tracks.toList(),
+        ),
+        defaultQuality = "1080p",
+        subtitleDefault = "None",
+    )
+
+    @Test
+    fun nothingExtraIsSelectedByDefault() {
+        val choice = setup(korean, english, french).audioLanguageChoice()
+
+        assertTrue(choice.visible)
+        assertNull(choice.unavailableReason)
+        assertEquals(emptyList<String>(), choice.selectedTrackIds)
+        assertEquals(1, choice.languageCount)
+        assertEquals(0L, choice.extraEstimatedBytes)
+        assertEquals("Audio: Original (Korean)", choice.summaryLabel)
+    }
+
+    @Test
+    fun oneAudioTrackShowsNoChoice() {
+        for (setup in listOf(setup(), setup(korean))) {
+            val choice = setup.audioLanguageChoice()
+            assertFalse(choice.visible)
+            assertNull(choice.unavailableReason)
+            assertSameSetup(setup, setup.withExtraAudioTracks(listOf("ko.4")))
+        }
+    }
+
+    @Test
+    fun theOriginalIsAlwaysCheckedAndCannotBeToggled() {
+        val choice = setup(korean, english).audioLanguageChoice()
+        val original = choice.tracks.first()
+
+        assertTrue(choice.isChecked(original))
+        assertFalse(choice.canToggle(original))
+        assertEquals(emptyList<String>(), AudioLanguageSelectionPolicy.toggle(choice, "ko.4"))
+    }
+
+    @Test
+    fun toggledDraftChangesNothingUntilConfirmed() {
+        val setup = setup(korean, english, french)
+        val draft = AudioLanguageSelectionPolicy.toggle(setup.audioLanguageChoice(), "fr.4")
+
+        assertEquals(listOf("fr.4"), draft)
+        assertEquals(78L, setup.audioLanguageChoice(draft).extraEstimatedBytes?.plus(48))
+        assertEquals(emptyList<String>(), setup.selectedExtraAudioTrackIds)
+        assertEquals(emptyList<String>(), AudioLanguageSelectionPolicy.toggle(setup.audioLanguageChoice(draft), "fr.4"))
+    }
+
+    @Test
+    fun confirmedSelectionCountsSizesAndKeepsTheSourceOrder() {
+        val setup = setup(korean, english, french)
+            .withExtraAudioTracks(listOf("fr.4", "en.4", "fr.4", "ko.4", "gone"))
+        val choice = setup.audioLanguageChoice()
+
+        assertEquals(listOf("en.4", "fr.4"), choice.selectedTrackIds)
+        assertEquals(3, choice.languageCount)
+        assertEquals(78L, choice.extraEstimatedBytes)
+        assertEquals(1_078L, setup.estimatedBytesWithExtraAudio())
+        assertEquals("Audio: Original (Korean), English, French", choice.summaryLabel)
+    }
+
+    @Test
+    fun anUnstatedSizeMakesTheTotalUnknown() {
+        val setup = setup(korean, english.copy(estimatedBytes = null)).withExtraAudioTracks(listOf("en.4"))
+
+        assertNull(setup.audioLanguageChoice().extraEstimatedBytes)
+        assertNull(setup.estimatedBytesWithExtraAudio())
+    }
+
+    @Test
+    fun aQualityWithAudioInTheVideoTakesNoExtrasAndTheSelectionReturnsAfterwards() {
+        val chosen = setup(korean, english).withExtraAudioTracks(listOf("en.4"))
+        val combined = setupWithQuality(chosen, "360p")
+        val choice = combined.audioLanguageChoice()
+
+        assertTrue(choice.visible)
+        assertEquals(AudioLanguageSelectionPolicy.AudioInsideVideoReason, choice.unavailableReason)
+        assertEquals(emptyList<String>(), choice.selectedTrackIds)
+        assertFalse(choice.canToggle(choice.tracks[1]))
+        assertSameSetup(combined, combined.withExtraAudioTracks(emptyList()))
+        assertEquals(listOf("en.4"), setupWithQuality(combined, "1080p").audioLanguageChoice().selectedTrackIds)
+    }
+
+    @Test
+    fun languageNamesPreferTheSourceThenTheCodeThenTheCodeItself() {
+        assertEquals("French (dubbed)", audioLanguageName("fr", "French (dubbed)"))
+        assertEquals("French", audioLanguageName("fr", " "))
+        assertEquals("q1_x", audioLanguageName("q1_x"))
+    }
+
+    @Test
+    fun aLanguageDownloadRowIsLabeledWithItsLanguage() {
+        val row = downloadRowAudioLanguage(CoreAudioLanguageDownload("item", "fr", "fr.4"))
+
+        assertEquals("item", row.itemId)
+        assertEquals("fr.4", row.trackId)
+        assertEquals("Audio: French", row.label)
+    }
+
+    private fun assertSameSetup(expected: DownloadSetupState, actual: DownloadSetupState) =
+        assertEquals(expected, actual)
+}

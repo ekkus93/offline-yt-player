@@ -26,6 +26,24 @@ internal data class LocalAudioTrack(
     val label: String? = null,
 )
 
+/** An extra audio language in its own local file, to be played in place of the original audio. */
+internal data class LocalExtraAudioTrack(
+    val trackId: String,
+    val path: String,
+    val language: String,
+    val displayName: String? = null,
+)
+
+/**
+ * The audio languages stored for one item (ADR 0008). Kept apart from
+ * [LocalPlaybackAsset.audioTracks], which describes tracks inside the media being played.
+ */
+internal data class StoredAudioLanguages(
+    val originalLanguage: String? = null,
+    val originalDisplayName: String? = null,
+    val extraTracks: List<LocalExtraAudioTrack> = emptyList(),
+)
+
 /** An audio track found inside the playing media (from Media3's track list), before labelling. */
 internal data class DetectedAudioInfo(
     val language: String? = null,
@@ -40,6 +58,7 @@ internal data class LocalPlaybackAsset(
     val subtitleTracks: List<LocalSubtitleTrack> = emptyList(),
     val audioTracks: List<LocalAudioTrack> = emptyList(),
     val itemId: String? = null,
+    val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
 )
 
 internal data class LocalPlaybackSourcePlan(
@@ -81,6 +100,7 @@ internal object LocalPlaybackPolicy {
         }
         asset.subtitleTracks.forEach(::validateSubtitleTrack)
         asset.audioTracks.forEach(::validateAudioTrack)
+        asset.storedAudio.extraTracks.forEach { validateAudioPath(it.path) }
         require(asset.startPositionMs >= 0) { "start position must be non-negative" }
         return asset
     }
@@ -263,9 +283,11 @@ internal object LocalPlaybackPolicy {
         require(track.mimeType in supportedSubtitleMimeTypes) { "unsupported subtitle mime type" }
     }
 
-    private fun validateAudioTrack(track: LocalAudioTrack) {
-        require(track.path.isNotBlank()) { "audio track path is required" }
-        require(!looksRemote(track.path)) { "remote playback URIs are forbidden" }
+    private fun validateAudioTrack(track: LocalAudioTrack) = validateAudioPath(track.path)
+
+    private fun validateAudioPath(path: String) {
+        require(path.isNotBlank()) { "audio track path is required" }
+        require(!looksRemote(path)) { "remote playback URIs are forbidden" }
     }
 
     private fun subtitleConfigurationFor(track: LocalSubtitleTrack): SubtitleConfiguration =

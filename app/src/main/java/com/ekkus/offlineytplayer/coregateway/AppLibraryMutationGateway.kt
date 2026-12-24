@@ -6,6 +6,20 @@ import java.lang.reflect.Method
 interface AppLibraryMutationGateway : Closeable {
     fun renameDisplayTitle(itemId: String, displayTitle: String): CoreGatewayResult<String?>
     fun removeLibraryItem(libraryRoot: String, itemId: String, confirmed: Boolean): CoreGatewayResult<Boolean>
+
+    /**
+     * Deletes one extra audio language; the item and its original audio stay. The default
+     * reports failure so a gateway without it can never claim a file was deleted.
+     */
+    fun removeAudioLanguage(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        confirmed: Boolean,
+    ): CoreGatewayResult<Boolean> = CoreGatewayResult(
+        value = false,
+        error = CoreGatewayError("library_remove_audio_language", "Removing audio languages is unavailable.", false),
+    )
 }
 
 class GeneratedUniffiLibraryMutationGateway private constructor(
@@ -36,6 +50,22 @@ class GeneratedUniffiLibraryMutationGateway private constructor(
         return CoreGatewayResult(
             value = removed,
             error = errorMessage?.let { CoreGatewayError("library_remove", it, false) },
+        )
+    }
+
+    override fun removeAudioLanguage(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        confirmed: Boolean,
+    ): CoreGatewayResult<Boolean> {
+        checkNotMainThread()
+        val result = call(removeService, "removeAudioLanguage", libraryRoot, itemId, trackId, confirmed)
+        val errorMessage = readRequiredNullableMutationError(result)
+        val removed = readRequiredBooleanMutation(result, "removed")
+        return CoreGatewayResult(
+            value = removed,
+            error = errorMessage?.let { CoreGatewayError("library_remove_audio_language", it, false) },
         )
     }
 

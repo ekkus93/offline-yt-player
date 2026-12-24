@@ -12,6 +12,14 @@ data class CoreLibraryPlaybackSubtitleTrack(
     val mimeType: String,
 )
 
+/** An extra audio language stored beside the item as its own audio-only file (ADR 0008). */
+data class CoreLibraryPlaybackAudioTrack(
+    val relativePath: String,
+    val language: String,
+    val trackId: String,
+    val displayName: String? = null,
+)
+
 data class CoreLibraryPlaybackAsset(
     val itemId: String,
     val videoRelativePath: String?,
@@ -21,6 +29,10 @@ data class CoreLibraryPlaybackAsset(
     val subtitleTracks: List<CoreLibraryPlaybackSubtitleTrack> = emptyList(),
     val thumbnailRelativePath: String? = null,
     val totalBytes: Long? = null,
+    val extraAudioTracks: List<CoreLibraryPlaybackAudioTrack> = emptyList(),
+    /** Language and name of the original audio; absent for items stored before they were kept. */
+    val audioLanguage: String? = null,
+    val audioDisplayName: String? = null,
 )
 
 interface AppLibraryPlaybackGateway : Closeable {
@@ -97,6 +109,16 @@ private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibrar
     subtitleTracks = readList(record, "subtitleTracks", "subtitle_tracks").map(::mapPlaybackSubtitleTrack),
     thumbnailRelativePath = readNullable(record, "thumbnailRelativePath", "thumbnail_relative_path") as String?,
     totalBytes = (readNullable(record, "totalBytes", "total_bytes") as Number?)?.toLong()?.takeIf { it >= 0 },
+    extraAudioTracks = readList(record, "extraAudioTracks", "extra_audio_tracks").map(::mapPlaybackAudioTrack),
+    audioLanguage = readNullable(record, "audioLanguage", "audio_language") as String?,
+    audioDisplayName = readNullable(record, "audioDisplayName", "audio_display_name") as String?,
+)
+
+private fun mapPlaybackAudioTrack(record: Any): CoreLibraryPlaybackAudioTrack = CoreLibraryPlaybackAudioTrack(
+    relativePath = readString(record, "relativePath", "relative_path"),
+    language = readString(record, "language"),
+    trackId = readString(record, "trackId", "track_id"),
+    displayName = readNullable(record, "displayName", "display_name") as String?,
 )
 
 private fun mapPlaybackSubtitleTrack(record: Any): CoreLibraryPlaybackSubtitleTrack =

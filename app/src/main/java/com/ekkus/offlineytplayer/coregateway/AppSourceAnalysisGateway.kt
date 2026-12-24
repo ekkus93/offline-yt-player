@@ -28,6 +28,15 @@ data class CoreSourceAudioChoice(
     val bitrateBps: Long?,
 )
 
+/** One audio language the source offers (ADR 0008). The original is always downloaded. */
+data class CoreSourceAudioTrack(
+    val trackId: String,
+    val language: String,
+    val displayName: String,
+    val isOriginal: Boolean,
+    val estimatedBytes: Long?,
+)
+
 data class CoreSourceAnalysis(
     val sourceUrl: String,
     val title: String,
@@ -41,6 +50,8 @@ data class CoreSourceAnalysis(
     val containerOptions: List<String> = emptyList(),
     val sourceProvider: String? = null,
     val sourceMediaId: String? = null,
+    /** Original first; empty when the source has a single audio track. */
+    val audioTracks: List<CoreSourceAudioTrack> = emptyList(),
 )
 
 interface AppSourceAnalysisGateway : Closeable {
@@ -96,6 +107,7 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
                 bitrateBps = readSourceNullable(option, "bitrateBps", "bitrate_bps")?.let(::generatedNumericAsLong),
             )
         })
+        val audioTracks = readSourceList(media, "audioTracks", "audio_tracks").map(::mapSourceAudioTrack)
         val containerOptions = readRequiredSourceStringList(media, "containerOptions", "container_options")
         val preferred = qualityOptions.firstOrNull()
         return CoreGatewayResult(
@@ -112,6 +124,7 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
                 containerOptions = containerOptions,
                 sourceProvider = readSourceString(sourceIdentity, "provider"),
                 sourceMediaId = readSourceString(sourceIdentity, "mediaId", "media_id"),
+                audioTracks = audioTracks,
             ),
             null,
         )
@@ -219,6 +232,14 @@ internal fun disambiguateSourceSubtitleLabels(
         }
     }
 }
+
+internal fun mapSourceAudioTrack(option: Any): CoreSourceAudioTrack = CoreSourceAudioTrack(
+    trackId = readSourceString(option, "trackId", "track_id"),
+    language = readSourceString(option, "language"),
+    displayName = readSourceString(option, "displayName", "display_name"),
+    isOriginal = readSourceRequired(option, "isOriginal", "is_original") as Boolean,
+    estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedNumericAsLong),
+)
 
 private fun canonicalSourceUrl(media: Any): String? {
     val source = readSourceNullable(media, "source") ?: return null

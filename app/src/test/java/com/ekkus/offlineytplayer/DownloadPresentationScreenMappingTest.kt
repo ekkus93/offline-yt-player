@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer
 
+import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
@@ -87,5 +88,21 @@ class DownloadPresentationScreenMappingTest {
 
         state as DownloadsScreenState.Ready
         assertEquals("Waiting to retry", state.rows.single().waitingLabel)
+    }
+
+    @Test
+    fun aLanguageDownloadRowCarriesItsLanguageAndAnOrdinaryRowDoesNot() {
+        val language = snapshot.copy(
+            jobId = "audio:fr:fr.4@item",
+            audioLanguage = CoreAudioLanguageDownload("item", "fr", "fr.4"),
+        )
+
+        val state = CoreGatewayResult(value = listOf(snapshot, language), error = null)
+            .toDownloadsScreenState(mapOf("job-1" to "Video", language.jobId to "Video"))
+
+        val rows = (state as DownloadsScreenState.Ready).rows
+        assertNull(rows[0].audioLanguage)
+        assertEquals("Audio: French", rows[1].audioLanguage?.label)
+        assertEquals("Video", rows[1].title)
     }
 }

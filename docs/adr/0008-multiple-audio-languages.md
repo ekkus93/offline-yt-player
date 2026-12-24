@@ -76,7 +76,15 @@ Limits of the failure handling:
 Not built yet:
 
 - **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
-- Everything on the Android side.
+- **Android screens.** Nothing is shown yet: the Audio languages subpage on Add, the Audio control and language switching in the Player, language rows on Downloads, and languages on Video details.
+- **Switching in the Player.** The decision logic exists; the Media3 wiring does not, and it needs a device. The planned approach is to reload the player with the video and the chosen audio file at the current position, reusing the split-audio path. A device test must show whether the reload stalls or flashes, whether the position is exact, whether speed and subtitles carry over, and how a dub shorter or longer than the video behaves.
+- **Remembering the chosen language per video.** No storage for it yet.
+
+Built in the Android app below the screens on 2026-12-24, with JVM unit tests only and nothing run on a device:
+
+- **Add.** The languages a source offers reach the download setup. `AudioLanguageSelectionPolicy` holds the selection rules: the original is always kept, nothing extra is chosen by default, the choice is hidden for a source with one audio track, and extras are unavailable for a quality whose audio is inside its video file. The chosen languages are passed to `enqueue_with_audio_tracks`.
+- **Downloads.** A language download is marked on its row model with its language ("Audio: French"). Retrying one calls `add_audio_language` for fresh links. On Android 14 and later, the job that downloaded a video now also runs that video's waiting language downloads; before this, one created by the worker waited until the app was next opened.
+- **Library and Player data.** A video's stored languages and names reach the playback model and survive recreation. `AudioLanguagePolicy` gives the ordered list (original first), its labels, the default and the cycling order. The app can call `remove_audio_language`.
 
 ## Out of scope
 

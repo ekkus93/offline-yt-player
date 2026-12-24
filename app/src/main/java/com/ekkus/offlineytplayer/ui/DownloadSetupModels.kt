@@ -25,6 +25,13 @@ internal data class DownloadSetupState(
     val selectedAudioFormatId: String? = null,
     val sourceProvider: String? = null,
     val sourceMediaId: String? = null,
+    /** Original first; empty when there is no language to choose. */
+    val audioTracks: List<SetupAudioTrack> = emptyList(),
+    /**
+     * Extra languages the user chose. Kept while the quality cannot take them; read the
+     * effective selection from audioLanguageChoice().
+     */
+    val selectedExtraAudioTrackIds: List<String> = emptyList(),
 ) : java.io.Serializable
 
 internal object SetupThumbnailPolicy {
@@ -113,5 +120,14 @@ internal fun downloadSetupFor(
         selectedQualityChoiceId = qualityChoiceIdsByLabel[preferredQualityLabel],
         selectedSubtitleTrackId = preferredSubtitleTrackId,
         selectedAudioFormatId = null,
+        audioTracks = analysis.audioTracks.map { track ->
+            SetupAudioTrack(
+                trackId = track.trackId,
+                language = track.language,
+                displayName = audioLanguageName(track.language, track.displayName),
+                isOriginal = track.isOriginal,
+                estimatedBytes = track.estimatedBytes,
+            )
+        },
     )
 }

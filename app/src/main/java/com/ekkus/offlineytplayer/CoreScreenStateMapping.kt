@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer
 
 import android.Manifest
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -56,6 +57,7 @@ import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import com.ekkus.offlineytplayer.ui.LibraryRowModel
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import com.ekkus.offlineytplayer.ui.OfflineYTPlayerApp
+import com.ekkus.offlineytplayer.ui.downloadRowAudioLanguage
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -115,6 +117,7 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
                 )
             },
             resumePositionMs = item.playbackPositionMs,
+            storedAudio = playback?.takeIf { it.playable }?.storedAudioLanguages(libraryRoot) ?: StoredAudioLanguages(),
             durationMs = item.durationMs,
             // An invalid or missing thumbnail only drops the artwork, never the whole library.
             thumbnailPath = playback?.thumbnailRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) },
@@ -182,6 +185,7 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
         val percent = total?.takeIf { it > 0L }?.let { boundedDownloadPercent(snapshot.bytesDownloaded, it) }
         DownloadRowModel(
             id = snapshot.jobId,
+            audioLanguage = snapshot.audioLanguage?.let(::downloadRowAudioLanguage),
             title = SourceMetadataPolicy.title(checkNotNull(titlesByJobId[snapshot.jobId])),
             state = snapshot.state.toUiState(),
             percent = percent,

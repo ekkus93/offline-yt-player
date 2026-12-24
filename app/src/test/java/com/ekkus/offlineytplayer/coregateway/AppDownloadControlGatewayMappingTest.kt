@@ -42,7 +42,15 @@ class AppDownloadControlGatewayMappingTest {
         fun enqueueWithChoice(jobId: String, choiceId: String) = record("enqueueWithChoice", jobId, choiceId)
         fun enqueueWithOptions(jobId: String, quality: String?, subtitle: String?, audio: String?) =
             record("enqueueWithOptions", jobId, quality, subtitle, audio)
+        fun enqueueWithAudioTracks(jobId: String, quality: String?, subtitle: String?, audio: String?, extra: List<String>) =
+            record("enqueueWithAudioTracks", jobId, quality, subtitle, audio, extra)
+        fun addAudioLanguage(itemId: String, trackId: String): Any {
+            calls += listOf<Any?>("addAudioLanguage", itemId, trackId)
+            return AddRecord("audio:fr:fr.4@$itemId")
+        }
     }
+
+    class AddRecord(val jobId: String?, val error: ErrorRecord? = null)
 
     private fun gateway(service: Any): GeneratedUniffiDownloadControlGateway {
         val ctor = GeneratedUniffiDownloadControlGateway::class.java.declaredConstructors.first { !it.isSynthetic }
@@ -207,5 +215,36 @@ class AppDownloadControlGatewayMappingTest {
         assertEquals(listOf("6"), fake.canceledJobIds)
         assertEquals(listOf("7"), fake.retriedJobIds)
         fake.close()
+    }
+
+    @Test
+    fun extraLanguagesUseTheAudioTracksCallAndNoneKeepsTheOptionsCall() {
+        val service = FakeService()
+        val gateway = gateway(service)
+
+        gateway.enqueue("j", DownloadSelectionOptions("q", "s", "a"))
+        gateway.enqueue("j", DownloadSelectionOptions("q", "s", "a", listOf("fr.4")))
+
+        assertEquals(
+            listOf(
+                listOf<Any?>("enqueueWithOptions", "j", "q", "s", "a"),
+                listOf<Any?>("enqueueWithAudioTracks", "j", "q", "s", "a", listOf("fr.4")),
+            ),
+            service.calls,
+        )
+        gateway.close()
+    }
+
+    @Test
+    fun addingALanguageReturnsTheNewDownloadId() {
+        val service = FakeService()
+        val gateway = gateway(service)
+
+        val result = gateway.addAudioLanguage("item", "fr.4")
+
+        assertEquals("audio:fr:fr.4@item", result.value)
+        assertNull(result.error)
+        assertEquals(listOf(listOf<Any?>("addAudioLanguage", "item", "fr.4")), service.calls)
+        gateway.close()
     }
 }

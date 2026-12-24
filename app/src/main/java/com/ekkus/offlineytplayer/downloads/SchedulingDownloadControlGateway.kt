@@ -69,8 +69,24 @@ internal class SchedulingDownloadControlGateway(
 
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = delegate.cancel(jobId)
 
-    override fun retry(jobId: String): CoreGatewayResult<Boolean> =
-        scheduleAfterMutation(jobId, delegate.retry(jobId))
+    override fun retry(jobId: String): CoreGatewayResult<Boolean> {
+        // Plain retry reuses the old links, which may have expired; adding the language
+        // again resolves fresh ones and replaces the failed download (ADR 0008).
+        val language = delegate.audioLanguageDownload(jobId)
+            ?: return scheduleAfterMutation(jobId, delegate.retry(jobId))
+        val added = addAudioLanguage(language.itemId, language.trackId)
+        return CoreGatewayResult(value = added.error == null && added.value != null, error = added.error)
+    }
+
+    override fun audioLanguageDownload(jobId: String) = delegate.audioLanguageDownload(jobId)
+
+    override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
+        val added = delegate.addAudioLanguage(itemId, trackId)
+        val jobId = added.value
+        if (added.error != null || jobId == null) return added
+        val scheduled = scheduleAfterMutation(jobId, CoreGatewayResult(value = true, error = null))
+        return if (scheduled.error == null) added else CoreGatewayResult(value = null, error = scheduled.error)
+    }
 
     override fun close() = delegate.close()
 }

@@ -88,4 +88,24 @@ class AppSourceAnalysisGatewayMappingTest {
     fun requiredStringListRejectsWrongElementType() {
         readRequiredSourceStringList(ContainerRecord(listOf("mp4", 7)), "containerOptions")
     }
+
+    private data class TrackRecord(
+        val trackId: String,
+        val language: String,
+        val displayName: String,
+        val isOriginal: Boolean,
+        val estimatedBytes: ULong?,
+    )
+
+    @Test
+    fun audioTracksKeepIdentityOriginalFlagAndSize() {
+        assertEquals(
+            CoreSourceAudioTrack("fr.4", "fr", "French", false, 48L),
+            mapSourceAudioTrack(TrackRecord("fr.4", "fr", "French", false, 48uL)),
+        )
+        assertEquals(
+            CoreSourceAudioTrack("ko.4", "ko", "Korean", true, null),
+            mapSourceAudioTrack(TrackRecord("ko.4", "ko", "Korean", true, null)),
+        )
+    }
 }

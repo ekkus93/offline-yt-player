@@ -18,6 +18,7 @@ import android.os.PersistableBundle
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ekkus.offlineytplayer.MainActivity
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import kotlin.math.absoluteValue
@@ -279,7 +280,7 @@ internal class UidtJobAttempt(
     private val workerExited = CountDownLatch(1)
 
     @Synchronized
-    private fun isStopped(): Boolean = state == State.Stopped
+    fun isStopped(): Boolean = state == State.Stopped
 
     /** Wait off the JobService callback thread until the prior native writer exits. */
     fun awaitPredecessor(previous: UidtJobAttempt?): Boolean {
@@ -398,6 +399,26 @@ internal object UidtJobSettlePolicy {
         stateAfterWorker == CoreDownloadState.QUEUED || stateAfterWorker == CoreDownloadState.RETRY_WAIT
 }
 
+/**
+ * One UIDT invocation: the job's download, then any language downloads its video left
+ * waiting. Nothing else holds a job for those while the app stays open, so they share this
+ * one and its backoff. Returns whether the job must run again.
+ */
+internal fun runUidtJobWork(
+    queueItemId: String,
+    execute: (String) -> Unit,
+    queue: () -> List<CoreDownloadSnapshot>?,
+    isStopped: () -> Boolean,
+): Boolean {
+    execute(queueItemId)
+    LanguageFollowUpPolicy.waitingJobIds(queueItemId, queue().orEmpty()).forEach { followUp ->
+        if (!isStopped()) execute(followUp)
+    }
+    val after = queue() ?: return false
+    return UidtJobSettlePolicy.wantsReschedule(after.firstOrNull { it.jobId == queueItemId }?.state) ||
+        LanguageFollowUpPolicy.waitingJobIds(queueItemId, after).isNotEmpty()
+}
+
 internal object UidtJobStopPolicy {
     fun shouldReschedule(stopReason: Int): Boolean =
         stopReason != JobParameters.STOP_REASON_USER &&
@@ -446,8 +467,12 @@ class DownloadUserInitiatedJobService : JobService() {
                     runAndSettleDownloadJobSafely(
                         work = {
                             if (attempt.awaitPredecessor(predecessor)) {
-                                execution.execute(this, queueItemId)
-                                wantsReschedule = UidtJobSettlePolicy.wantsReschedule(durableState(queueItemId))
+                                wantsReschedule = runUidtJobWork(
+                                    queueItemId = queueItemId,
+                                    execute = { execution.execute(this, it) },
+                                    queue = ::durableQueue,
+                                    isStopped = attempt::isStopped,
+                                )
                             }
                         },
                         settle = { attempt.finishIfRunning { jobFinished(params, wantsReschedule) } },
@@ -483,10 +508,10 @@ class DownloadUserInitiatedJobService : JobService() {
         )
     }
 
-    private fun durableState(queueItemId: String): CoreDownloadState? =
+    private fun durableQueue(): List<CoreDownloadSnapshot>? =
         try {
             GeneratedUniffiCoreGateway.open(File(filesDir, "offline-yt-player.sqlite3").absolutePath).use { core ->
-                core.listDownloadQueue().value?.firstOrNull { it.jobId == queueItemId }?.state
+                core.listDownloadQueue().value
             }
         } catch (_: Exception) {
             // Never log raw FFI diagnostics; startup recovery owns an unreadable queue.

@@ -290,6 +290,7 @@ internal fun AddScreen(
                             qualityChoiceId = setupState.selectedQualityChoiceId,
                             subtitleTrackId = setupState.selectedSubtitleTrackId,
                             audioFormatId = setupState.selectedAudioFormatId,
+                            extraAudioTrackIds = setupState.audioLanguageChoice().selectedTrackIds,
                         ),
                     )
                 }

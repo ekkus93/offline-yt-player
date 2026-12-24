@@ -125,6 +125,7 @@ internal object LibraryPlaybackRoute {
             startPositionMs = row.resumePositionMs,
             subtitleTracks = row.subtitleTracks,
             itemId = row.id,
+            storedAudio = row.storedAudio,
         )
     }
 }

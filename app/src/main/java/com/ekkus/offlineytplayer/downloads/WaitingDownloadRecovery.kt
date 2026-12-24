@@ -28,3 +28,12 @@ internal object WaitingDownloadRecovery {
         }.getOrDefault(false)
     }
 }
+
+/**
+ * A language that fails while its video succeeds becomes a download the app never
+ * enqueued, created by the worker itself and waiting to retry.
+ */
+internal object LanguageFollowUpPolicy {
+    fun waitingJobIds(itemId: String, snapshots: List<CoreDownloadSnapshot>): List<String> =
+        WaitingDownloadRecovery.waitingJobIds(snapshots.filter { it.audioLanguage?.itemId == itemId })
+}

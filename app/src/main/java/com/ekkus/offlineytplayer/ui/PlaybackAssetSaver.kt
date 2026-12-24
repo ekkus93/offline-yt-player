@@ -3,8 +3,10 @@ package com.ekkus.offlineytplayer.ui
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import com.ekkus.offlineytplayer.playback.LocalAudioTrack
+import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 
 /**
  * Keeps the open video across Activity recreation (a dark-mode, font-size or language change).
@@ -24,6 +26,9 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                 asset.itemId,
                 ArrayList(asset.subtitleTracks.flatMap { listOf(it.path, it.language, it.label, it.mimeType) }),
                 ArrayList(asset.audioTracks.flatMap { listOf(it.path, it.language, it.label) }),
+                asset.storedAudio.originalLanguage,
+                asset.storedAudio.originalDisplayName,
+                ArrayList(asset.storedAudio.extraTracks.flatMap { listOf(it.trackId, it.path, it.language, it.displayName) }),
             )
         }
     },
@@ -35,6 +40,9 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
             val subtitles = saved[5] as List<String?>
             @Suppress("UNCHECKED_CAST")
             val audio = saved[6] as List<String?>
+            // State saved before stored languages existed ends at index 6.
+            @Suppress("UNCHECKED_CAST")
+            val extras = saved.getOrNull(9) as List<String?>? ?: emptyList()
             LocalPlaybackAsset(
                 videoPath = saved[0] as String,
                 audioPath = saved[1] as String?,
@@ -45,6 +53,13 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                     LocalSubtitleTrack(path!!, language!!, label, mimeType!!)
                 },
                 audioTracks = audio.chunked(3).map { (path, language, label) -> LocalAudioTrack(path!!, language, label) },
+                storedAudio = StoredAudioLanguages(
+                    originalLanguage = saved.getOrNull(7) as String?,
+                    originalDisplayName = saved.getOrNull(8) as String?,
+                    extraTracks = extras.chunked(4).map { (trackId, path, language, displayName) ->
+                        LocalExtraAudioTrack(trackId!!, path!!, language!!, displayName)
+                    },
+                ),
             )
         }
     },

@@ -2,8 +2,10 @@ package com.ekkus.offlineytplayer.ui
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.ekkus.offlineytplayer.playback.LocalAudioTrack
+import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,8 +35,41 @@ class PlayerRecreationStateTest {
             ),
             audioTracks = listOf(LocalAudioTrack("/lib/a/main.m4a", "en", "Main"), LocalAudioTrack("/lib/a/alt.m4a")),
             itemId = "http://127.0.0.1:8770/Harbor_Sunrise.mp4",
+            storedAudio = StoredAudioLanguages(
+                originalLanguage = "ko",
+                originalDisplayName = "Korean",
+                extraTracks = listOf(
+                    LocalExtraAudioTrack("en.4", "/lib/a/en.4.m4a", "en", "English"),
+                    LocalExtraAudioTrack("es.3", "/lib/a/es.3.m4a", "es"),
+                ),
+            ),
         )
         assertEquals(asset, roundTrip(asset))
+    }
+
+    @Test
+    fun stateSavedBeforeStoredLanguagesStillRestores() {
+        val saved = listOf<Any?>(
+            "/lib/d/video.mp4",
+            "/lib/d/audio.m4a",
+            "Night Market",
+            5_000L,
+            "item-d",
+            ArrayList(listOf("/lib/d/en.vtt", "en", null, "text/vtt")),
+            ArrayList<String?>(),
+        )
+
+        assertEquals(
+            LocalPlaybackAsset(
+                videoPath = "/lib/d/video.mp4",
+                audioPath = "/lib/d/audio.m4a",
+                title = "Night Market",
+                startPositionMs = 5_000,
+                itemId = "item-d",
+                subtitleTracks = listOf(LocalSubtitleTrack("/lib/d/en.vtt", "en", null, "text/vtt")),
+            ),
+            LocalPlaybackAssetSaver.restore(saved),
+        )
     }
 
     @Test
@@ -50,6 +85,7 @@ class PlayerRecreationStateTest {
             videoPath = "/lib/c/video.mp4",
             title = "City Lights",
             subtitleTracks = listOf(LocalSubtitleTrack("/lib/c/en.vtt", "en", null, "text/vtt")),
+            storedAudio = StoredAudioLanguages(extraTracks = listOf(LocalExtraAudioTrack("es.3", "/lib/c/es.m4a", "es"))),
         )
         val saved = with(LocalPlaybackAssetSaver) { scope.save(asset) } as List<*>
         fun bundleable(value: Any?): Boolean = when (value) {

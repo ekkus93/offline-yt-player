@@ -93,6 +93,8 @@ data class CoreDownloadSnapshot(
     val attempt: Int,
     val retryAtEpochMs: Long?,
     val lastError: CoreGatewayError?,
+    /** Non-null when this download is one extra audio language of a video. */
+    val audioLanguage: CoreAudioLanguageDownload? = null,
 )
 
 data class CoreStartupReconciliation(
@@ -186,7 +188,8 @@ class GeneratedUniffiCoreGateway private constructor(
         checkNotMainThread()
         val result = callFfi(ffiService, "downloadQueue")
         return CoreGatewayResult(
-            value = readList(result, "jobs").map(::mapDownloadSnapshot),
+            value = readList(result, "jobs").map(::mapDownloadSnapshot)
+                .map { it.copy(audioLanguage = generatedAudioLanguageDownload(it.jobId)) },
             error = readError(result),
         )
     }
