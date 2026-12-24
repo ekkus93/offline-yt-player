@@ -1,6 +1,6 @@
 # ADR 0008: Several audio languages per video
 
-Status: accepted (decided by the owner on 2026-12-23; amends ADR 0005). The player mechanism is confirmed by a spike before anything is built; see "Open points".
+Status: accepted (decided by the owner on 2026-12-23). Corrected the same day: the language choice is a subpage, not a sheet, so ADR 0005 is not amended. The player mechanism is confirmed by a spike before anything is built; see "Open points".
 
 ## Context
 
@@ -9,7 +9,7 @@ Some YouTube videos carry dubbed audio in many languages; one video tested on 20
 The download pipeline was built around one video file plus at most one audio file. That assumption sits in three places:
 
 - the download plan (`DownloadPlan` in `core/src/domain.rs`) and the code that builds it,
-- the Add screen, which offers one audio choice,
+- the Add screen, whose Download options subpage offers one audio choice,
 - the player, which merges one video source with one audio source (`LocalPlaybackPolicy.mediaSourceFor`, and `SplitAudioMediaSourceFactory` in `PlaybackSessionService.kt`).
 
 The player's own model is already wider than that: `LocalPlaybackAsset` has a list of `LocalAudioTrack` (path, language, label). Nothing fills it with separately downloaded files today.
@@ -21,9 +21,9 @@ Each extra language costs about 48 MB for 50 minutes of video.
 A Library item holds one video, the original audio, any number of extra audio languages, and subtitles.
 
 - **The original is always kept.** Every download includes the original audio. It cannot be deselected when adding and cannot be removed later. It is the player's fallback whenever another track is missing or unreadable.
-- **Chosen per video.** There is no app-wide language setting. After a link is analysed, the Add screen shows an audio summary (for example "Audio: Original (Korean), English") and a button that opens the language sheet.
-- **Language sheet.** A sheet over the current screen lists the original first, ticked and locked, then each other language the source offers with its name and download size. The list scrolls; this is the exception to ADR 0005 recorded below. The sheet's confirm action and the total size of the selection stay fixed outside the scrolling list. Closing the sheet with Back keeps the previous selection.
-- **Changeable later.** A Library item offers the same sheet. Ticking a language downloads only that audio file; the video is not downloaded again. Unticking a language deletes its file. Adding needs a network connection and a fresh analysis of the link, because the source's media links expire, so a language can be added only while the source still offers it.
+- **Chosen per video.** There is no app-wide language setting. After a link is analysed, the Add screen shows an audio summary (for example "Audio: Original (Korean), English") and a button that opens the Audio languages subpage.
+- **Audio languages subpage.** A focused subpage, as the product spec asks for advanced download choices (`docs/OFFLINE_YT_PLAYER_SPEC.md` section 6.4: "a focused subpage, not a bottom sheet"). It lists the original first, ticked and locked, then each other language the source offers with its name and download size. It follows the layout the Download options subpage already uses (`AdvancedDownloadOptions` in `DownloadSetupCard.kt`): a fixed header with Back, the list scrolling in a bounded region, and a fixed confirm action with the total size of the selection. Back leaves the subpage and keeps the previous selection.
+- **Changeable later.** A Library item offers the same subpage. Ticking a language downloads only that audio file; the video is not downloaded again. Unticking a language deletes its file. Adding needs a network connection and a fresh analysis of the link, because the source's media links expire, so a language can be added only while the source still offers it.
 - **Switchable while watching.** The Player's Audio control lists the original and every downloaded language. Switching keeps the position, the play/pause state, the speed and the subtitle choice. The choice is remembered per item. As with speed and subtitles (ADR 0006), the Audio control stays on the portrait Player and is not added to fullscreen.
 - **Failures are per language.** If an extra language fails to download, the item is still added and plays with the original. The failed language shows on the Downloads screen and can be retried.
 - **Rules that already apply to downloads apply to each language.** Extra languages count in the size shown before download and in the free-space check, and follow the Wi-Fi-only setting.
@@ -32,30 +32,29 @@ A Library item holds one video, the original audio, any number of extra audio la
 ### Boundaries
 
 - The generic model describes an audio track by a stable track id, a language, a display name and whether it is the original. How a provider marks dubs stays inside its `MediaSource` adapter (ADR 0003). The direct-link source reports only an original, so its items show no language button.
-- The Rust core owns the list of tracks, the plan, the files and their validation. Android owns the sheet, the Audio control and playback. The FFI stays coarse: analysis returns the track list, the download request names the chosen track ids, and one call each adds and removes a language on an existing item.
+- The Rust core owns the list of tracks, the plan, the files and their validation. Android owns the subpage, the Audio control and playback. The FFI stays coarse: analysis returns the track list, the download request names the chosen track ids, and one call each adds and removes a language on an existing item.
 - Extra audio files live beside the item's other assets under `items/{item_id}/audio/`, named by track id, not by language, because two tracks can share a language.
 
-## Amendment to ADR 0005
+## Relation to ADR 0005
 
-ADR 0005 allows scrolling only for naturally unbounded collections, and in practice that has meant the Library and Downloads lists. The list inside the language sheet is added as a third scrolling list. Nothing else changes: the Add screen and the Library item view keep their fixed regions, the sheet is opened only by an explicit button, and its confirm action never scrolls out of reach.
+No exception is needed. ADR 0005 lets content that can be arbitrarily long scroll and tells screens whose controls do not fit to move them to a focused subpage. A list of up to a few dozen languages, between a fixed header and a fixed confirm action, is that case, and the Download options subpage already works this way. An earlier version of this ADR (commit `7e76b19`) described a sheet and amended ADR 0005; both were withdrawn.
 
 ## Accessibility
 
-Each row in the sheet is at least 48 dp and labelled for TalkBack with the language name, its size and whether it is selected. The locked original says why it cannot be unticked. Selection is not shown by colour alone.
+Each row in the list is at least 48 dp and labelled for TalkBack with the language name, its size and whether it is selected. The locked original says why it cannot be unticked. Selection is not shown by colour alone.
 
 ## Testing
 
 - Core: fixture tests for a source response with several audio tracks (tracks kept with language, name and original flag; two tracks sharing a language; a plan with the original plus chosen languages; adding and removing a language on an existing item; the original cannot be removed; a failed language leaves a playable item). Downloads run against the local HTTP fixture server, not live YouTube.
-- Android unit: sheet state (original locked, sizes summed, Back keeps the previous selection) and the Audio control's labels and order.
+- Android unit: subpage state (original locked, sizes summed, Back keeps the previous selection) and the Audio control's labels and order.
 - Instrumented: switching language during playback keeps position and play/pause state; removing the language that is playing falls back to the original.
-- Goldens: the Add screen's audio summary, the sheet with a short list and with a list long enough to scroll, and the Player's Audio control with several languages. The owner reviews the screenshots before any hash is pinned.
+- Goldens: the Add screen's audio summary, the Audio languages subpage with a short list and with a list long enough to scroll, and the Player's Audio control with several languages. The owner reviews the screenshots before any hash is pinned.
 
 ## Consequences
 
 - `DownloadPlan`, the item's stored assets and the generated Kotlin bindings change. Existing Library items are read as "original only" and need no migration step.
-- `docs/PORTRAIT_UI_POLICY.md` and the portrait rule in `CLAUDE.md` gain the language sheet as a scrolling list when the sheet is built.
-- The Add screen's existing single audio choice ("Audio choices" in `DownloadSetupCard.kt`) is replaced by the summary and the sheet.
-- The sheet and the Add screen are redrawn by the planned UI revamp, so they are designed as part of it, not before it.
+- The Add screen's existing single audio choice ("Audio choices" in `DownloadSetupCard.kt`) is replaced by the summary and the Audio languages subpage.
+- The subpage and the Add screen are redrawn by the planned UI revamp, so they are designed as part of it, not before it.
 
 ## Out of scope
 
