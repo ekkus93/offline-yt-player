@@ -56,14 +56,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.ekkus.offlineytplayer.coregateway.AppAudioSelectionGateway
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryMutationGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiAudioSelectionGateway
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisState
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisUseCase
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.settings.AppSettingsMutation
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
@@ -149,6 +152,7 @@ internal fun OfflineYTPlayerApp(
     onLibraryQueryChanged: (String) -> Unit,
     settingsSnapshot: AppSettingsSnapshot = AppSettingsSnapshot(),
     onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit,
+    audioSelectionGatewayFactory: (databasePath: String) -> AppAudioSelectionGateway = GeneratedUniffiAudioSelectionGateway::open,
 ) {
     OfflineYTPlayerTheme(settingsSnapshot.appearance) {
         var destination by rememberSaveable {
@@ -162,6 +166,7 @@ internal fun OfflineYTPlayerApp(
         }
         val destinationStateHolder = rememberSaveableStateHolder()
         var playbackAsset by rememberSaveable(stateSaver = LocalPlaybackAssetSaver) { mutableStateOf<LocalPlaybackAsset?>(null) }
+        val audioChoices = rememberAudioChoiceMemory(libraryState, audioSelectionGatewayFactory)
         // The share already shown. Saved, so a recreated activity does not replay it.
         var handledShareRequestId by rememberSaveable { mutableStateOf(shareRequestId) }
 
@@ -194,7 +199,13 @@ internal fun OfflineYTPlayerApp(
 
         val activePlaybackAsset = playbackAsset
         if (activePlaybackAsset != null) {
-            PortraitPlayerScreen(activePlaybackAsset, settingsSnapshot, onUpdateSettings) {
+            PortraitPlayerScreen(
+                activePlaybackAsset,
+                settingsSnapshot,
+                onUpdateSettings,
+                rememberedAudioLanguageId = AudioLanguagePolicy.openingEntry(activePlaybackAsset).id,
+                onAudioLanguageSelected = audioChoices.save,
+            ) {
                 playbackAsset = null
             }
         } else {
@@ -208,7 +219,7 @@ internal fun OfflineYTPlayerApp(
                         downloadControlGateway, downloadSchedulerStarting, sourceAnalysisGateway, sourceGatewayStartupError, libraryDetailsGatewayProvider,
                         libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged,
                         settingsSnapshot, onUpdateSettings,
-                        { navigate(AppDestination.Add) }, { playbackAsset = it },
+                        { navigate(AppDestination.Add) }, { playbackAsset = audioChoices.opening(it) },
                     )
                 }
             }

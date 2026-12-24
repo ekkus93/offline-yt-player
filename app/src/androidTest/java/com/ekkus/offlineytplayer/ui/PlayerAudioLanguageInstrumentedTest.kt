@@ -16,9 +16,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
@@ -28,8 +30,12 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ekkus.offlineytplayer.core.FfiSelectedAudioTrackResult
+import com.ekkus.offlineytplayer.coregateway.AppAudioSelectionGateway
 import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiAudioSelectionGateway
+import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
@@ -45,6 +51,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -327,6 +335,129 @@ class PlayerAudioLanguageInstrumentedTest {
         awaitLanguage(Original)
         compose.onNode(hasContentDescription("Audio", substring = true)).assertIsNotEnabled()
         assertTrue(hooked.isEmpty())
+    }
+
+    @Test
+    fun theSizeOnDeviceCountsTheOriginalWhicheverLanguageIsPlaying() {
+        val asset = asset()
+        val expected = requireNotNull(PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(asset)))
+        // The player is handed this asset while German plays; a label taken from it would differ.
+        val reloaded = AudioLanguagePolicy.assetPlaying(asset, "de")
+        assertNotEquals(expected, PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(reloaded)))
+        show(asset)
+        awaitLanguage(Original)
+
+        listOf("English", "French", "German", "English").zipWithNext().forEach { (shown, next) ->
+            compose.onNodeWithText(expected, substring = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Audio: $shown").performClick()
+            compose.onNodeWithContentDescription("Audio: $next").assertIsDisplayed()
+        }
+        compose.onNodeWithText(expected, substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun openingFromTheLibraryPlaysTheRememberedLanguage() {
+        val asset = asset()
+        showApp(asset, remembered = "de") { RecordingSelectionGateway().open(it) }
+
+        compose.libraryPlay().performClick()
+
+        compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
+        awaitLanguage(Track(asset.storedAudio.extraTracks[1].path, 48_000, MimeTypes.AUDIO_OPUS))
+    }
+
+    @Test
+    fun choicesInTheAppAreSavedAndAReopenedVideoUsesTheLastOne() {
+        val asset = asset()
+        val gateway = RecordingSelectionGateway()
+        // The Library state never changes here, as before its next reload.
+        showApp(asset) { gateway.open(it) }
+        compose.libraryPlay().performClick()
+        awaitLanguage(Original)
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.onNodeWithContentDescription("Audio: French").performClick()
+        compose.onNodeWithContentDescription("Audio: German").performClick()
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.waitUntil(10_000) { gateway.saved.size == 4 }
+        // The original is stored as no choice.
+        assertEquals(listOf("item-1" to "fr", "item-1" to "de", "item-1" to null, "item-1" to "fr"), gateway.saved.toList())
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.libraryPlay().performClick()
+
+        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+        awaitLanguage(Track(asset.storedAudio.extraTracks[0].path, 32_000, MimeTypes.AUDIO_AAC))
+    }
+
+    @Test
+    fun aFailedSaveKeepsPlayingTheChosenLanguageAndStoresNothing() {
+        val asset = asset()
+        val attempts = CopyOnWriteArrayList<String>()
+        showApp(asset) { path ->
+            attempts += path
+            error("injected save failure")
+        }
+        compose.libraryPlay().performClick()
+        awaitLanguage(Original)
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+
+        compose.waitUntil(10_000) { attempts.size == 1 }
+        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+        awaitLanguage(Track(asset.storedAudio.extraTracks[0].path, 32_000, MimeTypes.AUDIO_AAC))
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.libraryPlay().performClick()
+        compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
+        awaitLanguage(Original)
+    }
+
+    /** The real native call, off the main thread as in the app, for an item the database lacks. */
+    @Test
+    fun theNativeSaveReportsAMissingItemWithoutThrowing() {
+        val database = File(context.cacheDir, "audio-selection.sqlite3").also { fixtures += it }
+
+        val result = GeneratedUniffiAudioSelectionGateway.open(database.absolutePath)
+            .use { it.saveSelectedAudioTrack("missing", "fr") }
+
+        assertFalse(result.value!!)
+        assertEquals("MISSING_ASSET", result.error?.kind)
+    }
+
+    private class RecordingSelectionGateway {
+        val saved = CopyOnWriteArrayList<Pair<String, String?>>()
+
+        /** The production gateway with only the native call replaced. */
+        fun open(databasePath: String): AppAudioSelectionGateway =
+            GeneratedUniffiAudioSelectionGateway(databasePath) { _, item, track ->
+                saved += item to track
+                FfiSelectedAudioTrackResult(saved = true, error = null)
+            }
+    }
+
+    private fun showApp(
+        asset: LocalPlaybackAsset,
+        remembered: String? = null,
+        gatewayFactory: (String) -> AppAudioSelectionGateway,
+    ) {
+        val row = LibraryRowModel(
+            id = requireNotNull(asset.itemId),
+            title = asset.title,
+            detail = "720p",
+            videoPath = asset.videoPath,
+            audioPath = asset.audioPath,
+            storedAudio = asset.storedAudio.copy(rememberedTrackId = remembered),
+        )
+        connectObserver()
+        compose.setContent {
+            OfflineYTPlayerApp(
+                libraryState = LibraryScreenState.Ready(listOf(row)),
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+                audioSelectionGatewayFactory = gatewayFactory,
+            )
+        }
     }
 
     private data class Track(val path: String?, val sampleRate: Int, val mimeType: String)
