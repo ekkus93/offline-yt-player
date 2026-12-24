@@ -64,16 +64,17 @@ Built in the Rust core on 2026-12-24, with fixture tests and no device or live Y
 - **Plan and download.** `enqueue_with_audio_tracks` names extra languages by track id. Each becomes an audio asset at `items/{item_id}/audio/{track_id}.{ext}` with the asset id `audio:{language}:{track_id}`. An unknown track id is refused, the original cannot be replaced by a dub, and a quality whose video file already contains its audio refuses extra languages.
 - **Playback data.** `FfiLibraryPlaybackAsset.extra_audio_tracks` lists the stored extra languages with path, language and track id.
 - **Failures per language.** In a download, the video, the original audio and the subtitles transfer first and are required; an extra language is optional. If one fails, the item is still added with everything else, and the language becomes a download of its own with the job id `{asset id}@{item id}`, recorded in the same transaction that adds the item. A failure that may pass (a dropped connection, a busy server) waits and retries by itself; one that will not is listed as failed and can be retried from Downloads. When it succeeds, the file joins the item. Pausing, canceling or a platform stop during an extra language still stops the whole download. Removing the item removes its language downloads. `ffi_audio_language_download` tells the app which Downloads rows are language downloads.
+- **Stored names.** A stored audio file keeps its track's language, track id and display name (three nullable columns on `assets`, schema version 2). `FfiLibraryPlaybackAsset` gives the app the original's language and name and each extra language's name. Items downloaded earlier have no names, and neither does an original whose audio is inside the video file.
+- **Removing a language.** `remove_audio_language` deletes one extra language from an item: its file, partial download and record, and a download of that language that is not running. The original cannot be removed, and a language that is downloading is refused until its download is canceled.
 
-Limits of that:
+Limits of the failure handling:
 
 - A language download reuses the links resolved when the video was queued, as every retry in the app does. Retried after those links expire, it fails again; resolving fresh links belongs with adding a language later.
 - A language download left behind by a removed item can leave a partial file until the next startup cleanup.
 
 Not built yet:
 
-- **Adding or removing a language on an existing item.**
-- **Stored names.** A stored extra language records its language code and track id, not its display name, and the original's language is not recorded at all. The Audio control would have to name tracks from the language code unless the item's stored data gains those fields.
+- **Adding a language to an existing item.**
 - **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
 - Everything on the Android side.
 
