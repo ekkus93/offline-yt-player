@@ -11,14 +11,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Slider
@@ -29,6 +26,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderColors
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +35,6 @@ import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -73,13 +69,11 @@ import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -282,7 +276,7 @@ internal fun PortraitPlayerScreen(
         onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === acquiredController) controller = null; acquiredController?.release(); persistenceExecutor.shutdown() }
     }
 
-    val compactScale = LocalDensity.current.fontScale > LargeFontScale
+    val largeText = isLargeText()
     val sizeLabel = remember(validated) {
         PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(validated))
     }
@@ -361,7 +355,7 @@ internal fun PortraitPlayerScreen(
         // (dark grey in both themes), the title was black on it and Back sat under the
         // status bar (emulator, 2026-12-15).
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val videoMaxHeight = maxHeight * (if (compactScale) 0.14f else 0.30f)
+        val videoMaxHeight = maxHeight * 0.30f
         Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
@@ -394,7 +388,9 @@ internal fun PortraitPlayerScreen(
                 // Balances the Back button so the pill stays centred.
                 Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+            // Large text: the choices take three rows, so the video is measured last and fits the rest.
+            val videoSlot = if (largeText) Modifier.weight(1f, fill = false) else Modifier
+            Box(videoSlot.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         .heightIn(max = videoMaxHeight)
@@ -434,10 +430,11 @@ internal fun PortraitPlayerScreen(
                     displayedTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    maxLines = if (compactScale) 1 else 2,
+                    maxLines = if (largeText) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                sizeLabel?.let {
+                // The approved large-text layout drops this line to make room.
+                sizeLabel?.takeUnless { largeText }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -481,69 +478,44 @@ internal fun PortraitPlayerScreen(
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
-            ) {
-                FilledTonalIconButton(onClick = { controller?.seekBack() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize), colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                    Icon(painterResource(R.drawable.ic_replay_10), contentDescription = "-10s", modifier = Modifier.size(30.dp))
-                }
-                FilledIconButton(
-                    onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
-                    enabled = controller != null,
-                    modifier = Modifier.size(PlayButtonSize),
-                    shape = RoundedCornerShape(30.dp),
-                ) {
-                    Icon(
-                        painterResource(if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
-                        contentDescription = "Play/Pause",
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                FilledTonalIconButton(onClick = { controller?.seekForward() }, enabled = controller != null, modifier = Modifier.size(SideTransportSize), colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                    Icon(painterResource(R.drawable.ic_forward_10), contentDescription = "+10s", modifier = Modifier.size(30.dp))
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(8.dp)) {
-                    PlayerSegment(
+            ProgramTransportRow(
+                isPlaying = isPlaying,
+                onSeekBack = { controller?.seekBack() },
+                onPlayPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
+                onSeekForward = { controller?.seekForward() },
+                modifier = Modifier.padding(top = 8.dp),
+                enabled = controller != null,
+            )
+            // At large text the video takes whatever height is left, so nothing needs a spacer.
+            if (!largeText) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(8.dp))
+            ProgramChoiceGroup(
+                stacked = largeText,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                choices = listOf(
+                    ProgramChoice(
+                        label = "Speed",
+                        value = speedText,
                         description = "Speed $speedText",
                         enabled = controller != null,
-                        modifier = Modifier.weight(1f),
+                        weight = 0.8f,
                         onClick = { val speed = DisplayFormat.nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
-                    ) {
-                        Text(speedText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                        Text("Speed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    PlayerSegment(
+                    ),
+                    ProgramChoice(
+                        label = "Subtitles",
+                        value = when { subtitleLabels.isEmpty() -> "None"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
                         description = subtitleLabel,
                         enabled = controller != null && subtitleLabels.isNotEmpty(),
-                        highlighted = subtitleSelected,
-                        modifier = Modifier.weight(1f),
                         onClick = {
                             selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
                             controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
                         },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_subtitles), contentDescription = null, modifier = Modifier.size(22.dp))
-                        Text(
-                            when { subtitleLabels.isEmpty() -> "Subtitles"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    PlayerSegment(
+                    ),
+                    ProgramChoice(
+                        label = "Audio",
+                        value = audioLabels.getOrNull(shownAudioIndex) ?: "Default",
                         description = audioLabel,
                         enabled = controller != null && audioLabels.size > 1,
-                        modifier = Modifier.weight(1f),
+                        weight = 1.2f,
                         onClick = {
                             if (hasLanguages) {
                                 controller?.let { active ->
@@ -562,19 +534,9 @@ internal fun PortraitPlayerScreen(
                                 else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
                             }
                         },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_music_note), contentDescription = null, modifier = Modifier.size(22.dp))
-                        Text(
-                            if (audioLabels.size > 1 && shownAudioIndex in audioLabels.indices) audioLabels[shownAudioIndex] else "Audio",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+                    ),
+                ),
+            )
         }
         }
     }
@@ -620,11 +582,13 @@ private fun PlayerSeekSlider(
     onValueChangeFinished: () -> Unit,
 ) {
     val seekInteraction = remember { MutableInteractionSource() }
+    // Material 3 1.5 takes custom thumbs and tracks only with a SliderState.
+    val sliderState = remember(rangeEnd) { SliderState(value, 0, 0f..rangeEnd) }
+    sliderState.value = value
     Slider(
-        value = value,
+        state = sliderState,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
-        valueRange = 0f..rangeEnd,
         enabled = enabled,
         interactionSource = seekInteraction,
         thumb = {
@@ -776,39 +740,8 @@ private fun FullscreenPlayerLayout(
 
 internal const val FullscreenVideoTag = "player-fullscreen-video"
 
-/** One equal-width segment of the bottom control panel; exposed as a single button node. */
-@Composable
-private fun PlayerSegment(
-    description: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    highlighted: Boolean = false,
-    onClick: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    CompositionLocalProvider(LocalContentColor provides if (highlighted) colors.onSecondaryContainer else colors.onSurface) {
-        Column(
-            modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(if (highlighted) colors.secondaryContainer else Color.Transparent)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = description }
-                .sizeIn(minHeight = SegmentMinHeight)
-                .padding(horizontal = 4.dp, vertical = 8.dp)
-                .alpha(if (enabled) 1f else 0.38f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            content = content,
-        )
-    }
-}
-
-private const val LargeFontScale = 1.5f
 private val SideTransportSize = 56.dp
-private val PlayButtonSize = 88.dp
 private val FullscreenPlayButtonSize = 72.dp
-private val SegmentMinHeight = 64.dp
 private val VideoRadius = 24.dp
 
 internal fun subtitleControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Subtitles"; selectedIndex in labels.indices -> "Subtitles: ${labels[selectedIndex]}"; else -> "Subtitles: Off" }

@@ -13,6 +13,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -58,6 +60,85 @@ object MidnightTransit {
     val SectionSpacing = 12.dp
     val MinimumTouchTarget = 48.dp
 }
+
+/**
+ * One kind of Glass button: a see-through gradient fill, a fine border, a highlight under the top
+ * edge, the content color, a soft shadow or glow, and the wash laid over it while pressed.
+ */
+internal data class GlassTone(
+    val fillTop: Color,
+    val fillBottom: Color,
+    val border: Color,
+    val highlight: Color,
+    val content: Color,
+    val shadow: Color,
+    val pressed: Color,
+)
+
+/** Colors for the Glass button surfaces (ui/ProgramButtons.kt), one set per theme. */
+internal data class GlassColors(
+    val primary: GlassTone,
+    val tonal: GlassTone,
+    val destructive: GlassTone,
+)
+
+internal val DarkGlassColors = GlassColors(
+    primary = GlassTone(
+        // 0.52, not the mockup's 0.62: white text has to pass 4.5:1 at the top, pressed too.
+        fillTop = Color(0xFFA0BEFF).copy(alpha = 0.52f),
+        fillBottom = Color(0xFF6E96FF).copy(alpha = 0.42f),
+        border = Color.White.copy(alpha = 0.55f),
+        highlight = Color.White.copy(alpha = 0.6f),
+        content = Color.White,
+        shadow = Color(0xFF3C64DC).copy(alpha = 0.45f),
+        pressed = Color.White.copy(alpha = 0.06f),
+    ),
+    tonal = GlassTone(
+        fillTop = Color.White.copy(alpha = 0.18f),
+        fillBottom = Color.White.copy(alpha = 0.07f),
+        border = Color.White.copy(alpha = 0.26f),
+        highlight = Color.White.copy(alpha = 0.3f),
+        content = Color.White,
+        shadow = Color.Black.copy(alpha = 0.35f),
+        pressed = Color.White.copy(alpha = 0.08f),
+    ),
+    destructive = GlassTone(
+        fillTop = Color(0xFFFF788C).copy(alpha = 0.34f),
+        fillBottom = Color(0xFFFF788C).copy(alpha = 0.16f),
+        border = Color(0xFFFF9AA5).copy(alpha = 0.55f),
+        highlight = Color.White.copy(alpha = 0.2f),
+        content = Color(0xFFFFD3D8),
+        shadow = Color.Black.copy(alpha = 0.35f),
+        pressed = Color.White.copy(alpha = 0.08f),
+    ),
+)
+
+private val LightQuietGlass = GlassTone(
+    fillTop = Color.White.copy(alpha = 0.85f),
+    fillBottom = Color.White.copy(alpha = 0.72f),
+    border = Color(0xFF141A24).copy(alpha = 0.2f),
+    highlight = Color.White,
+    content = Color(0xFF141A24),
+    shadow = Color(0xFF141A24).copy(alpha = 0.1f),
+    pressed = Color(0xFF141A24).copy(alpha = 0.08f),
+)
+
+internal val LightGlassColors = GlassColors(
+    primary = GlassTone(
+        fillTop = Color(0xFF2B5DAB).copy(alpha = 0.92f),
+        fillBottom = Color(0xFF2B5DAB).copy(alpha = 0.96f),
+        border = Color(0xFF2B5DAB),
+        highlight = Color.White.copy(alpha = 0.45f),
+        content = Color.White,
+        shadow = Color(0xFF2B5DAB).copy(alpha = 0.3f),
+        // Darkens, because a white wash would cost the white text contrast.
+        pressed = Color(0xFF141A24).copy(alpha = 0.08f),
+    ),
+    tonal = LightQuietGlass,
+    destructive = LightQuietGlass.copy(content = Color(0xFFA8222E), border = Color(0xFFA8222E).copy(alpha = 0.45f)),
+)
+
+internal val LocalGlassColors = staticCompositionLocalOf { DarkGlassColors }
 
 // Every Material 3 role is set explicitly from the spec's token table, so no component falls
 // back to Material's baseline purple. Roles the table does not name (containers, the surface
@@ -240,12 +321,14 @@ fun OfflineYTPlayerTheme(
             }
         }
     }
-    MaterialTheme(
-        colorScheme = colors,
-        typography = ProgramTypography,
-        shapes = ProgramShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalGlassColors provides if (useDark) DarkGlassColors else LightGlassColors) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = ProgramTypography,
+            shapes = ProgramShapes,
+            content = content,
+        )
+    }
 }
 
 @Suppress("DEPRECATION") // The bar color setters are what Android 14 and earlier still use.

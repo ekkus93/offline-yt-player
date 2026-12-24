@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -161,6 +163,48 @@ class ProductionComposeLayoutAccessibilityTest {
         listOf("Back", "-10s", "Play/Pause", "+10s", "Speed 1.0×", "Subtitles", "Audio").forEach { label ->
             assertInsideRoot(compose.onNodeWithContentDescription(label))
         }
+    }
+
+    @Test
+    fun player_buttons_are_at_least_48dp_and_the_three_choices_are_buttons() {
+        setQualificationContent { CompactPlayer() }
+
+        listOf("-10s", "Play/Pause", "+10s", "Speed 1.0×", "Subtitles", "Audio").forEach { label ->
+            compose.onNodeWithContentDescription(label)
+                .assertWidthIsAtLeast(MidnightTransit.MinimumTouchTarget)
+                .assertHeightIsAtLeast(MidnightTransit.MinimumTouchTarget)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+        }
+    }
+
+    @Test
+    fun large_text_stacks_the_player_choices_and_keeps_every_control_on_screen() = assertStackedPlayerChoices(1.30f)
+
+    @Test
+    fun largest_text_stacks_the_player_choices_and_keeps_every_control_on_screen() = assertStackedPlayerChoices(2.0f)
+
+    private fun assertStackedPlayerChoices(fontScale: Float) {
+        setQualificationContent(fontScale = fontScale) { CompactPlayer() }
+
+        listOf("Back", "-10s", "Play/Pause", "+10s").forEach { assertInsideRoot(compose.onNodeWithContentDescription(it)) }
+        val rows = listOf("Speed 1.0×", "Subtitles", "Audio").map { label ->
+            val node = compose.onNodeWithContentDescription(label)
+            assertInsideRoot(node)
+            node.assertHeightIsAtLeast(MidnightTransit.MinimumTouchTarget)
+            node.fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue("choices must be three full-width rows: $rows", rows.zipWithNext().all { (a, b) -> a.bottom <= b.top && a.left == b.left && a.right == b.right })
+    }
+
+    @Composable
+    private fun CompactPlayer() {
+        PortraitPlayerScreen(
+            asset = LocalPlaybackAsset(videoPath = "/data/local/tmp/layout-video.mp4", title = "Compact player"),
+            settings = lightSettings,
+            onUpdateSettings = {},
+            onBack = {},
+        )
     }
 
     @Test

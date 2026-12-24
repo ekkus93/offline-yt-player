@@ -2,6 +2,9 @@
 agp = "9.4.0"
 kotlin = "2.4.20"
 composeBom = "2026.08.00"
+# Pinned above the BOM (1.4.0) for the Expressive buttons. BOMs that include 1.5.0 bring Compose
+# 1.13, which needs compileSdk 37.1 or newer. Drop the pin when the BOM moves.
+composeMaterial3 = "1.5.0"
 activityCompose = "1.13.0"
 media3 = "1.11.0"
 junit = "4.13.2"
@@ -18,7 +21,7 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
-compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "composeMaterial3" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }

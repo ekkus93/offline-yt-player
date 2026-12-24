@@ -93,6 +93,24 @@ class PlayerFullscreenInstrumentedTest {
     }
 
     @Test
+    fun portraitPlayPauseTogglesPlaybackWithoutChangingSize() {
+        val audio = waveFixture("portrait-toggle.wav", seconds = 45)
+        compose.setContent { Player(audio) }
+        awaitPlaying(audio)
+        val playing = playButtonSize()
+
+        compose.onNodeWithContentDescription("Play/Pause").performClick()
+        awaitObserver { !playWhenReady }
+        compose.waitForIdle()
+        assertEquals(playing, playButtonSize())
+
+        compose.onNodeWithContentDescription("Play/Pause").performClick()
+        awaitObserver { isPlaying }
+    }
+
+    private fun playButtonSize() = compose.onNodeWithContentDescription("Play/Pause").fetchSemanticsNode().size
+
+    @Test
     fun backLeavesFullscreenBeforeLeavingThePlayer() {
         val audio = waveFixture("fullscreen-back.wav", seconds = 45)
         var outerBacks = 0

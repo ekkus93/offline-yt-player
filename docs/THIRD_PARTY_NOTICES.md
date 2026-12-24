@@ -13,7 +13,7 @@ It is a dependency inventory for engineering, release, and legal review; it does
 | `androidx-test-runner` | `androidx.test:runner` | `1.7.0` |
 | `compose-bom` | `androidx.compose:compose-bom` | `2026.08.00` |
 | `compose-foundation` | `androidx.compose.foundation:foundation` | `managed by platform/BOM` |
-| `compose-material3` | `androidx.compose.material3:material3` | `managed by platform/BOM` |
+| `compose-material3` | `androidx.compose.material3:material3` | `1.5.0` |
 | `compose-ui` | `androidx.compose.ui:ui` | `managed by platform/BOM` |
 | `compose-ui-test-junit4` | `androidx.compose.ui:ui-test-junit4` | `managed by platform/BOM` |
 | `compose-ui-test-manifest` | `androidx.compose.ui:ui-test-manifest` | `managed by platform/BOM` |
