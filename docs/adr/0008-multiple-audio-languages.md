@@ -21,9 +21,9 @@ Each extra language costs about 48 MB for 50 minutes of video.
 A Library item holds one video, the original audio, any number of extra audio languages, and subtitles.
 
 - **The original is always kept.** Every download includes the original audio. It cannot be deselected when adding and cannot be removed later. It is the player's fallback whenever another track is missing or unreadable.
-- **Chosen per video.** There is no app-wide language setting. After a link is analysed, the Add screen shows an audio summary (for example "Audio: Original (Korean), English") and a button that opens the Audio languages subpage.
-- **Audio languages subpage.** A focused subpage, as the product spec asks for advanced download choices (`docs/OFFLINE_YT_PLAYER_SPEC.md` section 6.4: "a focused subpage, not a bottom sheet"). It lists the original first, ticked and locked, then each other language the source offers with its name and download size. It follows the layout the Download options subpage already uses (`AdvancedDownloadOptions` in `DownloadSetupCard.kt`): a fixed header with Back, the list scrolling in a bounded region, and a fixed confirm action with the total size of the selection. Back leaves the subpage and keeps the previous selection.
-- **Changeable later.** A Library item offers the same subpage. Ticking a language downloads only that audio file; the video is not downloaded again. Unticking a language deletes its file. Adding needs a network connection and a fresh analysis of the link, because the source's media links expire, so a language can be added only while the source still offers it.
+- **Chosen per video.** There is no app-wide language setting. After a link is analyzed, the Add screen shows an audio summary (for example "Audio: Original (Korean), English") and a button that opens the Audio languages subpage.
+- **Audio languages subpage.** A focused subpage, as the product spec asks for advanced download choices (`docs/OFFLINE_YT_PLAYER_SPEC.md` section 6.4: "a focused subpage, not a bottom sheet"). It lists the original first, checked and locked, then each other language the source offers with its name and download size. It follows the layout the Download options subpage already uses (`AdvancedDownloadOptions` in `DownloadSetupCard.kt`): a fixed header with Back, the list scrolling in a bounded region, and a fixed confirm action with the total size of the selection. Back leaves the subpage and keeps the previous selection.
+- **Changeable later.** A Library item offers the same subpage. Checking a language downloads only that audio file; the video is not downloaded again. Unchecking a language deletes its file. Adding needs a network connection and a fresh analysis of the link, because the source's media links expire, so a language can be added only while the source still offers it.
 - **Switchable while watching.** The Player's Audio control lists the original and every downloaded language. Switching keeps the position, the play/pause state, the speed and the subtitle choice. The choice is remembered per item. As with speed and subtitles (ADR 0006), the Audio control stays on the portrait Player and is not added to fullscreen.
 - **Failures are per language.** If an extra language fails to download, the item is still added and plays with the original. The failed language shows on the Downloads screen and can be retried.
 - **Rules that already apply to downloads apply to each language.** Extra languages count in the size shown before download and in the free-space check, and follow the Wi-Fi-only setting.
@@ -41,7 +41,7 @@ No exception is needed. ADR 0005 lets content that can be arbitrarily long scrol
 
 ## Accessibility
 
-Each row in the list is at least 48 dp and labelled for TalkBack with the language name, its size and whether it is selected. The locked original says why it cannot be unticked. Selection is not shown by colour alone.
+Each row in the list is at least 48 dp and labeled for TalkBack with the language name, its size and whether it is selected. The locked original says why it cannot be unchecked. Selection is not shown by color alone.
 
 ## Testing
 
