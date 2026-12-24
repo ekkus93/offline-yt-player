@@ -64,6 +64,24 @@ pub trait MediaSource: Send + Sync {
             })
         }
     }
+
+    /// The one asset that adds an extra audio language to a video downloaded earlier
+    /// (ADR 0008), with a freshly resolved link. `original_container` is that of the stored
+    /// original audio, so the added language matches it where the source offers that.
+    fn plan_extra_audio_language<'a>(
+        &'a self,
+        _media: &'a MediaInfo,
+        _track_id: &'a str,
+        _original_container: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async {
+            Err(CoreError::new(
+                ErrorKind::NoCompatibleFormat,
+                "This source offers no extra audio languages",
+                false,
+            ))
+        })
+    }
 }
 
 #[derive(Default)]

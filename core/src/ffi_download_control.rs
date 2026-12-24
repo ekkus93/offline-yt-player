@@ -24,6 +24,16 @@ pub struct FfiDownloadControlResult {
     pub error: Option<crate::ffi::FfiError>,
 }
 
+/// The outcome of adding an audio language. The job id is what the app schedules.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAudioLanguageAddResult {
+    pub updated: bool,
+    #[uniffi(default = None)]
+    pub job_id: Option<String>,
+    #[uniffi(default = None)]
+    pub error: Option<crate::ffi::FfiError>,
+}
+
 #[derive(Debug, uniffi::Object)]
 pub struct FfiDownloadControlService {
     database_path: PathBuf,
@@ -125,6 +135,34 @@ impl FfiDownloadControlService {
             },
             Err(error) => FfiDownloadControlResult {
                 updated: false,
+                error: Some(crate::ffi::FfiError::from(&error)),
+            },
+        }
+    }
+
+    /// Queue a download of one more audio language for a video in the Library (ADR 0008).
+    /// The source is resolved again, so this also replaces a failed language download
+    /// whose links have expired.
+    pub fn add_audio_language(
+        &self,
+        item_id: String,
+        track_id: String,
+    ) -> FfiAudioLanguageAddResult {
+        match crate::audio_language_add::add_audio_language(
+            &self.library,
+            &self.database_path,
+            &item_id,
+            &track_id,
+            |url| crate::SourceRegistry::production().select(url),
+        ) {
+            Ok(job_id) => FfiAudioLanguageAddResult {
+                updated: job_id.is_some(),
+                job_id,
+                error: None,
+            },
+            Err(error) => FfiAudioLanguageAddResult {
+                updated: false,
+                job_id: None,
                 error: Some(crate::ffi::FfiError::from(&error)),
             },
         }

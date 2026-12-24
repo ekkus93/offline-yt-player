@@ -1364,3 +1364,24 @@ fn provider_stream_reordering_preserves_media_id_and_stream_attributes() {
     assert_eq!(actual.title, expected.title);
     assert_eq!(actual.duration_ms, expected.duration_ms);
 }
+
+#[test]
+fn one_language_added_later_is_selected_like_a_planned_one() {
+    let (media, extracted, _, url) = dubbed_plan_fixture();
+    let plan = |track_id: &str, container: &str| {
+        plan_extra_audio_from_fresh_media(&media, url, &extracted, track_id, container)
+    };
+    let french = plan("fr.4", "m4a").unwrap();
+    assert_eq!(french.asset_id, "audio:fr:fr.4");
+    assert_eq!(french.url, "https://media.example/a-fr-high?sig=PRIVATE");
+    assert_eq!(french.relative_path, "items/dQw4w9WgXcQ/audio/fr.4.m4a");
+    assert_eq!(french.audio_label.unwrap().display_name, "French");
+    // No stream in the original's container: the best compatible one is still offered.
+    assert_eq!(plan("fr.4", "webm").unwrap().asset_id, "audio:fr:fr.4");
+
+    let unknown = plan("de.4", "m4a").unwrap_err();
+    assert_eq!(unknown.kind, ErrorKind::NoCompatibleFormat);
+    let original = plan("en.4", "m4a").unwrap_err();
+    assert_eq!(original.kind, ErrorKind::InvalidInput);
+    assert!(!original.retryable);
+}

@@ -354,6 +354,29 @@ impl MediaSource for YouTubeSource {
             )
         })
     }
+
+    fn plan_extra_audio_language<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        track_id: &'a str,
+        original_container: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| source_changed("Missing canonical YouTube URL"))?;
+            let extracted = self.fetch(canonical)?;
+            plan_extra_audio_from_fresh_media(
+                media,
+                canonical,
+                &extracted,
+                track_id,
+                original_container,
+            )
+        })
+    }
 }
 
 /// What the user chose beside the quality: a subtitle track, a specific format of the
@@ -455,53 +478,17 @@ fn plan_download_assets_from_fresh_media(
             if planned_tracks.contains(&requested.as_str()) {
                 continue;
             }
-            let of_track = |format: &&crate::MediaFormat| {
-                format.role == StreamRole::AudioOnly
-                    && format.compatible_direct_play
-                    && format
-                        .audio
-                        .as_ref()
-                        .and_then(|audio| audio.track.as_ref())
-                        .is_some_and(|track| track.track_id == *requested)
-            };
-            // Same container as the original where the source offers it, else the
-            // closest compatible stream; the highest bitrate within that.
-            let extra = fresh
-                .formats
-                .iter()
-                .filter(of_track)
-                .max_by_key(|format| {
-                    (
-                        format.container == audio.container,
-                        format.bitrate_bps.unwrap_or(0),
-                        format.format_id.clone(),
-                    )
-                })
-                .ok_or_else(|| {
-                    CoreError::new(
-                        ErrorKind::NoCompatibleFormat,
-                        "Selected audio language is unavailable",
-                        false,
-                    )
-                })?;
+            let extra = select_extra_audio(&fresh, requested, &audio.container)?;
             if crate::is_original_audio(extra) {
                 // The original is already in the plan; naming it again adds nothing.
                 continue;
             }
-            let extra_stream = extracted
-                .streams
-                .iter()
-                .find(|stream| stream.id == extra.format_id)
-                .ok_or_else(|| source_changed("Selected audio language URL was absent"))?;
-            let language = extra
-                .audio
-                .as_ref()
-                .and_then(|audio| audio.language.as_deref())
-                .unwrap_or(requested.as_str());
-            let mut planned =
-                extra_audio_asset(extra_stream, language, requested, &media.source.media_id)?;
-            planned.audio_label = audio_label(extra);
-            assets.push(planned);
+            assets.push(planned_extra_audio(
+                extracted,
+                extra,
+                requested,
+                &media.source.media_id,
+            )?);
             planned_tracks.push(requested.as_str());
         }
     } else if !extra_audio_track_ids.is_empty() {
@@ -549,6 +536,83 @@ fn plan_download_assets_from_fresh_media(
         quality: choice,
         assets,
     })
+}
+
+/// The stream that carries an audio language: the same container as the original where the
+/// source offers it, else the closest compatible stream; the highest bitrate within that.
+fn select_extra_audio<'a>(
+    fresh: &'a MediaInfo,
+    track_id: &str,
+    original_container: &str,
+) -> Result<&'a crate::MediaFormat, CoreError> {
+    fresh
+        .formats
+        .iter()
+        .filter(|format| {
+            format.role == StreamRole::AudioOnly
+                && format.compatible_direct_play
+                && format
+                    .audio
+                    .as_ref()
+                    .and_then(|audio| audio.track.as_ref())
+                    .is_some_and(|track| track.track_id == track_id)
+        })
+        .max_by_key(|format| {
+            (
+                format.container == original_container,
+                format.bitrate_bps.unwrap_or(0),
+                format.format_id.clone(),
+            )
+        })
+        .ok_or_else(|| {
+            CoreError::new(
+                ErrorKind::NoCompatibleFormat,
+                "Selected audio language is unavailable",
+                false,
+            )
+        })
+}
+
+fn planned_extra_audio(
+    extracted: &ExtractedYouTubeMedia,
+    format: &crate::MediaFormat,
+    track_id: &str,
+    media_id: &str,
+) -> Result<DownloadPlanAsset, CoreError> {
+    let stream = extracted
+        .streams
+        .iter()
+        .find(|stream| stream.id == format.format_id)
+        .ok_or_else(|| source_changed("Selected audio language URL was absent"))?;
+    let language = format
+        .audio
+        .as_ref()
+        .and_then(|audio| audio.language.as_deref())
+        .unwrap_or(track_id);
+    let mut planned = extra_audio_asset(stream, language, track_id, media_id)?;
+    planned.audio_label = audio_label(format);
+    Ok(planned)
+}
+
+/// One extra language for a video downloaded earlier; offline fixtures drive it like the
+/// full plan above.
+fn plan_extra_audio_from_fresh_media(
+    media: &MediaInfo,
+    canonical: &str,
+    extracted: &ExtractedYouTubeMedia,
+    track_id: &str,
+    original_container: &str,
+) -> Result<DownloadPlanAsset, CoreError> {
+    let fresh = normalize_extracted_media(canonical, extracted)?;
+    let extra = select_extra_audio(&fresh, track_id, original_container)?;
+    if crate::is_original_audio(extra) {
+        return Err(CoreError::new(
+            ErrorKind::InvalidInput,
+            "The original audio is already part of this video",
+            false,
+        ));
+    }
+    planned_extra_audio(extracted, extra, track_id, &media.source.media_id)
 }
 
 fn has_several_audio_tracks(media: &MediaInfo) -> bool {

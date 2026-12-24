@@ -248,7 +248,7 @@ impl FfiDownloadWorkerService {
 }
 
 // Reject malformed persisted URL plans before they can write another job's assets.
-fn validate_url_job_asset_ownership(
+pub(crate) fn validate_url_job_asset_ownership(
     job_id: &str,
     assets: &[crate::DownloadPlanAsset],
 ) -> Result<(), crate::CoreError> {

@@ -66,6 +66,7 @@ Built in the Rust core on 2026-12-24, with fixture tests and no device or live Y
 - **Failures per language.** In a download, the video, the original audio and the subtitles transfer first and are required; an extra language is optional. If one fails, the item is still added with everything else, and the language becomes a download of its own with the job id `{asset id}@{item id}`, recorded in the same transaction that adds the item. A failure that may pass (a dropped connection, a busy server) waits and retries by itself; one that will not is listed as failed and can be retried from Downloads. When it succeeds, the file joins the item. Pausing, canceling or a platform stop during an extra language still stops the whole download. Removing the item removes its language downloads. `ffi_audio_language_download` tells the app which Downloads rows are language downloads.
 - **Stored names.** A stored audio file keeps its track's language, track id and display name (three nullable columns on `assets`, schema version 2). `FfiLibraryPlaybackAsset` gives the app the original's language and name and each extra language's name. Items downloaded earlier have no names, and neither does an original whose audio is inside the video file.
 - **Removing a language.** `remove_audio_language` deletes one extra language from an item: its file, partial download and record, and a download of that language that is not running. The original cannot be removed, and a language that is downloading is refused until its download is canceled.
+- **Adding a language later.** `add_audio_language(item_id, track_id)` resolves the source again for fresh links, plans the one audio file beside the item's existing files, and queues it as a language download, which the worker attaches to the item. It refuses an unknown language, the original, a language the item already has, an item whose audio is inside its video file, and a language that is already queued or downloading. If an earlier download of that language failed, was canceled or is stale, it is replaced with the fresh one; this is how the app retries a language whose links have expired, since plain Retry reuses the old links.
 
 Limits of the failure handling:
 
@@ -74,7 +75,6 @@ Limits of the failure handling:
 
 Not built yet:
 
-- **Adding a language to an existing item.**
 - **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
 - Everything on the Android side.
 
