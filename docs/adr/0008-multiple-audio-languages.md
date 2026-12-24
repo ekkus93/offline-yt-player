@@ -76,9 +76,10 @@ Limits of the failure handling:
 Not built yet:
 
 - **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
-- **Android screens.** Nothing is shown yet: the Audio languages subpage on Add, the Audio control and language switching in the Player, language rows on Downloads, and languages on Video details.
-- **Switching in the Player.** The decision logic exists; the Media3 wiring does not, and it needs a device. The planned approach is to reload the player with the video and the chosen audio file at the current position, reusing the split-audio path. A device test must show whether the reload stalls or flashes, whether the position is exact, whether speed and subtitles carry over, and how a dub shorter or longer than the video behaves.
-- **Remembering the chosen language per video.** No storage for it yet.
+- **Android screens.** Not shown yet: the Audio languages subpage on Add, language rows on Downloads, and languages on Video details. The Player's existing Audio control does switch languages (below).
+- **Seamless switching.** A switch reloads the player, so the picture holds on its last frame for about 0.2 to 0.8 s (measured on the A54 on 2026-12-24; the frame stays on screen). Loading every audio file at once and switching tracks measured about 0.13 to 0.35 s on a bare player on the emulator and still rebuffers. Whether the hold is acceptable is the owner's call after trying it by hand.
+- **A dub longer than the video.** Playback ends when the audio ends, so the last frame stays up for the difference. A shorter dub is fine: the video plays on silently.
+- **End-to-end proof from a real Library row.** Storage is covered by Rust tests and the app side by fakes; nothing goes from a real row through the real database to the Player, and process death is untested.
 
 Built in the Android app below the screens on 2026-12-24, with JVM unit tests only and nothing run on a device:
 
@@ -95,3 +96,10 @@ Built in the Android app below the screens on 2026-12-24, with JVM unit tests on
 ## Open points
 
 - **Player mechanism.** A spike must show that Media3 can merge one video file with several separate audio files and switch between them without interrupting playback. If it cannot, the fallback is to combine the audio tracks into one file after download, which the player already handles (tracks inside a file, commit `61595a0`); that would need its own decision before building.
+
+Built on 2026-12-24 and run on the A54 (Android 17) and the API 36 emulator:
+
+- **Switching in the Player.** For a video with extra language files, the Audio control cycles the original and each language through `AudioLanguagePolicy`; each switch reloads at the current position and keeps the play or pause state, speed and subtitle choice. A missing or unreadable language file falls back to the original at the same position. A video without extra files behaves as before. Fullscreen has no Audio control (ADR 0006).
+- **Remembered per video.** `library_items.selected_audio_track_id` (part of schema version 2) stores the choice; `ffi_save_selected_audio_track` refuses a language the item does not have, and removing a language clears a choice that pointed at it. The Player saves each choice off the main thread and a video opens in the language last chosen; a failed save does not interrupt playback.
+- **Sizes.** `FfiAudioChoice` states each audio format's size and which one is the default, so the Add estimate is video plus the audio that will be downloaded plus the chosen languages. The Player's size counts every stored language file. Still approximate: an extra language is sized from its highest-bitrate stream.
+- **Names.** One rule names a language everywhere: the stored name, else the language's name in the device's language, else the code.

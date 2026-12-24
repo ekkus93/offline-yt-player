@@ -14,7 +14,7 @@ found three problems the CI emulator had not:
 
 | Name | Image | Screen | Purpose |
 | --- | --- | --- | --- |
-| `ci29` | `system-images;android-29;google_apis;x86_64` | CI default | Same as the Android smoke lane; the only one goldens are pinned for |
+| `ci29` | `system-images;android-29;default;x86_64` (the `target: default` image `android-smoke.yml` uses) | CI default, 320x640 @ 160 dpi | Same as the Android smoke lane; the only one goldens are pinned for |
 | `a54like36` | `system-images;android-36;google_apis;x86_64` | 1080x2340 @ 450 dpi, font scale 1.1 | Close to the A54 (Android 16 / API 36, FHD+) |
 
 Create `a54like36` once (needs ~10 GB free for the image and the AVD):
