@@ -1,6 +1,11 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.View
+import android.view.Window
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -224,23 +229,39 @@ fun OfflineYTPlayerTheme(
         AppearanceSetting.Light -> false
         AppearanceSetting.System -> isSystemInDarkTheme()
     }
-    // Edge-to-edge windows draw the app under the system bars, so the bar icons must follow
-    // the app's theme: the platform default (light icons) was white on the light theme.
+    val colors = if (useDark) DarkColors else LightColors
+    // The system bars follow the theme the app is showing, not the dark startup colors in
+    // themes.xml: icons get the matching contrast and the bar areas the app's ground.
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             view.context.findActivity()?.window?.let { window ->
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !useDark
-                    isAppearanceLightNavigationBars = !useDark
-                }
+                applySystemBars(window, view, colors.background, light = !useDark)
             }
         }
     }
     MaterialTheme(
-        colorScheme = if (useDark) DarkColors else LightColors,
+        colorScheme = colors,
         typography = ProgramTypography,
         shapes = ProgramShapes,
         content = content,
     )
+}
+
+@Suppress("DEPRECATION") // The bar color setters are what Android 14 and earlier still use.
+private fun applySystemBars(window: Window, view: View, ground: Color, light: Boolean) {
+    // Behind anything the app does not draw itself, including a translucent system bar.
+    window.setBackgroundDrawable(ColorDrawable(ground.toArgb()))
+    window.statusBarColor = ground.toArgb()
+    // Android 8.0 cannot draw dark navigation icons, so it keeps the dark startup bar.
+    if (!light || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        window.navigationBarColor = ground.toArgb()
+    }
+    // With three-button navigation the system otherwise lays an 80% scrim of the dark startup
+    // color over the bar area, which turned it dark grey under the light theme.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+    WindowCompat.getInsetsController(window, view).apply {
+        isAppearanceLightStatusBars = light
+        isAppearanceLightNavigationBars = light
+    }
 }
