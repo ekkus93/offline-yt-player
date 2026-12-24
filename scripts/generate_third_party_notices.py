@@ -35,6 +35,12 @@ BUNDLED_FONTS = {
         "SIL Open Font License 1.1",
         "docs/licenses/Newsreader-OFL-1.1.txt",
     ),
+    "newsreader_italic.ttf": (
+        "Newsreader italic variable font (opsz 6-72, wght 200-800), The Newsreader Project Authors",
+        "https://github.com/google/fonts/tree/main/ofl/newsreader",
+        "SIL Open Font License 1.1",
+        "docs/licenses/Newsreader-OFL-1.1.txt",
+    ),
 }
 MATERIAL_SYMBOLS = (
     "Material Symbols (Outlined, 24px), Google",

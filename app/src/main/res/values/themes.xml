@@ -4,8 +4,12 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:colorAccent">#7AA2FF</item>
-        <item name="android:navigationBarColor">#0B0F17</item>
-        <item name="android:statusBarColor">#0B0F17</item>
+        <!-- One dark startup color in both system themes: this XML cannot read the saved
+             Appearance choice, so a light variant would flash light for someone who chose
+             Dark on a light phone. The color is the Program dark ground (ui/Theme.kt). -->
+        <item name="android:windowBackground">#0D111A</item>
+        <item name="android:navigationBarColor">#0D111A</item>
+        <item name="android:statusBarColor">#0D111A</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

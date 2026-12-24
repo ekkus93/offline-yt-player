@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import com.ekkus.offlineytplayer.R
 import androidx.compose.ui.text.font.FontWeight
@@ -150,6 +151,12 @@ private val Newsreader = FontFamily(
     Font(
         R.font.newsreader,
         FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500), FontVariation.Setting("opsz", 24f)),
+    ),
+    Font(
+        R.font.newsreader_italic,
+        FontWeight.Medium,
+        FontStyle.Italic,
         variationSettings = FontVariation.Settings(FontVariation.weight(500), FontVariation.Setting("opsz", 24f)),
     ),
 )

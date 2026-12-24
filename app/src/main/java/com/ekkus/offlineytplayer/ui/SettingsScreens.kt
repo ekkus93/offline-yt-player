@@ -181,7 +181,7 @@ internal fun settingsSectionSummary(section: SettingsSection): String = when (se
     SettingsSection.Playback -> "Speed and resume position"
     SettingsSection.Storage -> "Space used and cleanup"
     SettingsSection.Appearance -> "Theme and library layout"
-    SettingsSection.About -> "Version and licences"
+    SettingsSection.About -> "Version and licenses"
 }
 
 @Composable internal fun SettingsPage(padding: PaddingValues, section: SettingsSection, settings: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onBack: () -> Unit) { Column(Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { FilledTonalButton(onClick = onBack, modifier = Modifier.sizeIn(minHeight = MidnightTransit.MinimumTouchTarget), contentPadding = IconButtonPadding) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Back") }; Text(section.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) }; when (section) { SettingsSection.Downloads -> ActionListGroup {
