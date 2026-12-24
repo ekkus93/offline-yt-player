@@ -156,6 +156,10 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.compose.ui.test.junit4)
+    // Compose's test artifacts pull in Espresso 3.5.0, which looks up the hidden
+    // InputManager.getInstance() by reflection. Android 17 removed it, so every UI
+    // test failed there; 3.7.0 asks the Context for the InputManager instead.
+    androidTestImplementation(libs.androidx.test.espresso.core)
 }
 
 kover {

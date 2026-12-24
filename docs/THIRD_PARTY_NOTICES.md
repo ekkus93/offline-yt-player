@@ -8,6 +8,7 @@ It is a dependency inventory for engineering, release, and legal review; it does
 | Alias | Module | Version |
 | --- | --- | --- |
 | `activity-compose` | `androidx.activity:activity-compose` | `1.13.0` |
+| `androidx-test-espresso-core` | `androidx.test.espresso:espresso-core` | `3.7.0` |
 | `androidx-test-ext-junit` | `androidx.test.ext:junit` | `1.3.0` |
 | `androidx-test-runner` | `androidx.test:runner` | `1.7.0` |
 | `compose-bom` | `androidx.compose:compose-bom` | `2026.08.00` |
