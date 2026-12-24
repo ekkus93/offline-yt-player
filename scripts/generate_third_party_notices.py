@@ -23,11 +23,17 @@ APP_RES = ROOT / "app" / "src" / "main" / "res"
 # Bundled non-code assets: every font and Material Symbol drawable shipped in
 # the APK must be listed here with its source and licence, or generation fails.
 BUNDLED_FONTS = {
-    "manrope.ttf": (
-        "Manrope variable font (wght 200-800), The Manrope Project Authors",
-        "https://github.com/google/fonts/tree/main/ofl/manrope",
+    "figtree.ttf": (
+        "Figtree variable font (wght 300-900), The Figtree Project Authors",
+        "https://github.com/google/fonts/tree/main/ofl/figtree",
         "SIL Open Font License 1.1",
-        "docs/licenses/Manrope-OFL-1.1.txt",
+        "docs/licenses/Figtree-OFL-1.1.txt",
+    ),
+    "newsreader.ttf": (
+        "Newsreader variable font (opsz 6-72, wght 200-800), The Newsreader Project Authors",
+        "https://github.com/google/fonts/tree/main/ofl/newsreader",
+        "SIL Open Font License 1.1",
+        "docs/licenses/Newsreader-OFL-1.1.txt",
     ),
 }
 MATERIAL_SYMBOLS = (

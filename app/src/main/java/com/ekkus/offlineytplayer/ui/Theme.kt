@@ -1,7 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -21,142 +23,169 @@ import androidx.compose.ui.unit.sp
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import kotlin.math.pow
 
+/**
+ * Design tokens for the "Program" look (docs/UI_UX_SPEC_2026-12-23.md, section 6). The object
+ * keeps its earlier name because the palette is still the Midnight Transit blue and teal.
+ * Blue marks what can be acted on; teal marks the state of things.
+ */
 object MidnightTransit {
-    val Background = Color(0xFF121319)
-    val Surface = Color(0xFF1E1F25)
-    val SurfaceElevated = Color(0xFF282A2F)
-    val TextPrimary = Color(0xFFE1E2EA)
-    val TextSecondary = Color(0xFFC3C6D5)
-    val Primary = Color(0xFFB4C5FE)
-    val Accent = Color(0xFF79D6CF)
+    val Background = Color(0xFF0D111A)
+    val Surface = Color(0xFF161D29)
+    val SurfaceElevated = Color(0xFF1C2431)
+    val Rule = Color(0xFF232B38)
+    val Outline = Color(0xFF5C6B80)
+    val TextPrimary = Color(0xFFF1F3F7)
+    val TextSecondary = Color(0xFFA6B0BF)
+    val Primary = Color(0xFF7AA2FF)
+    val Accent = Color(0xFF39D0C7)
     val Success = Color(0xFF4FD1A1)
     val Warning = Color(0xFFF2B66D)
-    val Error = Color(0xFFFEB4A6)
+    val Error = Color(0xFFFF9AA5)
     val DisabledContent = TextSecondary.copy(alpha = 0.38f)
     val DisabledContainer = TextSecondary.copy(alpha = 0.12f)
     val PressedOverlay = TextPrimary.copy(alpha = 0.12f)
     val FocusIndicator = Accent
     val ErrorContainer = Error.copy(alpha = 0.16f)
-    val SmallRadius = 14.dp
-    val LargeRadius = 18.dp
+    val SmallRadius = 6.dp
+    val LargeRadius = 6.dp
     val ScreenSpacing = 16.dp
     val SectionSpacing = 12.dp
     val MinimumTouchTarget = 48.dp
 }
 
-// Full Material 3 role sets, generated from the brand hues (transit blue
-// #7AA2FF primary, teal #39D0C7 tertiary, blue-tinted neutrals) as tonal
-// palettes; see docs/VISUAL_DESIGN_2026-12-11.md. Every role is explicit so
-// no component falls back to Material's baseline purple.
+// Every Material 3 role is set explicitly from the spec's token table, so no component falls
+// back to Material's baseline purple. Roles the table does not name (containers, the surface
+// steps) are tints of the same ground, blue, teal and error colors.
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFB4C5FE),
-    onPrimary = Color(0xFF013063),
-    primaryContainer = Color(0xFF01468C),
-    onPrimaryContainer = Color(0xFFDBE1FF),
+    primary = Color(0xFF7AA2FF),
+    onPrimary = Color(0xFF0B1B3A),
+    primaryContainer = Color(0xFF1C2E52),
+    onPrimaryContainer = Color(0xFFDCE6FF),
     inversePrimary = Color(0xFF2B5DAB),
-    secondary = Color(0xFFBFC5E3),
-    onSecondary = Color(0xFF283047),
-    secondaryContainer = Color(0xFF3F465F),
-    onSecondaryContainer = Color(0xFFDBE1FF),
-    tertiary = Color(0xFF79D6CF),
-    onTertiary = Color(0xFF003734),
-    tertiaryContainer = Color(0xFF03504C),
-    onTertiaryContainer = Color(0xFF95F3EB),
-    error = Color(0xFFFEB4A6),
-    onError = Color(0xFF680102),
-    errorContainer = Color(0xFF8E1312),
-    onErrorContainer = Color(0xFFFFDBD3),
-    background = Color(0xFF121319),
-    onBackground = Color(0xFFE1E2EA),
-    surface = Color(0xFF121319),
-    onSurface = Color(0xFFE1E2EA),
-    surfaceVariant = Color(0xFF434653),
-    onSurfaceVariant = Color(0xFFC3C6D5),
-    surfaceTint = Color(0xFFB4C5FE),
-    inverseSurface = Color(0xFFE1E2EA),
-    inverseOnSurface = Color(0xFF2F3036),
-    outline = Color(0xFF8D909E),
-    outlineVariant = Color(0xFF434653),
+    secondary = Color(0xFFA6B0BF),
+    onSecondary = Color(0xFF0D111A),
+    secondaryContainer = Color(0xFF1F2A3D),
+    onSecondaryContainer = Color(0xFFF1F3F7),
+    tertiary = Color(0xFF39D0C7),
+    onTertiary = Color(0xFF062B29),
+    tertiaryContainer = Color(0xFF0F3A38),
+    onTertiaryContainer = Color(0xFF7FE3DB),
+    error = Color(0xFFFF9AA5),
+    onError = Color(0xFF3A0B12),
+    errorContainer = Color(0xFF5A1620),
+    onErrorContainer = Color(0xFFFFD9DD),
+    background = Color(0xFF0D111A),
+    onBackground = Color(0xFFF1F3F7),
+    surface = Color(0xFF0D111A),
+    onSurface = Color(0xFFF1F3F7),
+    surfaceVariant = Color(0xFF232B38),
+    onSurfaceVariant = Color(0xFFA6B0BF),
+    surfaceTint = Color(0xFF7AA2FF),
+    inverseSurface = Color(0xFFF1F3F7),
+    inverseOnSurface = Color(0xFF141A24),
+    outline = Color(0xFF5C6B80),
+    outlineVariant = Color(0xFF232B38),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF38393F),
-    surfaceDim = Color(0xFF121319),
-    surfaceContainerLowest = Color(0xFF0C0E15),
-    surfaceContainerLow = Color(0xFF1A1B21),
-    surfaceContainer = Color(0xFF1E1F25),
-    surfaceContainerHigh = Color(0xFF282A2F),
-    surfaceContainerHighest = Color(0xFF33343A),
+    surfaceBright = Color(0xFF2A3443),
+    surfaceDim = Color(0xFF0D111A),
+    surfaceContainerLowest = Color(0xFF090C13),
+    surfaceContainerLow = Color(0xFF121823),
+    surfaceContainer = Color(0xFF161D29),
+    surfaceContainerHigh = Color(0xFF1C2431),
+    surfaceContainerHighest = Color(0xFF232B38),
 )
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF2B5DAB),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDBE1FF),
-    onPrimaryContainer = Color(0xFF011B3D),
-    inversePrimary = Color(0xFFB4C5FE),
-    secondary = Color(0xFF565D77),
+    primaryContainer = Color(0xFFDCE6F8),
+    onPrimaryContainer = Color(0xFF0B1B3A),
+    inversePrimary = Color(0xFF7AA2FF),
+    secondary = Color(0xFF4E596A),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDBE1FF),
-    onSecondaryContainer = Color(0xFF121B30),
+    secondaryContainer = Color(0xFFE1E8F5),
+    onSecondaryContainer = Color(0xFF141A24),
+    // The small-text teal, so teal labels pass 4.5:1 on every light surface.
     tertiary = Color(0xFF046A65),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF95F3EB),
-    onTertiaryContainer = Color(0xFF00201E),
-    error = Color(0xFFAC3327),
+    tertiaryContainer = Color(0xFFC9EFEB),
+    onTertiaryContainer = Color(0xFF046A65),
+    error = Color(0xFFA8222E),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDBD3),
-    onErrorContainer = Color(0xFF380C01),
-    background = Color(0xFFF8F9FF),
-    onBackground = Color(0xFF1A1B21),
-    surface = Color(0xFFF8F9FF),
-    onSurface = Color(0xFF1A1B21),
-    surfaceVariant = Color(0xFFDFE2F1),
-    onSurfaceVariant = Color(0xFF434653),
+    errorContainer = Color(0xFFFBDADD),
+    onErrorContainer = Color(0xFF5A0F17),
+    background = Color(0xFFF6F7FA),
+    onBackground = Color(0xFF141A24),
+    surface = Color(0xFFF6F7FA),
+    onSurface = Color(0xFF141A24),
+    surfaceVariant = Color(0xFFD9DEE7),
+    onSurfaceVariant = Color(0xFF4E596A),
     surfaceTint = Color(0xFF2B5DAB),
-    inverseSurface = Color(0xFF2F3036),
-    inverseOnSurface = Color(0xFFEFF0F8),
-    outline = Color(0xFF747684),
-    outlineVariant = Color(0xFFC3C6D5),
+    inverseSurface = Color(0xFF141A24),
+    inverseOnSurface = Color(0xFFF1F3F7),
+    outline = Color(0xFF6B7789),
+    outlineVariant = Color(0xFFD9DEE7),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFF8F9FF),
-    surfaceDim = Color(0xFFD8DAE1),
+    surfaceBright = Color(0xFFF6F7FA),
+    surfaceDim = Color(0xFFD3D9E3),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2F3FB),
-    surfaceContainer = Color(0xFFECEDF5),
-    surfaceContainerHigh = Color(0xFFE6E8EF),
-    surfaceContainerHighest = Color(0xFFE1E2EA),
+    surfaceContainerLow = Color(0xFFF1F3F7),
+    surfaceContainer = Color(0xFFECEFF4),
+    surfaceContainerHigh = Color(0xFFE5E9F0),
+    surfaceContainerHighest = Color(0xFFDFE4EC),
 )
 
-/** Manrope (SIL OFL 1.1), bundled as one variable font so it works offline. */
-private val Manrope = FontFamily(
-    Font(R.font.manrope, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-    Font(R.font.manrope, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-    Font(R.font.manrope, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.manrope, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+/** Figtree (SIL OFL 1.1) for everything but titles, bundled as one variable font so it works offline. */
+private val Figtree = FontFamily(
+    Font(R.font.figtree, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.figtree, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.figtree, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
 )
 
-private val MidnightTransitTypography = Typography().let { base ->
-    fun TextStyle.manrope(weight: FontWeight? = null) = copy(fontFamily = Manrope, fontWeight = weight ?: fontWeight)
-    // Manrope is already open; Material's default letter spacing (up to 0.5sp on labels) makes
-    // chips, badges and navigation labels look spaced out, so every style uses none.
-    fun TextStyle.untracked() = copy(letterSpacing = 0.sp)
+/**
+ * Newsreader (SIL OFL 1.1) for titles, at weight 500 only. Its optical-size axis is fixed at a
+ * display value because a font family cannot follow each style's text size.
+ */
+private val Newsreader = FontFamily(
+    Font(
+        R.font.newsreader,
+        FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500), FontVariation.Setting("opsz", 24f)),
+    ),
+)
+
+private val ProgramTypography = Typography().let { base ->
+    fun TextStyle.title() = copy(fontFamily = Newsreader, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
+    // Material's default letter spacing (up to 0.5sp on labels) makes chips, badges and
+    // navigation labels look spaced out, so every style uses none.
+    fun TextStyle.ui(weight: FontWeight) = copy(fontFamily = Figtree, fontWeight = weight, letterSpacing = 0.sp)
     Typography(
-        displayLarge = base.displayLarge.manrope(),
-        displayMedium = base.displayMedium.manrope(),
-        displaySmall = base.displaySmall.manrope(),
-        headlineLarge = base.headlineLarge.manrope(FontWeight.SemiBold),
-        headlineMedium = base.headlineMedium.manrope(FontWeight.SemiBold),
-        headlineSmall = TextStyle(fontFamily = Manrope, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-        titleLarge = TextStyle(fontFamily = Manrope, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
-        titleMedium = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        titleSmall = base.titleSmall.manrope(FontWeight.SemiBold).untracked(),
-        bodyLarge = TextStyle(fontFamily = Manrope, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
-        bodyMedium = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp),
-        bodySmall = base.bodySmall.manrope().untracked(),
-        labelLarge = TextStyle(fontFamily = Manrope, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-        labelMedium = base.labelMedium.manrope(FontWeight.SemiBold).untracked(),
-        labelSmall = base.labelSmall.manrope(FontWeight.Medium).untracked(),
+        displayLarge = base.displayLarge.title(),
+        displayMedium = base.displayMedium.title(),
+        displaySmall = base.displaySmall.title(),
+        headlineLarge = base.headlineLarge.title(),
+        headlineMedium = base.headlineMedium.title(),
+        headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp).title(),
+        titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp).title(),
+        titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp).ui(FontWeight.SemiBold),
+        titleSmall = base.titleSmall.ui(FontWeight.SemiBold),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp).ui(FontWeight.Normal),
+        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).ui(FontWeight.Normal),
+        bodySmall = base.bodySmall.ui(FontWeight.Normal),
+        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp).ui(FontWeight.SemiBold),
+        labelMedium = base.labelMedium.ui(FontWeight.SemiBold),
+        labelSmall = base.labelSmall.ui(FontWeight.Medium),
     )
 }
+
+// Thumbnails, fields, choices and cards share one small radius. Buttons keep Material's full
+// rounding, so the primary action is the only pill on a screen.
+private val ProgramShapes = Shapes(
+    extraSmall = RoundedCornerShape(MidnightTransit.SmallRadius),
+    small = RoundedCornerShape(MidnightTransit.SmallRadius),
+    medium = RoundedCornerShape(MidnightTransit.SmallRadius),
+    large = RoundedCornerShape(MidnightTransit.SmallRadius),
+)
 
 @Deprecated("Use durable AppearanceSetting from AppSettingsSnapshot.")
 enum class ThemePreference { Dark, Light, System }
@@ -203,7 +232,8 @@ fun OfflineYTPlayerTheme(
     }
     MaterialTheme(
         colorScheme = if (useDark) DarkColors else LightColors,
-        typography = MidnightTransitTypography,
+        typography = ProgramTypography,
+        shapes = ProgramShapes,
         content = content,
     )
 }
