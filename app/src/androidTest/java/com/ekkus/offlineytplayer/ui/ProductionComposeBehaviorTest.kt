@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import org.junit.Rule
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -91,10 +92,11 @@ class ProductionComposeBehaviorTest {
                 runCatching { compose.onNodeWithText("100 B").assertIsDisplayed() }.isSuccess
             }
             compose.onNodeWithText("Clear cache").performClick()
-            compose.onNodeWithText("Confirm").performClick()
+            // The confirmation repeats the action's name in place of the two cleanup buttons.
+            compose.onNodeWithText("Clear cache").performClick()
             assertTrue("Cleanup never started", cleanupStarted.await(10, TimeUnit.SECONDS))
             compose.onNodeWithText("Cleaning storage…").assertIsDisplayed()
-            compose.onNodeWithText("Confirm").assertIsNotEnabled()
+            compose.onNodeWithText("Clear cache").assertIsNotEnabled()
             compose.onNodeWithText("Cancel").assertIsNotEnabled()
             compose.runOnIdle { assertTrue("Cleanup ran on UI thread", allOperationsOnIo.get()) }
             releaseCleanup.countDown()
@@ -329,20 +331,20 @@ class ProductionComposeBehaviorTest {
 
         compose.onNodeWithText("Settings").performClick()
         settingsButton("Downloads").performClick()
-        compose.onNodeWithText("Default quality: Best compatible").performClick()
-        compose.onNodeWithText("Default quality: Audio only").assertIsDisplayed()
-        compose.onNodeWithText("Concurrent downloads: 2").performClick()
-        compose.onNodeWithText("Concurrent downloads: 3").assertIsDisplayed()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Audio only").performClick()
+        compose.onNodeWithText("Audio only").assertIsSelected()
+        compose.onNodeWithText("3").performClick()
+        compose.onNodeWithText("3").assertIsSelected()
+        compose.onNodeWithContentDescription("Back").performClick()
         settingsButton("Playback").performClick()
-        compose.onNodeWithText("Default speed: 1.0×").performClick()
-        compose.onNodeWithText("Default speed: 1.25×").assertIsDisplayed()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("1.25×").performClick()
+        compose.onNodeWithText("1.25×").assertIsSelected()
+        compose.onNodeWithContentDescription("Back").performClick()
         settingsButton("Appearance").performClick()
-        compose.onNodeWithText("Theme: System").performClick()
-        compose.onNodeWithText("Theme: Light").assertIsDisplayed()
-        compose.onNodeWithText("Library layout: Grid").performClick()
-        compose.onNodeWithText("Library layout: List").assertIsDisplayed()
+        compose.onNodeWithText("Light").performClick()
+        compose.onNodeWithText("Light").assertIsSelected()
+        compose.onNodeWithText("List").performClick()
+        compose.onNodeWithText("List").assertIsSelected()
     }
 
     @Test
@@ -354,8 +356,8 @@ class ProductionComposeBehaviorTest {
 
         compose.onNodeWithText("Settings").performClick()
         settingsButton("Downloads").performClick()
-        compose.onNodeWithText("Default quality: Best compatible").assertIsDisplayed()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Default quality").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
         settingsButton("Playback").performClick()
         compose.onNodeWithText("Remember position").assertIsDisplayed()
     }

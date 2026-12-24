@@ -18,14 +18,14 @@ internal object AboutMetadataProvider {
         versionName = BuildConfig.VERSION_NAME,
         versionCode = BuildConfig.VERSION_CODE,
         sourceRevision = BuildConfig.SOURCE_REVISION.takeUnless { it.isBlank() || it == "local" },
-        licenses = "Open-source notices are distributed with the application and source repository.",
-        privacy = "Offline media and application state are stored locally on this device.",
-        diagnostics = "Diagnostics are local unless the user explicitly exports them.",
-        support = "Support and source: github.com/ekkus93/offline-yt-player",
+        licenses = "Open-source notices come with the app and its source.",
+        privacy = "Your videos and settings are stored only on this phone.",
+        diagnostics = "Technical details of each video. They stay on this phone unless you export them.",
+        support = "github.com/ekkus93/offline-yt-player",
     )
 
     fun versionLabel(metadata: AboutMetadata): String =
-        "${metadata.versionName} (${metadata.versionCode})"
+        "${metadata.versionName} (build ${metadata.versionCode})"
 
     fun revisionLabel(metadata: AboutMetadata): String =
         metadata.sourceRevision?.take(12) ?: "local build"

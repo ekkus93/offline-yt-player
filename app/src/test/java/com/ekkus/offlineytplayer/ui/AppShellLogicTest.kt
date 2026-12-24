@@ -3,7 +3,6 @@ package com.ekkus.offlineytplayer.ui
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisState
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisTicket
-import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -15,13 +14,6 @@ class AppShellLogicTest {
         assertEquals(SettingsSection.entries.size, summaries.toSet().size)
         assertEquals(true, summaries.none { it.isBlank() })
         assertEquals("Network, quality and concurrency", settingsSectionSummary(SettingsSection.Downloads))
-    }
-
-    @Test
-    fun appearanceCyclesSystemLightDarkAndBack() {
-        assertEquals(AppearanceSetting.Light, nextAppearanceSetting(AppearanceSetting.System))
-        assertEquals(AppearanceSetting.Dark, nextAppearanceSetting(AppearanceSetting.Light))
-        assertEquals(AppearanceSetting.System, nextAppearanceSetting(AppearanceSetting.Dark))
     }
 
     @Test

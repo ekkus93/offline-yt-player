@@ -315,7 +315,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        val subtitles = compose.onNodeWithText("Subtitles:", substring = true)
+        val subtitles = compose.onNodeWithText("Preferred language")
         subtitles.performScrollTo()
         subtitles.assertIsDisplayed()
         assertInsideRoot(subtitles)
@@ -335,13 +335,13 @@ class ProductionComposeLayoutAccessibilityTest {
         // The shell also contains a Downloads navigation tab; select the Settings
         // category button by semantic role rather than matching both nodes.
         compose.onNode(hasText("Downloads") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
-        compose.onNodeWithText("Default quality: Best compatible").assertIsDisplayed()
+        compose.onNodeWithText("Default quality").assertIsDisplayed()
 
         compose.runOnIdle { dispatcher.onBackPressed() }
 
-        compose.onNodeWithText("Tune downloads, playback", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Network, quality and concurrency").assertIsDisplayed()
         compose.onNodeWithText("Playback").assertIsDisplayed()
-        compose.onNodeWithText("Default quality:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Default quality").assertDoesNotExist()
     }
 
     @Test

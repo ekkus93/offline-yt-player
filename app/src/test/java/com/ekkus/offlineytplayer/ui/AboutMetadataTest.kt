@@ -13,7 +13,7 @@ class AboutMetadataTest {
             versionCode = 987,
         )
 
-        assertEquals("9.8.7-test (987)", AboutMetadataProvider.versionLabel(metadata))
+        assertEquals("9.8.7-test (build 987)", AboutMetadataProvider.versionLabel(metadata))
     }
 
     @Test
@@ -35,8 +35,8 @@ class AboutMetadataTest {
         assertFalse(metadata.versionName.isBlank())
         assertTrue(metadata.versionCode > 0)
         assertTrue(metadata.licenses.contains("Open-source", ignoreCase = true))
-        assertTrue(metadata.privacy.contains("stored locally", ignoreCase = true))
-        assertTrue(metadata.diagnostics.contains("exports", ignoreCase = true))
+        assertTrue(metadata.privacy.contains("stored only on this phone", ignoreCase = true))
+        assertTrue(metadata.diagnostics.contains("export them", ignoreCase = true))
         assertTrue(metadata.support.contains("github.com/ekkus93/offline-yt-player"))
     }
 

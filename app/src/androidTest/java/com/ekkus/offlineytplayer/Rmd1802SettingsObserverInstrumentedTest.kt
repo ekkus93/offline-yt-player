@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,7 +47,7 @@ class Rmd1802SettingsObserverInstrumentedTest {
                 }
                 compose.onNodeWithText("Settings").performClick()
                 compose.onNodeWithText("Appearance").performClick()
-                compose.onNodeWithText("Theme: ${originalAppearance.name}").assertIsDisplayed()
+                compose.onNodeWithText(originalAppearance.name).assertIsSelected()
 
                 val failure = AtomicReference<Throwable?>()
                 val updater = thread(name = "rmd-1802-off-main-settings-update") {
@@ -62,7 +63,7 @@ class Rmd1802SettingsObserverInstrumentedTest {
 
                 compose.waitUntil(20_000) {
                     runCatching {
-                        compose.onNodeWithText("Theme: ${updatedAppearance.name}").assertIsDisplayed()
+                        compose.onNodeWithText(updatedAppearance.name).assertIsSelected()
                     }.isSuccess
                 }
             }

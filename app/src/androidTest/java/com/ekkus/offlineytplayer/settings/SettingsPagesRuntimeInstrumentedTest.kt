@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
@@ -54,20 +56,19 @@ class SettingsPagesRuntimeInstrumentedTest {
     fun downloadSettingsControlsPersistAndRenderTheStoredValues() {
         showPage(SettingsSection.Downloads)
 
-        compose.onNodeWithText("Default quality: Best compatible").performClick()
-        compose.onNodeWithText("Default quality: Audio only").assertIsDisplayed()
+        compose.onNodeWithText("Best compatible").assertIsSelected()
+        compose.onNodeWithText("Audio only").performClick()
+        compose.onNodeWithText("Audio only").assertIsSelected()
+        compose.onNodeWithText("Best compatible").assertIsNotSelected()
 
         compose.onNode(isToggleable()).assertIsOn().performClick()
         compose.onNode(isToggleable()).assertIsOff()
 
-        compose.onNodeWithText("Concurrent downloads: ${AppSettingsDefaults.MaxConcurrentDownloads}").performClick()
-        compose.onNodeWithText("Concurrent downloads: ${AppSettingsDefaults.MaxConcurrentDownloads + 1}").assertIsDisplayed()
+        compose.onNodeWithText("${AppSettingsDefaults.MaxConcurrentDownloads + 1}").performClick()
+        compose.onNodeWithText("${AppSettingsDefaults.MaxConcurrentDownloads + 1}").assertIsSelected()
 
-        compose.onNodeWithText("Subtitles: Preferred language").performClick()
-        compose.onNodeWithText("Subtitles: None").assertIsDisplayed()
-
-        // Retry is intentionally an automatic runtime policy, not a persisted control.
-        compose.onNodeWithText("Automatic runtime policy").assertIsDisplayed()
+        compose.onNodeWithText("None").performClick()
+        compose.onNodeWithText("None").assertIsSelected()
 
         val reopened = reopenedSnapshot()
         assertEquals("Audio only", reopened.defaultQuality)
@@ -81,7 +82,7 @@ class SettingsPagesRuntimeInstrumentedTest {
         showPage(SettingsSection.Playback)
 
         compose.onNodeWithText("Remember position").assertIsDisplayed()
-        compose.onNodeWithText("Default speed: 1.0×").assertIsDisplayed()
+        compose.onNodeWithText("1.0×").assertIsSelected()
         // Decorative, runtime-unbacked controls must not be offered.
         listOf("Skip interval", "Remember selection", "Default track").forEach { label ->
             compose.onNodeWithText(label, substring = true).assertDoesNotExist()
@@ -89,8 +90,8 @@ class SettingsPagesRuntimeInstrumentedTest {
 
         compose.onNode(isToggleable()).assertIsOn().performClick()
         compose.onNode(isToggleable()).assertIsOff()
-        compose.onNodeWithText("Default speed: 1.0×").performClick()
-        compose.onNodeWithText("Default speed: 1.25×").assertIsDisplayed()
+        compose.onNodeWithText("1.25×").performClick()
+        compose.onNodeWithText("1.25×").assertIsSelected()
 
         val reopened = reopenedSnapshot()
         assertFalse(reopened.rememberPlaybackPosition)
@@ -98,13 +99,14 @@ class SettingsPagesRuntimeInstrumentedTest {
     }
 
     @Test
-    fun appearanceSettingsCycleThemeAndLibraryLayoutAndPersist() {
+    fun appearanceSettingsChooseThemeAndLibraryLayoutAndPersist() {
         showPage(SettingsSection.Appearance)
 
-        compose.onNodeWithText("Theme: System").performClick()
-        compose.onNodeWithText("Theme: Light").assertIsDisplayed()
-        compose.onNodeWithText("Library layout: Grid").performClick()
-        compose.onNodeWithText("Library layout: List").assertIsDisplayed()
+        compose.onNodeWithText("System").assertIsSelected()
+        compose.onNodeWithText("Light").performClick()
+        compose.onNodeWithText("Light").assertIsSelected()
+        compose.onNodeWithText("List").performClick()
+        compose.onNodeWithText("List").assertIsSelected()
 
         val reopened = reopenedSnapshot()
         assertEquals(AppearanceSetting.Light, reopened.appearance)

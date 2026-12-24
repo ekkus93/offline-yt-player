@@ -272,7 +272,7 @@ class ProductionComposeGoldenTest {
                 onUpdateSettings = {},
             ) }
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Tune downloads, playback, storage and appearance.").assertIsDisplayed()
+        compose.onNodeWithText("Network, quality and concurrency").assertIsDisplayed()
         assertGolden(name)
     }
 

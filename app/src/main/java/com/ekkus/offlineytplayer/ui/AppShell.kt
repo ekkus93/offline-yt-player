@@ -239,19 +239,6 @@ internal fun FixedRegionScaffold(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            // The other destinations draw their own title as part of the screen.
-            if (destination == AppDestination.Settings) {
-                ProgramScreenTitle(
-                    title,
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                )
-            }
-        },
         bottomBar = { if (showNavigation) ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
         content = content,
     )
@@ -265,4 +252,4 @@ internal fun FixedRegionScaffold(
     } else {
         padding
     }
-    Box(Modifier.fillMaxSize().padding(contentPadding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged, downloadControlGateway, sourceAnalysisGateway, onLibrarySubpage); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
+    Box(Modifier.fillMaxSize().padding(contentPadding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged, downloadControlGateway, sourceAnalysisGateway, onLibrarySubpage); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings, libraryState, libraryDetailsGatewayProvider, onLibraryQueryChanged) } } }

@@ -8,7 +8,7 @@ class AboutMetadataProviderTest {
     @Test
     fun versionLabelUsesBuildMetadata() {
         val metadata = AboutMetadata("1.2.3", 42, "abcdef1234567890", "licenses", "privacy", "diagnostics", "support")
-        assertEquals("1.2.3 (42)", AboutMetadataProvider.versionLabel(metadata))
+        assertEquals("1.2.3 (build 42)", AboutMetadataProvider.versionLabel(metadata))
         assertEquals("abcdef123456", AboutMetadataProvider.revisionLabel(metadata))
     }
 

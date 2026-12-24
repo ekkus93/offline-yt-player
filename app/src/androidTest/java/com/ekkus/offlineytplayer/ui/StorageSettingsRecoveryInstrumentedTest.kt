@@ -93,7 +93,8 @@ class StorageSettingsRecoveryInstrumentedTest {
             runCatching { compose.onNodeWithText("100 B").assertIsDisplayed() }.isSuccess
         }
         compose.onNodeWithText("Clear cache").performClick()
-        compose.onNodeWithText("Confirm").performClick()
+        // The confirmation repeats the action's name in place of the two cleanup buttons.
+        compose.onNodeWithText("Clear cache").performClick()
         compose.waitUntil(10_000) {
             runCatching { compose.onNodeWithText("Retry storage scan").assertIsDisplayed() }.isSuccess
         }

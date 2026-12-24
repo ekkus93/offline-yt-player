@@ -591,14 +591,6 @@ internal fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
     return normalized.isBlank() || title.contains(normalized, ignoreCase = true) || detail.contains(normalized, ignoreCase = true)
 }
 
-internal fun RecoveryUiAction.label(): String = when (this) {
-    RecoveryUiAction.RetryStartup -> "Retry recovery"
-    RecoveryUiAction.ExportDiagnostics -> "Export diagnostics"
-    RecoveryUiAction.OpenSupport -> "Support"
-    RecoveryUiAction.ResetLocalData -> "Reset local data"
-    RecoveryUiAction.UpgradeApplication -> "Upgrade app"
-}
-
 private fun resetLocalDatabase(filesDir: java.io.File) {
     listOf("offline-yt-player.sqlite3", "offline-yt-player.sqlite3-wal", "offline-yt-player.sqlite3-shm").forEach { java.io.File(filesDir, it).delete() }
 }
