@@ -645,3 +645,63 @@ fn an_attempt_that_restarts_from_zero_replaces_the_old_progress() {
         durable.bytes_downloaded
     );
 }
+
+#[test]
+fn a_plan_with_extra_audio_languages_stores_each_language_beside_the_original() {
+    let data = b"audio language fixture".repeat(16);
+    let server = FixtureServer::start(data.clone());
+    let store = LibraryStore::open_in_memory().unwrap();
+    store
+        .save_download_snapshot(&snapshot("dubbed", DownloadState::Queued))
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let worker = DownloadWorker::new(store.clone(), root.path(), DownloadPolicy::default(), 1);
+    let mut work = plan(
+        "dubbed",
+        format!("{}/video.mp4", server.address),
+        data.len(),
+    );
+    work.plan.assets[0].asset_id = "video".into();
+    let audio = |asset_id: String, file: &str| DownloadPlanAsset {
+        asset_id,
+        kind: MediaKind::Audio,
+        url: format!("{}/{file}", server.address),
+        relative_path: format!("items/dubbed/{file}"),
+        expected_bytes: Some(data.len() as u64),
+        expected_sha256: None,
+        mime_type: Some("audio/mp4".into()),
+    };
+    work.plan.assets.extend([
+        audio(crate::ORIGINAL_AUDIO_ASSET_ID.into(), "audio.m4a"),
+        audio(crate::extra_audio_asset_id("en", "en.4"), "audio/en.4.m4a"),
+        audio(crate::extra_audio_asset_id("en", "en.5"), "audio/en.5.m4a"),
+    ]);
+
+    let report = worker
+        .execute_ready_at(&[work], &AtomicBool::new(false), 10_000)
+        .unwrap();
+
+    assert_eq!(report.completed, vec!["dubbed"]);
+    for file in ["video.mp4", "audio.m4a", "audio/en.4.m4a", "audio/en.5.m4a"] {
+        assert!(
+            root.path().join("items/dubbed").join(file).is_file(),
+            "{file}"
+        );
+    }
+    let item = store.get("dubbed").unwrap().unwrap();
+    assert!(item.completed);
+    let languages: Vec<_> = item
+        .assets
+        .iter()
+        .filter_map(crate::local_audio_track_identity)
+        .map(|identity| (identity.language, identity.track_id))
+        .collect();
+    assert_eq!(
+        languages,
+        vec![("en".into(), "en.4".into()), ("en".into(), "en.5".into())]
+    );
+    // The size shown and checked before download covers every language.
+    let job = &store.load_download_snapshots().unwrap()[0];
+    assert_eq!(job.total_bytes, Some(4 * data.len() as u64));
+    assert_eq!(job.bytes_downloaded, 4 * data.len() as u64);
+}

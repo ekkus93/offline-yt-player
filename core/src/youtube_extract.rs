@@ -39,6 +39,17 @@ pub(crate) struct ExtractedStream {
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
     pub audio_channels: Option<u8>,
+    /// Present when the provider lists this audio stream once per language.
+    #[serde(default)]
+    pub audio_track: Option<ExtractedAudioTrack>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ExtractedAudioTrack {
+    pub id: String,
+    pub language: String,
+    pub display_name: String,
+    pub is_original: bool,
 }
 
 pub(crate) fn normalize_extracted_media(
@@ -121,7 +132,18 @@ fn normalize_stream(stream: &ExtractedStream) -> Result<MediaFormat, CoreError> 
         codec: codec.clone(),
         bitrate_bps: stream.bitrate_bps,
         channels: stream.audio_channels,
-        language: None,
+        language: stream
+            .audio_track
+            .as_ref()
+            .map(|track| track.language.clone()),
+        track: stream
+            .audio_track
+            .as_ref()
+            .map(|track| crate::domain::AudioTrackIdentity {
+                track_id: track.id.clone(),
+                display_name: track.display_name.clone(),
+                is_original: track.is_original,
+            }),
     });
     let role = match (video.is_some(), audio.is_some()) {
         (true, true) => StreamRole::Combined,
@@ -263,6 +285,7 @@ mod tests {
                     video_codec: Some("h264".into()),
                     audio_codec: Some("aac".into()),
                     audio_channels: Some(2),
+                    audio_track: None,
                 },
                 ExtractedStream {
                     id: "137".into(),
@@ -277,6 +300,7 @@ mod tests {
                     video_codec: Some("h264".into()),
                     audio_codec: None,
                     audio_channels: None,
+                    audio_track: None,
                 },
             ],
             subtitles: vec![ExtractedSubtitle {
@@ -316,6 +340,7 @@ mod tests {
                 bitrate_bps: Some(128_000),
                 channels: Some(2),
                 language: None,
+                track: None,
             }),
             compatible_direct_play: compatible,
         }

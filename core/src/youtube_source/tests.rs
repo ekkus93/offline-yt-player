@@ -22,6 +22,7 @@ fn fresh_stream_becomes_executable_provider_neutral_asset() {
         video_codec: Some("h264".into()),
         audio_codec: Some("aac".into()),
         audio_channels: Some(2),
+        audio_track: None,
     };
     let planned = asset(&stream, "video", MediaKind::Video, "dQw4w9WgXcQ").unwrap();
     assert_eq!(planned.url, stream.url);
@@ -339,8 +340,11 @@ fn split_audio_and_subtitle_track_ids_map_to_fresh_provider_neutral_assets() {
         choices[0].clone(),
         url,
         &extracted,
-        Some(".en"),
-        Some("140"),
+        PlanSelection {
+            subtitle_track_id: Some(".en"),
+            audio_format_id: Some("140"),
+            extra_audio_track_ids: &[],
+        },
     )
     .expect("selected split A/V and caption tracks");
     assert_eq!(explicit.source.media_id, "dQw4w9WgXcQ");
@@ -370,8 +374,11 @@ fn split_audio_and_subtitle_track_ids_map_to_fresh_provider_neutral_assets() {
         choices[0].clone(),
         url,
         &extracted,
-        None,
-        None,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &[],
+        },
     )
     .expect("best compatible automatic audio option");
     assert_eq!(automatic.assets.len(), 2);
@@ -386,8 +393,11 @@ fn split_audio_and_subtitle_track_ids_map_to_fresh_provider_neutral_assets() {
             choices[0].clone(),
             url,
             &extracted,
-            subtitle,
-            audio,
+            PlanSelection {
+                subtitle_track_id: subtitle,
+                audio_format_id: audio,
+                extra_audio_track_ids: &[],
+            },
         )
         .expect_err("unrecognized selected track ID must never fall back");
         assert_eq!(error.kind, ErrorKind::NoCompatibleFormat);
@@ -407,8 +417,11 @@ fn combined_video_rejects_inapplicable_separate_audio_selection() {
         choice,
         url,
         &extracted,
-        None,
-        Some("140"),
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: Some("140"),
+            extra_audio_track_ids: &[],
+        },
     )
     .expect_err("combined A/V must not fabricate a separate audio choice");
     assert_eq!(err.kind, ErrorKind::NoCompatibleFormat);
@@ -627,34 +640,369 @@ fn visitor_data_is_read_from_the_page_config_or_response_context_and_bounded() {
     assert_eq!(extract_visitor_data(&oversized), None);
 }
 
-#[test]
-fn dubbed_audio_tracks_offer_only_the_default_original_track() {
-    let audio = |url: &str, track: &str, default: bool| {
-        serde_json::json!({
+fn dubbed_player(tracks: &[(&str, &str, &str, bool)]) -> Value {
+    let mut formats = vec![serde_json::json!({
+        "itag": 137, "url": "https://media.example/v137",
+        "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+        "contentLength": "100000000", "bitrate": 3400000, "width": 1920, "height": 1080
+    })];
+    for (url, track, name, default) in tracks {
+        formats.push(serde_json::json!({
             "itag": 140,
             "url": url,
             "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
             "contentLength": "4000000",
             "bitrate": 130000,
-            "audioTrack": {"id": track, "displayName": track, "audioIsDefault": default}
-        })
-    };
-    let player = serde_json::json!({
+            "audioTrack": {"id": track, "displayName": name, "audioIsDefault": default}
+        }));
+    }
+    serde_json::json!({
         "playabilityStatus": {"status": "OK"},
         "videoDetails": {"title": "Dubbed", "lengthSeconds": "300"},
-        "streamingData": {"adaptiveFormats": [
-            {"itag": 137, "url": "https://media.example/v137",
-             "mimeType": "video/mp4; codecs=\"avc1.640028\"",
-             "contentLength": "100000000", "bitrate": 3400000, "width": 1920, "height": 1080},
-            audio("https://media.example/a-fr", "fr.4", false),
-            audio("https://media.example/a-en", "en.4", true),
-            audio("https://media.example/a-es", "es.4", false)
-        ]}
-    });
+        "streamingData": {"adaptiveFormats": formats}
+    })
+}
+
+#[test]
+fn dubbed_audio_tracks_are_kept_with_language_name_and_original_flag() {
+    let player = dubbed_player(&[
+        ("https://media.example/a-fr", "fr.4", "French", false),
+        (
+            "https://media.example/a-en",
+            "en.4",
+            "English (United States) original",
+            true,
+        ),
+        (
+            "https://media.example/a-pt",
+            "pt-BR.3",
+            "Portuguese (Brazil)",
+            false,
+        ),
+    ]);
     let media = parse_player(&player).expect("duplicates across dubbed tracks are not an error");
-    let audio_streams: Vec<_> = media.streams.iter().filter(|s| s.id == "140").collect();
-    assert_eq!(audio_streams.len(), 1);
-    assert_eq!(audio_streams[0].url, "https://media.example/a-en");
+    let audio: Vec<_> = media
+        .streams
+        .iter()
+        .filter(|stream| stream.audio_track.is_some())
+        .map(|stream| {
+            let track = stream.audio_track.as_ref().unwrap();
+            (
+                stream.id.as_str(),
+                stream.url.as_str(),
+                track.language.as_str(),
+                track.display_name.as_str(),
+                track.is_original,
+            )
+        })
+        .collect();
+    assert_eq!(
+        audio,
+        vec![
+            (
+                "140@fr.4",
+                "https://media.example/a-fr",
+                "fr",
+                "French",
+                false
+            ),
+            // The original keeps the plain itag, so a default download is unchanged.
+            (
+                "140",
+                "https://media.example/a-en",
+                "en",
+                "English (United States)",
+                true
+            ),
+            (
+                "140@pt-BR.3",
+                "https://media.example/a-pt",
+                "pt-BR",
+                "Portuguese (Brazil)",
+                false
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_track_named_original_wins_over_the_request_language_default() {
+    // An auto-dubbed video answers an English request with the English dub as its default.
+    let player = dubbed_player(&[
+        ("https://media.example/a-en", "en.10", "English", true),
+        (
+            "https://media.example/a-ko",
+            "ko.4",
+            "Korean original",
+            false,
+        ),
+    ]);
+    let media = parse_player(&player).unwrap();
+    let original: Vec<_> = media.streams.iter().filter(|s| s.id == "140").collect();
+    assert_eq!(original.len(), 1);
+    assert_eq!(original[0].url, "https://media.example/a-ko");
+    assert!(original[0].audio_track.as_ref().unwrap().is_original);
+    let dub = media.streams.iter().find(|s| s.id == "140@en.10").unwrap();
+    assert!(!dub.audio_track.as_ref().unwrap().is_original);
+}
+
+#[test]
+fn two_tracks_sharing_a_language_stay_distinct() {
+    let player = dubbed_player(&[
+        (
+            "https://media.example/a-en",
+            "en.4",
+            "English original",
+            true,
+        ),
+        (
+            "https://media.example/a-ad",
+            "en.5",
+            "English descriptive",
+            false,
+        ),
+    ]);
+    let extracted = parse_player(&player).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    let tracks = crate::available_audio_tracks(&media);
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(
+        (
+            tracks[0].track_id.as_str(),
+            tracks[0].language.as_str(),
+            tracks[0].is_original
+        ),
+        ("en.4", "en", true)
+    );
+    assert_eq!(
+        (
+            tracks[1].track_id.as_str(),
+            tracks[1].language.as_str(),
+            tracks[1].is_original
+        ),
+        ("en.5", "en", false)
+    );
+    assert_eq!(tracks[1].display_name, "English descriptive");
+    assert_eq!(tracks[1].estimated_bytes, Some(4_000_000));
+}
+
+#[test]
+fn an_alternate_track_with_an_unsafe_id_is_left_out_and_the_original_survives() {
+    let player = dubbed_player(&[
+        (
+            "https://media.example/a-en",
+            "en.4",
+            "English original",
+            true,
+        ),
+        ("https://media.example/a-bad", "../x", "Bad", false),
+        ("https://media.example/a-dot", ".hidden", "Dot", false),
+        (
+            "https://media.example/a-long",
+            &"a".repeat(33),
+            "Long",
+            false,
+        ),
+    ]);
+    let media = parse_player(&player).unwrap();
+    let audio: Vec<_> = media
+        .streams
+        .iter()
+        .filter(|stream| stream.audio_codec.is_some())
+        .map(|stream| stream.id.as_str())
+        .collect();
+    assert_eq!(audio, vec!["140"]);
+}
+
+fn dubbed_plan_fixture() -> (
+    MediaInfo,
+    ExtractedYouTubeMedia,
+    QualityChoice,
+    &'static str,
+) {
+    let mut player = dubbed_player(&[
+        (
+            "https://media.example/a-en?sig=PRIVATE",
+            "en.4",
+            "English original",
+            true,
+        ),
+        (
+            "https://media.example/a-fr?sig=PRIVATE",
+            "fr.4",
+            "French",
+            false,
+        ),
+        (
+            "https://media.example/a-es?sig=PRIVATE",
+            "es.4",
+            "Spanish",
+            false,
+        ),
+    ]);
+    // A dub offered at a higher bitrate than the original must not become the item's audio.
+    player["streamingData"]["adaptiveFormats"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "itag": 141, "url": "https://media.example/a-fr-high?sig=PRIVATE",
+            "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+            "contentLength": "9000000", "bitrate": 256000,
+            "audioTrack": {"id": "fr.4", "displayName": "French", "audioIsDefault": false}
+        }));
+    let extracted = parse_player(&player).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    let choice = curate_quality_choices(&media).remove(0);
+    (media, extracted, choice, url)
+}
+
+#[test]
+fn a_plan_holds_the_original_plus_the_chosen_languages() {
+    let (media, extracted, choice, url) = dubbed_plan_fixture();
+    let default = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice.clone(),
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &[],
+        },
+    )
+    .unwrap();
+    assert_eq!(default.assets.len(), 2);
+    assert_eq!(default.assets[1].asset_id, "audio");
+    assert_eq!(
+        default.assets[1].url,
+        "https://media.example/a-en?sig=PRIVATE"
+    );
+
+    // Naming the original, or a language twice, adds nothing.
+    let extras = [
+        "fr.4".to_owned(),
+        "en.4".to_owned(),
+        "es.4".to_owned(),
+        "fr.4".to_owned(),
+    ];
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &extras,
+        },
+    )
+    .unwrap();
+    let assets: Vec<_> = plan
+        .assets
+        .iter()
+        .map(|asset| {
+            (
+                asset.asset_id.as_str(),
+                asset.relative_path.as_str(),
+                asset.url.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        assets,
+        vec![
+            (
+                "video",
+                "items/dQw4w9WgXcQ/video.mp4",
+                "https://media.example/v137"
+            ),
+            (
+                "audio",
+                "items/dQw4w9WgXcQ/audio.m4a",
+                "https://media.example/a-en?sig=PRIVATE"
+            ),
+            (
+                "audio:fr:fr.4",
+                "items/dQw4w9WgXcQ/audio/fr.4.m4a",
+                "https://media.example/a-fr-high?sig=PRIVATE"
+            ),
+            (
+                "audio:es:es.4",
+                "items/dQw4w9WgXcQ/audio/es.4.m4a",
+                "https://media.example/a-es?sig=PRIVATE"
+            ),
+        ]
+    );
+    assert!(
+        plan.assets
+            .iter()
+            .skip(1)
+            .all(|asset| asset.kind == MediaKind::Audio)
+    );
+    for asset in &plan.assets {
+        crate::validate_relative_library_path(&asset.relative_path).unwrap();
+    }
+}
+
+#[test]
+fn an_unknown_language_or_a_dub_as_the_main_audio_is_refused() {
+    let (media, extracted, choice, url) = dubbed_plan_fixture();
+    let unknown = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice.clone(),
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &["de.4".to_owned()],
+        },
+    )
+    .expect_err("an unknown language must never fall back to another one");
+    assert_eq!(unknown.kind, ErrorKind::NoCompatibleFormat);
+    assert!(!unknown.message.contains("PRIVATE"));
+
+    let dub_as_main = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: Some("140@fr.4"),
+            extra_audio_track_ids: &[],
+        },
+    )
+    .expect_err("the original audio cannot be replaced by a dub");
+    assert_eq!(dub_as_main.kind, ErrorKind::NoCompatibleFormat);
+}
+
+#[test]
+fn combined_video_rejects_extra_audio_languages() {
+    let extracted = parse_player(&fixture("combined")).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    let choice = curate_quality_choices(&media).remove(0);
+    let err = plan_download_assets_from_fresh_media(
+        &media,
+        "22",
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &["fr.4".to_owned()],
+        },
+    )
+    .expect_err("a combined file has no separate audio to add languages beside");
+    assert_eq!(err.kind, ErrorKind::NoCompatibleFormat);
 }
 
 #[test]

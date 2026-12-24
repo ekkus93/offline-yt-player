@@ -49,6 +49,31 @@ pub struct AudioFormat {
     pub bitrate_bps: Option<u64>,
     pub channels: Option<u8>,
     pub language: Option<String>,
+    /// The language track this stream belongs to, when the source offers several (ADR 0008).
+    /// `None` means the source has one audio track, which is the original.
+    #[serde(default)]
+    pub track: Option<AudioTrackIdentity>,
+}
+
+/// Provider-independent identity of one audio language track. How a provider marks its
+/// original and its dubs stays inside its `MediaSource` adapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTrackIdentity {
+    /// Stable within one media item. Two tracks may share a language but never a track id.
+    pub track_id: String,
+    pub display_name: String,
+    pub is_original: bool,
+}
+
+/// One audio language a source offers for a media item, as shown to the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioTrack {
+    pub track_id: String,
+    pub language: String,
+    pub display_name: String,
+    pub is_original: bool,
+    /// Size of the file a download of this track would fetch, when the source states it.
+    pub estimated_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -35,6 +35,16 @@ pub struct FfiAudioChoice {
     pub bitrate_bps: Option<u64>,
 }
 
+/// One audio language a source offers (ADR 0008). The original comes first.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAudioTrack {
+    pub track_id: String,
+    pub language: String,
+    pub display_name: String,
+    pub is_original: bool,
+    pub estimated_bytes: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiMediaSummary {
     pub source: FfiSourceIdentity,
@@ -44,6 +54,8 @@ pub struct FfiMediaSummary {
     pub subtitle_options: Vec<FfiSubtitleChoice>,
     pub audio_options: Vec<FfiAudioChoice>,
     pub container_options: Vec<String>,
+    /// Empty when the source has a single audio track, so there is no language to choose.
+    pub audio_tracks: Vec<FfiAudioTrack>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -279,8 +291,12 @@ impl From<&MediaInfo> for FfiMediaSummary {
             audio_options: value
                 .formats
                 .iter()
+                // Formats of the original audio only: a dub is chosen as a language
+                // (`audio_tracks`), not as a format.
                 .filter(|format| {
-                    format.role == crate::StreamRole::AudioOnly && format.compatible_direct_play
+                    format.role == crate::StreamRole::AudioOnly
+                        && format.compatible_direct_play
+                        && crate::is_original_audio(format)
                 })
                 .map(|format| FfiAudioChoice {
                     format_id: format.format_id.clone(),
@@ -329,6 +345,16 @@ impl From<&MediaInfo> for FfiMediaSummary {
                 containers.dedup();
                 containers
             },
+            audio_tracks: crate::available_audio_tracks(value)
+                .into_iter()
+                .map(|track| FfiAudioTrack {
+                    track_id: track.track_id,
+                    language: track.language,
+                    display_name: track.display_name,
+                    is_original: track.is_original,
+                    estimated_bytes: track.estimated_bytes,
+                })
+                .collect(),
         }
     }
 }
@@ -600,6 +626,68 @@ mod tests {
     }
 
     #[test]
+    fn analysis_lists_audio_languages_and_offers_formats_of_the_original_only() {
+        let audio_format = |id: &str, track: &str, name: &str, original: bool| MediaFormat {
+            format_id: id.into(),
+            container: "m4a".into(),
+            mime_type: Some("audio/mp4".into()),
+            role: StreamRole::AudioOnly,
+            bitrate_bps: Some(128_000),
+            content_length: Some(4_000),
+            video: None,
+            audio: Some(crate::AudioFormat {
+                codec: "aac".into(),
+                bitrate_bps: Some(128_000),
+                channels: Some(2),
+                language: Some(track.split('.').next().unwrap().into()),
+                track: Some(crate::AudioTrackIdentity {
+                    track_id: track.into(),
+                    display_name: name.into(),
+                    is_original: original,
+                }),
+            }),
+            compatible_direct_play: true,
+        };
+        let media = MediaInfo {
+            source: SourceIdentity::new("youtube", "fixture-media"),
+            title: "Dubbed fixture".into(),
+            duration_ms: None,
+            thumbnail_url: None,
+            formats: vec![
+                audio_format("140@fr.4", "fr.4", "French", false),
+                audio_format("140", "ko.2", "Korean", true),
+            ],
+            subtitles: Vec::new(),
+        };
+        let converted = FfiMediaSummary::from(&media);
+        assert_eq!(
+            converted.audio_tracks,
+            vec![
+                FfiAudioTrack {
+                    track_id: "ko.2".into(),
+                    language: "ko".into(),
+                    display_name: "Korean".into(),
+                    is_original: true,
+                    estimated_bytes: Some(4_000),
+                },
+                FfiAudioTrack {
+                    track_id: "fr.4".into(),
+                    language: "fr".into(),
+                    display_name: "French".into(),
+                    is_original: false,
+                    estimated_bytes: Some(4_000),
+                },
+            ]
+        );
+        let formats: Vec<_> = converted
+            .audio_options
+            .iter()
+            .map(|option| option.format_id.as_str())
+            .collect();
+        assert_eq!(formats, vec!["140"]);
+    }
+
+    #[test]
     fn same_label_audio_choices_keep_distinct_format_ids_through_ffi() {
         let audio_format = |id: &str| MediaFormat {
             format_id: id.into(),
@@ -614,6 +702,7 @@ mod tests {
                 bitrate_bps: Some(128_000),
                 channels: Some(2),
                 language: None,
+                track: None,
             }),
             compatible_direct_play: true,
         };

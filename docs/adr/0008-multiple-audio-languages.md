@@ -56,6 +56,22 @@ Each row in the list is at least 48 dp and labeled for TalkBack with the languag
 - The Add screen's existing single audio choice ("Audio choices" in `DownloadSetupCard.kt`) is replaced by the summary and the Audio languages subpage.
 - The subpage and the Add screen are redrawn by the planned UI revamp, so they are designed as part of it, not before it.
 
+## Progress
+
+Built in the Rust core on 2026-12-24, with fixture tests and no device or live YouTube run:
+
+- **Analysis.** The YouTube parser keeps every audio track with its track id, language, display name and original flag. The original is the track the source names "original", else the source's default; it keeps its earlier identity, so a download that asks for no extra language is unchanged. Analysis returns the track list (`FfiMediaSummary.audio_tracks`, original first), empty for a source with one audio track.
+- **Plan and download.** `enqueue_with_audio_tracks` names extra languages by track id. Each becomes an audio asset at `items/{item_id}/audio/{track_id}.{ext}` with the asset id `audio:{language}:{track_id}`. An unknown track id is refused, the original cannot be replaced by a dub, and a quality whose video file already contains its audio refuses extra languages.
+- **Playback data.** `FfiLibraryPlaybackAsset.extra_audio_tracks` lists the stored extra languages with path, language and track id.
+
+Not built yet:
+
+- **Failures per language.** A download is still all or nothing: if an extra language fails, the whole download fails and can be retried.
+- **Adding or removing a language on an existing item.**
+- **Stored names.** A stored extra language records its language code and track id, not its display name, and the original's language is not recorded at all. The Audio control would have to name tracks from the language code unless the item's stored data gains those fields.
+- **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
+- Everything on the Android side.
+
 ## Out of scope
 
 - An app-wide default or preferred language.

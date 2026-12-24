@@ -13,12 +13,22 @@ pub struct FfiLibraryPlaybackSubtitleTrack {
     pub mime_type: String,
 }
 
+/// An extra audio language stored with the item (ADR 0008). The original audio is
+/// `audio_relative_path`, or the audio inside the video file, and is not listed here.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiLibraryPlaybackAudioTrack {
+    pub relative_path: String,
+    pub language: String,
+    pub track_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiLibraryPlaybackAsset {
     pub item_id: String,
     pub video_relative_path: Option<String>,
     pub audio_relative_path: Option<String>,
     pub subtitle_tracks: Vec<FfiLibraryPlaybackSubtitleTrack>,
+    pub extra_audio_tracks: Vec<FfiLibraryPlaybackAudioTrack>,
     pub playable: bool,
     pub unavailable_reason: Option<String>,
     /// Managed thumbnail path (relative to the library root) when a safe thumbnail asset exists.
@@ -78,10 +88,10 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         .assets
         .iter()
         .find(|asset| asset.kind == MediaKind::Video);
-    let audio = item
-        .assets
-        .iter()
-        .find(|asset| asset.kind == MediaKind::Audio);
+    // The item's own audio is the original; extra languages are listed separately.
+    let audio = item.assets.iter().find(|asset| {
+        asset.kind == MediaKind::Audio && crate::local_audio_track_identity(asset).is_none()
+    });
     // Media3 plays an audio-only file as the primary local media item.
     let Some(primary) = video.or(audio) else {
         return unavailable(item, "Completed item has no local playable media asset");
@@ -109,6 +119,25 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         })
         .collect();
 
+    // An extra language whose stored path is unsafe is left out; the item still plays
+    // with its original audio.
+    let extra_audio_tracks = if video.is_some() {
+        item.assets
+            .iter()
+            .filter_map(|asset| {
+                let identity = crate::local_audio_track_identity(asset)?;
+                validate_relative_library_path(&asset.relative_path).ok()?;
+                Some(FfiLibraryPlaybackAudioTrack {
+                    relative_path: asset.relative_path.clone(),
+                    language: identity.language,
+                    track_id: identity.track_id,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     FfiLibraryPlaybackAsset {
         item_id: item.item_id.clone(),
         video_relative_path: Some(primary.relative_path.clone()),
@@ -118,6 +147,7 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
             None
         },
         subtitle_tracks,
+        extra_audio_tracks,
         playable: true,
         unavailable_reason: None,
         thumbnail_relative_path: thumbnail_path(item),
@@ -131,6 +161,7 @@ fn unavailable(item: &LibraryItem, reason: &str) -> FfiLibraryPlaybackAsset {
         video_relative_path: None,
         audio_relative_path: None,
         subtitle_tracks: Vec::new(),
+        extra_audio_tracks: Vec::new(),
         playable: false,
         unavailable_reason: Some(reason.into()),
         thumbnail_relative_path: thumbnail_path(item),
@@ -176,6 +207,49 @@ mod tests {
             sha256: None,
             mime_type: None,
         }
+    }
+
+    #[test]
+    fn extra_audio_languages_are_listed_beside_the_original_audio() {
+        let descriptor = playback_asset(&item(
+            true,
+            vec![
+                // Stored assets load in asset-id order, which puts an extra language first.
+                asset(
+                    "audio:en:en.4",
+                    MediaKind::Audio,
+                    "items/item-1/audio/en.4.m4a",
+                ),
+                asset("audio:es:es.4", MediaKind::Audio, "../escape.m4a"),
+                asset("audio", MediaKind::Audio, "items/item-1/audio.m4a"),
+                asset("video", MediaKind::Video, "items/item-1/video.mp4"),
+            ],
+        ));
+        assert!(descriptor.playable);
+        assert_eq!(
+            descriptor.audio_relative_path.as_deref(),
+            Some("items/item-1/audio.m4a")
+        );
+        assert_eq!(
+            descriptor.extra_audio_tracks,
+            vec![FfiLibraryPlaybackAudioTrack {
+                relative_path: "items/item-1/audio/en.4.m4a".into(),
+                language: "en".into(),
+                track_id: "en.4".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn an_item_without_extra_languages_lists_none() {
+        let descriptor = playback_asset(&item(
+            true,
+            vec![
+                asset("video", MediaKind::Video, "items/item-1/video.mp4"),
+                asset("audio", MediaKind::Audio, "items/item-1/audio.m4a"),
+            ],
+        ));
+        assert!(descriptor.extra_audio_tracks.is_empty());
     }
 
     #[test]

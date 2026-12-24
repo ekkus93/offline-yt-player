@@ -1,7 +1,7 @@
 use crate::{
     CoreError, DownloadState, DownloadStateMachine, DurableDownloadSnapshot,
     DurableDownloadWorkStore, ErrorKind, LibraryStore,
-    build_download_work_if_supported_source_url_with_options,
+    build_download_work_if_supported_source_url_with_audio_tracks,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ impl FfiDownloadControlService {
     }
 
     pub fn enqueue(&self, job_id: String) -> FfiDownloadControlResult {
-        match self.enqueue_inner(&job_id, None, None, None) {
+        match self.enqueue_inner(&job_id, None, None, None, &[]) {
             Ok(updated) => FfiDownloadControlResult {
                 updated,
                 error: None,
@@ -65,7 +65,7 @@ impl FfiDownloadControlService {
         job_id: String,
         choice_id: String,
     ) -> FfiDownloadControlResult {
-        match self.enqueue_inner(&job_id, Some(&choice_id), None, None) {
+        match self.enqueue_inner(&job_id, Some(&choice_id), None, None, &[]) {
             Ok(updated) => FfiDownloadControlResult {
                 updated,
                 error: None,
@@ -89,6 +89,35 @@ impl FfiDownloadControlService {
             choice_id.as_deref(),
             subtitle_track_id.as_deref(),
             audio_format_id.as_deref(),
+            &[],
+        ) {
+            Ok(updated) => FfiDownloadControlResult {
+                updated,
+                error: None,
+            },
+            Err(error) => FfiDownloadControlResult {
+                updated: false,
+                error: Some(crate::ffi::FfiError::from(&error)),
+            },
+        }
+    }
+
+    /// Enqueue with extra audio languages, named by the track ids that analysis returned
+    /// (ADR 0008). The original audio is always downloaded and is not named here.
+    pub fn enqueue_with_audio_tracks(
+        &self,
+        job_id: String,
+        choice_id: Option<String>,
+        subtitle_track_id: Option<String>,
+        audio_format_id: Option<String>,
+        extra_audio_track_ids: Vec<String>,
+    ) -> FfiDownloadControlResult {
+        match self.enqueue_inner(
+            &job_id,
+            choice_id.as_deref(),
+            subtitle_track_id.as_deref(),
+            audio_format_id.as_deref(),
+            &extra_audio_track_ids,
         ) {
             Ok(updated) => FfiDownloadControlResult {
                 updated,
@@ -134,6 +163,7 @@ impl FfiDownloadControlService {
         choice_id: Option<&str>,
         subtitle_track_id: Option<&str>,
         audio_format_id: Option<&str>,
+        extra_audio_track_ids: &[String],
     ) -> Result<bool, CoreError> {
         if job_id.trim().is_empty() {
             return Err(CoreError::new(
@@ -182,11 +212,12 @@ impl FfiDownloadControlService {
         }
         // Build the new work before discarding anything, so an unsupported link cannot
         // destroy the old record.
-        let executable_work = build_download_work_if_supported_source_url_with_options(
+        let executable_work = build_download_work_if_supported_source_url_with_audio_tracks(
             job_id,
             choice_id,
             subtitle_track_id,
             audio_format_id,
+            extra_audio_track_ids,
         )?;
         if executable_work.is_none() && crate::ffi_download_enqueue_work::is_url_like_job_id(job_id)
         {

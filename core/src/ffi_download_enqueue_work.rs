@@ -34,14 +34,31 @@ pub fn build_download_work_if_supported_source_url_with_options(
     subtitle_track_id: Option<&str>,
     audio_format_id: Option<&str>,
 ) -> Result<Option<DurableDownloadWorkItem>, CoreError> {
+    build_download_work_if_supported_source_url_with_audio_tracks(
+        job_id,
+        choice_id,
+        subtitle_track_id,
+        audio_format_id,
+        &[],
+    )
+}
+
+pub fn build_download_work_if_supported_source_url_with_audio_tracks(
+    job_id: &str,
+    choice_id: Option<&str>,
+    subtitle_track_id: Option<&str>,
+    audio_format_id: Option<&str>,
+    extra_audio_track_ids: &[String],
+) -> Result<Option<DurableDownloadWorkItem>, CoreError> {
     let registry = SourceRegistry::production();
     match registry.select(job_id) {
-        Ok(source) => build_download_work_with_source_and_options(
+        Ok(source) => build_download_work_with_source_and_audio_tracks(
             job_id,
             source.as_ref(),
             choice_id,
             subtitle_track_id,
             audio_format_id,
+            extra_audio_track_ids,
         )
         .map(Some),
         Err(error) => {
@@ -57,12 +74,31 @@ pub fn build_download_work_if_supported_source_url_with_options(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn build_download_work_with_source_and_options(
     job_id: &str,
     source: &dyn MediaSource,
     choice_id: Option<&str>,
     subtitle_track_id: Option<&str>,
     audio_format_id: Option<&str>,
+) -> Result<DurableDownloadWorkItem, CoreError> {
+    build_download_work_with_source_and_audio_tracks(
+        job_id,
+        source,
+        choice_id,
+        subtitle_track_id,
+        audio_format_id,
+        &[],
+    )
+}
+
+pub(crate) fn build_download_work_with_source_and_audio_tracks(
+    job_id: &str,
+    source: &dyn MediaSource,
+    choice_id: Option<&str>,
+    subtitle_track_id: Option<&str>,
+    audio_format_id: Option<&str>,
+    extra_audio_track_ids: &[String],
 ) -> Result<DurableDownloadWorkItem, CoreError> {
     let media = block_on(source.resolve(job_id))?;
     let choices = block_on(source.choices(&media))?;
@@ -85,11 +121,12 @@ pub(crate) fn build_download_work_with_source_and_options(
             )
         })?,
     };
-    let mut plan = block_on(source.download_plan_with_options(
+    let mut plan = block_on(source.download_plan_with_audio_tracks(
         &media,
         &choice.choice_id,
         subtitle_track_id,
         audio_format_id,
+        extra_audio_track_ids,
     ))?;
     // Provider media IDs are not durable job identities. Different source URLs may
     // resolve to the same media ID and must not overwrite one another's assets.
@@ -161,6 +198,23 @@ mod tests {
 
         assert_eq!(work.plan.quality.choice_id, "fixture-720p");
         assert_eq!(work.plan.quality.label, "720p");
+    }
+
+    #[test]
+    fn a_source_with_one_audio_track_refuses_extra_languages() {
+        let (source_url, source) = fixture_source();
+        let error = build_download_work_with_source_and_audio_tracks(
+            &source_url,
+            &source,
+            Some("fixture-720p"),
+            None,
+            None,
+            &["en.4".to_owned()],
+        )
+        .unwrap_err();
+
+        assert_eq!(error.kind, ErrorKind::NoCompatibleFormat);
+        assert_eq!(error.message, "This source offers no extra audio languages");
     }
 
     #[test]

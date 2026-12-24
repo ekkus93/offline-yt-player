@@ -1,0 +1,221 @@
+//! Provider-independent helpers for audio language tracks (ADR 0008).
+
+use crate::{AudioTrack, LocalAsset, MediaFormat, MediaInfo, MediaKind, StreamRole};
+
+/// Asset id of an item's original audio file.
+pub const ORIGINAL_AUDIO_ASSET_ID: &str = "audio";
+const EXTRA_AUDIO_ASSET_PREFIX: &str = "audio:";
+
+/// Language and track id of an extra audio language stored with a Library item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalAudioTrackIdentity {
+    pub language: String,
+    pub track_id: String,
+}
+
+/// True for a stream of the item's original audio: either the source has one audio track,
+/// or this stream belongs to the track the source marks as the original.
+#[must_use]
+pub fn is_original_audio(format: &MediaFormat) -> bool {
+    format
+        .audio
+        .as_ref()
+        .and_then(|audio| audio.track.as_ref())
+        .is_none_or(|track| track.is_original)
+}
+
+/// The audio languages a source offers, original first. Empty when the source has a single
+/// audio track, so the app shows no language choice for it.
+#[must_use]
+pub fn available_audio_tracks(media: &MediaInfo) -> Vec<AudioTrack> {
+    let mut tracks: Vec<(AudioTrack, u64)> = Vec::new();
+    for format in &media.formats {
+        if format.role != StreamRole::AudioOnly || !format.compatible_direct_play {
+            continue;
+        }
+        let Some(audio) = format.audio.as_ref() else {
+            continue;
+        };
+        let Some(track) = audio.track.as_ref() else {
+            continue;
+        };
+        let bitrate = format.bitrate_bps.unwrap_or(0);
+        match tracks
+            .iter_mut()
+            .find(|(existing, _)| existing.track_id == track.track_id)
+        {
+            // The size shown is that of the highest-bitrate stream, the one a plan prefers.
+            Some((existing, best)) if bitrate > *best => {
+                existing.estimated_bytes = format.content_length;
+                *best = bitrate;
+            }
+            Some(_) => {}
+            None => tracks.push((
+                AudioTrack {
+                    track_id: track.track_id.clone(),
+                    language: audio
+                        .language
+                        .clone()
+                        .unwrap_or_else(|| track.track_id.clone()),
+                    display_name: track.display_name.clone(),
+                    is_original: track.is_original,
+                    estimated_bytes: format.content_length,
+                },
+                bitrate,
+            )),
+        }
+    }
+    let mut tracks: Vec<AudioTrack> = tracks.into_iter().map(|(track, _)| track).collect();
+    tracks.sort_by(|a, b| {
+        b.is_original
+            .cmp(&a.is_original)
+            .then_with(|| a.display_name.cmp(&b.display_name))
+            .then_with(|| a.track_id.cmp(&b.track_id))
+    });
+    tracks
+}
+
+/// Asset id for an extra audio language. It carries the language and the track id, as
+/// subtitle asset ids do, so no provider URL or name has to be stored with the item.
+#[must_use]
+pub fn extra_audio_asset_id(language: &str, track_id: &str) -> String {
+    format!("{EXTRA_AUDIO_ASSET_PREFIX}{language}:{track_id}")
+}
+
+/// The identity of an extra audio language asset; `None` for the original audio and for
+/// every other kind of asset.
+#[must_use]
+pub fn local_audio_track_identity(asset: &LocalAsset) -> Option<LocalAudioTrackIdentity> {
+    if asset.kind != MediaKind::Audio {
+        return None;
+    }
+    let remainder = asset.asset_id.strip_prefix(EXTRA_AUDIO_ASSET_PREFIX)?;
+    let (language, track_id) = remainder.split_once(':')?;
+    if language.is_empty() || track_id.is_empty() {
+        return None;
+    }
+    Some(LocalAudioTrackIdentity {
+        language: language.into(),
+        track_id: track_id.into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AudioFormat, AudioTrackIdentity, SourceIdentity};
+
+    fn audio(id: &str, track: Option<(&str, &str, bool)>, bitrate: u64, bytes: u64) -> MediaFormat {
+        MediaFormat {
+            format_id: id.into(),
+            container: "m4a".into(),
+            mime_type: Some("audio/mp4".into()),
+            role: StreamRole::AudioOnly,
+            bitrate_bps: Some(bitrate),
+            content_length: Some(bytes),
+            video: None,
+            audio: Some(AudioFormat {
+                codec: "aac".into(),
+                bitrate_bps: Some(bitrate),
+                channels: Some(2),
+                language: track.map(|(id, _, _)| id.split('.').next().unwrap().to_owned()),
+                track: track.map(|(id, name, original)| AudioTrackIdentity {
+                    track_id: id.into(),
+                    display_name: name.into(),
+                    is_original: original,
+                }),
+            }),
+            compatible_direct_play: true,
+        }
+    }
+
+    fn media(formats: Vec<MediaFormat>) -> MediaInfo {
+        MediaInfo {
+            source: SourceIdentity::new("fixture", "one"),
+            title: "Example".into(),
+            duration_ms: None,
+            thumbnail_url: None,
+            formats,
+            subtitles: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn single_track_source_offers_no_language_choice() {
+        let media = media(vec![audio("140", None, 128_000, 10)]);
+        assert!(available_audio_tracks(&media).is_empty());
+        assert!(is_original_audio(&media.formats[0]));
+    }
+
+    #[test]
+    fn tracks_list_the_original_first_with_the_size_of_the_best_stream() {
+        let media = media(vec![
+            audio("139@fr.4", Some(("fr.4", "French", false)), 48_000, 100),
+            audio("140@fr.4", Some(("fr.4", "French", false)), 128_000, 300),
+            audio("140@en.4", Some(("en.4", "English", false)), 128_000, 310),
+            audio(
+                "140@en.5",
+                Some(("en.5", "English descriptive", false)),
+                128_000,
+                320,
+            ),
+            audio("140", Some(("ko.2", "Korean", true)), 128_000, 330),
+        ]);
+        let tracks = available_audio_tracks(&media);
+        let summary: Vec<_> = tracks
+            .iter()
+            .map(|track| {
+                (
+                    track.track_id.as_str(),
+                    track.language.as_str(),
+                    track.is_original,
+                    track.estimated_bytes,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("ko.2", "ko", true, Some(330)),
+                ("en.4", "en", false, Some(310)),
+                ("en.5", "en", false, Some(320)),
+                ("fr.4", "fr", false, Some(300)),
+            ]
+        );
+        assert!(!is_original_audio(&media.formats[0]));
+        assert!(is_original_audio(&media.formats[4]));
+    }
+
+    #[test]
+    fn extra_audio_asset_ids_round_trip_and_the_original_has_no_track_identity() {
+        let asset = |id: &str, kind| LocalAsset {
+            asset_id: id.into(),
+            kind,
+            relative_path: "items/one/audio/en.4.m4a".into(),
+            bytes: 1,
+            sha256: None,
+            mime_type: None,
+        };
+        let id = extra_audio_asset_id("pt-BR", "pt-BR.3");
+        assert_eq!(id, "audio:pt-BR:pt-BR.3");
+        assert_eq!(
+            local_audio_track_identity(&asset(&id, MediaKind::Audio)),
+            Some(LocalAudioTrackIdentity {
+                language: "pt-BR".into(),
+                track_id: "pt-BR.3".into(),
+            })
+        );
+        assert_eq!(
+            local_audio_track_identity(&asset(ORIGINAL_AUDIO_ASSET_ID, MediaKind::Audio)),
+            None
+        );
+        assert_eq!(
+            local_audio_track_identity(&asset(&id, MediaKind::Video)),
+            None
+        );
+        assert_eq!(
+            local_audio_track_identity(&asset("audio::x", MediaKind::Audio)),
+            None
+        );
+    }
+}

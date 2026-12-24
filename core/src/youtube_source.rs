@@ -6,8 +6,8 @@ use crate::resource_bounds::{
     truncate_provider_title,
 };
 use crate::youtube_extract::{
-    ExtractedStream, ExtractedSubtitle, ExtractedYouTubeMedia, curate_quality_choices,
-    normalize_extracted_media,
+    ExtractedAudioTrack, ExtractedStream, ExtractedSubtitle, ExtractedYouTubeMedia,
+    curate_quality_choices, normalize_extracted_media,
 };
 use crate::{
     Compatibility, CoreError, DownloadPlan, DownloadPlanAsset, ErrorKind, MediaInfo, MediaKind,
@@ -59,6 +59,8 @@ const INNERTUBE_VISIONOS_CLIENT_NUMBER: &str = "101";
 const INNERTUBE_VISIONOS_CLIENT_VERSION: &str = "1.02";
 const INNERTUBE_VISIONOS_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 const MAX_VISITOR_DATA_BYTES: usize = 512;
+const MAX_PROVIDER_AUDIO_TRACK_ID_BYTES: usize = 32;
+const MAX_PROVIDER_AUDIO_TRACK_NAME_CHARS: usize = 64;
 
 fn innertube_visionos_request(video_id: &str, visitor_data: &str) -> String {
     serde_json::json!({
@@ -279,6 +281,23 @@ impl MediaSource for YouTubeSource {
         subtitle_track_id: Option<&'a str>,
         audio_format_id: Option<&'a str>,
     ) -> SourceFuture<'a, DownloadPlan> {
+        self.download_plan_with_audio_tracks(
+            media,
+            choice_id,
+            subtitle_track_id,
+            audio_format_id,
+            &[],
+        )
+    }
+
+    fn download_plan_with_audio_tracks<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        choice_id: &'a str,
+        subtitle_track_id: Option<&'a str>,
+        audio_format_id: Option<&'a str>,
+        extra_audio_track_ids: &'a [String],
+    ) -> SourceFuture<'a, DownloadPlan> {
         Box::pin(async move {
             let id = choice_id.strip_prefix("format:").ok_or_else(|| {
                 CoreError::new(
@@ -327,11 +346,23 @@ impl MediaSource for YouTubeSource {
                 choice,
                 canonical,
                 &extracted,
-                subtitle_track_id,
-                audio_format_id,
+                PlanSelection {
+                    subtitle_track_id,
+                    audio_format_id,
+                    extra_audio_track_ids,
+                },
             )
         })
     }
+}
+
+/// What the user chose beside the quality: a subtitle track, a specific format of the
+/// original audio, and extra audio languages by track id.
+#[derive(Debug, Clone, Copy, Default)]
+struct PlanSelection<'a> {
+    subtitle_track_id: Option<&'a str>,
+    audio_format_id: Option<&'a str>,
+    extra_audio_track_ids: &'a [String],
 }
 
 // Package selection is separate from the network refresh so sanitized, offline
@@ -343,9 +374,13 @@ fn plan_download_assets_from_fresh_media(
     choice: QualityChoice,
     canonical: &str,
     extracted: &ExtractedYouTubeMedia,
-    subtitle_track_id: Option<&str>,
-    audio_format_id: Option<&str>,
+    selection: PlanSelection<'_>,
 ) -> Result<DownloadPlan, CoreError> {
+    let PlanSelection {
+        subtitle_track_id,
+        audio_format_id,
+        extra_audio_track_ids,
+    } = selection;
     let fresh = normalize_extracted_media(canonical, extracted)?;
     let video = fresh
         .formats
@@ -372,6 +407,7 @@ fn plan_download_assets_from_fresh_media(
                     format.format_id == requested
                         && format.role == StreamRole::AudioOnly
                         && format.compatible_direct_play
+                        && crate::is_original_audio(format)
                 })
                 .ok_or_else(|| {
                     CoreError::new(
@@ -383,8 +419,12 @@ fn plan_download_assets_from_fresh_media(
             None => fresh
                 .formats
                 .iter()
+                // The original audio is always the item's audio (ADR 0008); a dub is
+                // only ever an extra track, even when its stream has a higher bitrate.
                 .filter(|format| {
-                    format.role == StreamRole::AudioOnly && format.compatible_direct_play
+                    format.role == StreamRole::AudioOnly
+                        && format.compatible_direct_play
+                        && crate::is_original_audio(format)
                 })
                 .max_by_key(|format| (format.bitrate_bps.unwrap_or(0), format.format_id.clone()))
                 .ok_or_else(|| {
@@ -402,10 +442,72 @@ fn plan_download_assets_from_fresh_media(
             .ok_or_else(|| source_changed("Selected YouTube audio URL was absent"))?;
         assets.push(asset(
             audio_stream,
-            "audio",
+            crate::ORIGINAL_AUDIO_ASSET_ID,
             MediaKind::Audio,
             &media.source.media_id,
         )?);
+        let mut planned_tracks: Vec<&str> = Vec::new();
+        for requested in extra_audio_track_ids {
+            if planned_tracks.contains(&requested.as_str()) {
+                continue;
+            }
+            let of_track = |format: &&crate::MediaFormat| {
+                format.role == StreamRole::AudioOnly
+                    && format.compatible_direct_play
+                    && format
+                        .audio
+                        .as_ref()
+                        .and_then(|audio| audio.track.as_ref())
+                        .is_some_and(|track| track.track_id == *requested)
+            };
+            // Same container as the original where the source offers it, else the
+            // closest compatible stream; the highest bitrate within that.
+            let extra = fresh
+                .formats
+                .iter()
+                .filter(of_track)
+                .max_by_key(|format| {
+                    (
+                        format.container == audio.container,
+                        format.bitrate_bps.unwrap_or(0),
+                        format.format_id.clone(),
+                    )
+                })
+                .ok_or_else(|| {
+                    CoreError::new(
+                        ErrorKind::NoCompatibleFormat,
+                        "Selected audio language is unavailable",
+                        false,
+                    )
+                })?;
+            if crate::is_original_audio(extra) {
+                // The original is already in the plan; naming it again adds nothing.
+                continue;
+            }
+            let extra_stream = extracted
+                .streams
+                .iter()
+                .find(|stream| stream.id == extra.format_id)
+                .ok_or_else(|| source_changed("Selected audio language URL was absent"))?;
+            let language = extra
+                .audio
+                .as_ref()
+                .and_then(|audio| audio.language.as_deref())
+                .unwrap_or(requested.as_str());
+            assets.push(extra_audio_asset(
+                extra_stream,
+                language,
+                requested,
+                &media.source.media_id,
+            )?);
+            planned_tracks.push(requested.as_str());
+        }
+    } else if !extra_audio_track_ids.is_empty() {
+        return Err(CoreError::new(
+            ErrorKind::NoCompatibleFormat,
+            "Extra audio languages are not available with the selected combined format",
+            false,
+        ));
     } else if audio_format_id.is_some() {
         return Err(CoreError::new(
             ErrorKind::NoCompatibleFormat,
@@ -468,6 +570,30 @@ fn asset(
         mime_type: stream.mime_type.clone(),
     })
 }
+/// An extra audio language is stored under the item's `audio/` folder and named by its
+/// track id, because two tracks can share a language (ADR 0008).
+fn extra_audio_asset(
+    stream: &ExtractedStream,
+    language: &str,
+    track_id: &str,
+    media_id: &str,
+) -> Result<DownloadPlanAsset, CoreError> {
+    crate::validate_http_url(&stream.url)?;
+    let extension = match stream.container.as_str() {
+        "m4a" | "webm" => stream.container.as_str(),
+        _ => "bin",
+    };
+    Ok(DownloadPlanAsset {
+        asset_id: crate::extra_audio_asset_id(language, track_id),
+        kind: MediaKind::Audio,
+        url: stream.url.clone(),
+        relative_path: format!("items/{media_id}/audio/{track_id}.{extension}"),
+        expected_bytes: stream.content_length,
+        expected_sha256: None,
+        mime_type: stream.mime_type.clone(),
+    })
+}
+
 /// Fixed message for a playable provider response that offers no direct media URL.
 pub(crate) const STREAMING_ONLY_MESSAGE: &str =
     "YouTube offered only streaming formats without direct media URLs";

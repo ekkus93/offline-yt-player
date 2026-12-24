@@ -40,6 +40,30 @@ pub trait MediaSource: Send + Sync {
     ) -> SourceFuture<'a, DownloadPlan> {
         self.download_plan(media, choice_id)
     }
+
+    /// Like `download_plan_with_options`, plus extra audio languages named by track id
+    /// (ADR 0008). The original audio is always part of the plan and is never named here.
+    /// A source with a single audio track refuses any extra language.
+    fn download_plan_with_audio_tracks<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        choice_id: &'a str,
+        subtitle_track_id: Option<&'a str>,
+        audio_format_id: Option<&'a str>,
+        extra_audio_track_ids: &'a [String],
+    ) -> SourceFuture<'a, DownloadPlan> {
+        if extra_audio_track_ids.is_empty() {
+            self.download_plan_with_options(media, choice_id, subtitle_track_id, audio_format_id)
+        } else {
+            Box::pin(async {
+                Err(CoreError::new(
+                    ErrorKind::NoCompatibleFormat,
+                    "This source offers no extra audio languages",
+                    false,
+                ))
+            })
+        }
+    }
 }
 
 #[derive(Default)]
@@ -160,6 +184,7 @@ impl MediaSource for DirectFixtureSource {
                         bitrate_bps: None,
                         channels: Some(2),
                         language: None,
+                        track: None,
                     }),
                     compatible_direct_play: true,
                 }],

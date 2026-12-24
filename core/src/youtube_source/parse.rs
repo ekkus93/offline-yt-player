@@ -91,17 +91,22 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
                 .into_iter()
                 .flatten(),
         )
-        .take(MAX_PROVIDER_STREAMS);
+        .take(MAX_PROVIDER_STREAMS)
+        .collect::<Vec<_>>();
+    let original_track = original_audio_track_id(&formats);
     let mut streams = Vec::new();
     // Well-formed format entries (a real positive `itag`) seen without a direct URL.
     let mut listed_formats = 0usize;
     for format in formats {
         // A dubbed video lists the same audio itag once per language, each with an
-        // `audioTrack`. Offer the original (default) track only; the others are alternates
-        // of the same format, not extra formats.
-        if is_alternate_audio_track(format) {
-            continue;
-        }
+        // `audioTrack`. The original track keeps the plain itag as its identity, so a
+        // download that asks for no extra language behaves as before. Every other track
+        // is kept as its own stream, identified by itag and track (ADR 0008).
+        let track = match audio_track_of(format, original_track.as_deref()) {
+            TrackOf::None => None,
+            TrackOf::Track(track) => Some(track),
+            TrackOf::Skip => continue,
+        };
         if format
             .get("itag")
             .and_then(Value::as_u64)
@@ -109,7 +114,13 @@ pub(super) fn parse_player(v: &Value) -> Result<ExtractedYouTubeMedia, CoreError
         {
             listed_formats += 1;
         }
-        if let Some(stream) = parse_stream(format)? {
+        if let Some(mut stream) = parse_stream(format)? {
+            if let Some(track) = track {
+                if !track.is_original {
+                    stream.id = format!("{}@{}", stream.id, track.id);
+                }
+                stream.audio_track = Some(track);
+            }
             if streams
                 .iter()
                 .any(|existing: &ExtractedStream| existing.id == stream.id)
@@ -236,11 +247,86 @@ pub(super) fn parse_subtitles(v: &Value) -> Result<Vec<ExtractedSubtitle>, CoreE
     Ok(subtitles)
 }
 
-fn is_alternate_audio_track(format: &Value) -> bool {
-    format
-        .pointer("/audioTrack/audioIsDefault")
-        .and_then(Value::as_bool)
-        == Some(false)
+enum TrackOf {
+    /// The format carries no language track: the source has a single audio track.
+    None,
+    Track(ExtractedAudioTrack),
+    /// An alternate track that cannot be identified safely; it is left out.
+    Skip,
+}
+
+/// The track id of the original audio among `formats`: the track whose display name the
+/// provider marks "original", else the provider's default track. YouTube's default follows
+/// the request language, so for an auto-dubbed video it can be a dub.
+fn original_audio_track_id(formats: &[&Value]) -> Option<String> {
+    let tracks = || formats.iter().filter_map(|format| format.get("audioTrack"));
+    let id = |track: &Value| track.get("id").and_then(Value::as_str).map(str::to_owned);
+    tracks()
+        .find(|track| {
+            track
+                .get("displayName")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.to_ascii_lowercase().contains("original"))
+        })
+        .and_then(id)
+        .or_else(|| {
+            tracks()
+                .find(|track| track.get("audioIsDefault").and_then(Value::as_bool) == Some(true))
+                .and_then(id)
+        })
+}
+
+fn audio_track_of(format: &Value, original_track: Option<&str>) -> TrackOf {
+    let Some(track) = format.get("audioTrack") else {
+        return TrackOf::None;
+    };
+    let id = track.get("id").and_then(Value::as_str);
+    let is_original = match (id, original_track) {
+        (Some(id), Some(original)) => id == original,
+        // No original could be named: keep the earlier rule, the provider's default.
+        _ => track.get("audioIsDefault").and_then(Value::as_bool) != Some(false),
+    };
+    let valid_id = id.filter(|id| {
+        id.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && id.len() <= MAX_PROVIDER_AUDIO_TRACK_ID_BYTES
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    });
+    let Some(id) = valid_id else {
+        // The original is still the item's audio even when its track id is unusable.
+        return if is_original {
+            TrackOf::None
+        } else {
+            TrackOf::Skip
+        };
+    };
+    // YouTube track ids are "<language>.<number>", e.g. "en.4" or "pt-BR.3".
+    let language = id.rsplit_once('.').map_or(id, |(language, _)| language);
+    let display_name = track
+        .get("displayName")
+        .and_then(Value::as_str)
+        .map(|name| {
+            let name = name.trim();
+            let lower = name.to_ascii_lowercase();
+            let name = if lower.ends_with(" original") {
+                name[..name.len() - " original".len()].trim_end()
+            } else {
+                name
+            };
+            name.chars()
+                .filter(|c| !c.is_control())
+                .take(MAX_PROVIDER_AUDIO_TRACK_NAME_CHARS)
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| language.to_owned());
+    TrackOf::Track(ExtractedAudioTrack {
+        id: id.to_owned(),
+        language: language.to_owned(),
+        display_name,
+        is_original,
+    })
 }
 
 pub(super) fn parse_stream(v: &Value) -> Result<Option<ExtractedStream>, CoreError> {
@@ -309,6 +395,7 @@ pub(super) fn parse_stream(v: &Value) -> Result<Option<ExtractedStream>, CoreErr
             .get("audioChannels")
             .and_then(Value::as_u64)
             .and_then(|n| u8::try_from(n).ok()),
+        audio_track: None,
     }))
 }
 

@@ -291,6 +291,7 @@ impl MediaSource for DirectLinkSource {
                         bitrate_bps: None,
                         channels: None,
                         language: None,
+                        track: None,
                     }),
                     compatible_direct_play: true,
                 }],
