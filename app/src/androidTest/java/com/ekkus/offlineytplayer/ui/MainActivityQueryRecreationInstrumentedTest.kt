@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivity
+import com.ekkus.offlineytplayer.grantNotificationPermission
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +30,8 @@ class MainActivityQueryRecreationInstrumentedTest {
 
     @Before
     fun seedOneVideo() {
+        // MainActivity asks for it on launch, and the dialog would cover the Library.
+        grantNotificationPermission()
         fixture.cleanRuntimeState()
         fixture.generatedWorkerExecutesDeterministicFixtureIntoCompletedLibraryState()
     }

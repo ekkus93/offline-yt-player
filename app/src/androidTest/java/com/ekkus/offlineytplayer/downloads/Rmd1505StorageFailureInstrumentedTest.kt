@@ -13,12 +13,14 @@ import com.ekkus.offlineytplayer.MainActivity
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
+import com.ekkus.offlineytplayer.grantNotificationPermission
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,9 @@ class Rmd1505StorageFailureInstrumentedTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val database = File(context.filesDir, DATABASE_NAME)
+
+    @Before
+    fun grantNotificationPermissionForActivity() = grantNotificationPermission()
 
     @After
     fun cleanRuntimeState() {
