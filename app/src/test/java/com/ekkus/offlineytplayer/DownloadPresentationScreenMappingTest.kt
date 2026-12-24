@@ -6,6 +6,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -97,8 +98,15 @@ class DownloadPresentationScreenMappingTest {
             audioLanguage = CoreAudioLanguageDownload("item", "fr", "fr.4"),
         )
 
-        val state = CoreGatewayResult(value = listOf(snapshot, language), error = null)
-            .toDownloadsScreenState(mapOf("job-1" to "Video", language.jobId to "Video"))
+        // The row names the language in the device's language, so fix it for the assertion.
+        val deviceLocale = Locale.getDefault()
+        val state = try {
+            Locale.setDefault(Locale.US)
+            CoreGatewayResult(value = listOf(snapshot, language), error = null)
+                .toDownloadsScreenState(mapOf("job-1" to "Video", language.jobId to "Video"))
+        } finally {
+            Locale.setDefault(deviceLocale)
+        }
 
         val rows = (state as DownloadsScreenState.Ready).rows
         assertNull(rows[0].audioLanguage)

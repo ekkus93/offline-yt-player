@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
+import java.io.File
 
 /**
  * Pure helpers for the player seek bar and its secondary info line. Kept free of
@@ -46,6 +48,17 @@ internal object PlayerSeekPolicy {
             add("$s ${if (s == 1L) "second" else "seconds"}")
         }.joinToString(" ")
     }
+
+    /**
+     * The bytes of the video and of every stored audio language, not only the one playing.
+     * [fileLength] answers 0 for a file that cannot be read.
+     */
+    fun mediaBytesOnDevice(asset: LocalPlaybackAsset, fileLength: (String) -> Long = ::readableLength): Long =
+        (listOfNotNull(asset.videoPath, asset.audioPath) + asset.storedAudio.extraTracks.map { it.path })
+            .distinct()
+            .sumOf(fileLength)
+
+    private fun readableLength(path: String): Long = runCatching { File(path).length() }.getOrDefault(0L)
 
     /** "1.2 GB on this device"; null when no size is known. */
     /** Decimal units, so the Player agrees with the Library row for the same video. */

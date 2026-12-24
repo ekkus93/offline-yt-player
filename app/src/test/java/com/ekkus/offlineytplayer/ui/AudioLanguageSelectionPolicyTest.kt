@@ -4,6 +4,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,7 +86,9 @@ class AudioLanguagePolicyTest {
         assertEquals(listOf("en.4", "fr.4"), choice.selectedTrackIds)
         assertEquals(3, choice.languageCount)
         assertEquals(78L, choice.extraEstimatedBytes)
-        assertEquals(1_078L, setup.estimatedBytesWithExtraAudio())
+        // Video 1,000 + original 40 + English 48 + French 30.
+        assertEquals(1_118L, setup.estimatedBytesWithExtraAudio())
+        assertEquals("1.1 KB", setup.estimatedSizeLabel)
         assertEquals("Audio: Original (Korean), English, French", choice.summaryLabel)
     }
 
@@ -95,6 +98,29 @@ class AudioLanguagePolicyTest {
 
         assertNull(setup.audioLanguageChoice().extraEstimatedBytes)
         assertNull(setup.estimatedBytesWithExtraAudio())
+        assertEquals("Size unavailable", setup.estimatedSizeLabel)
+    }
+
+    @Test
+    fun theSizeLineCountsTheSeparateOriginalAndFollowsTheSelectionAndQuality() {
+        val analyzed = setup(korean.copy(estimatedBytes = 400), english.copy(estimatedBytes = 500))
+        assertEquals("1.4 KB", analyzed.estimatedSizeLabel)
+
+        val chosen = analyzed.withExtraAudioTracks(listOf("en.4"))
+        assertEquals("1.9 KB", chosen.estimatedSizeLabel)
+        // The 360p video file already holds its audio, so nothing is added to it.
+        val combined = setupWithQuality(chosen, "360p")
+        assertEquals("300 bytes", combined.estimatedSizeLabel)
+        assertEquals("1.9 KB", setupWithQuality(combined, "1080p").estimatedSizeLabel)
+    }
+
+    @Test
+    fun anUnstatedOriginalSizeIsNotShownAsAnExactSize() {
+        val setup = setup(korean.copy(estimatedBytes = null), english)
+
+        assertNull(setup.estimatedBytesWithExtraAudio())
+        assertEquals("Size unavailable", setup.estimatedSizeLabel)
+        assertEquals("300 bytes", setupWithQuality(setup, "360p").estimatedSizeLabel)
     }
 
     @Test
@@ -113,14 +139,16 @@ class AudioLanguagePolicyTest {
 
     @Test
     fun languageNamesPreferTheSourceThenTheCodeThenTheCodeItself() {
-        assertEquals("French (dubbed)", audioLanguageName("fr", "French (dubbed)"))
-        assertEquals("French", audioLanguageName("fr", " "))
-        assertEquals("q1_x", audioLanguageName("q1_x"))
+        assertEquals("French (dubbed)", audioLanguageName("fr", "French (dubbed)", Locale.US))
+        assertEquals("French", audioLanguageName("fr", " ", Locale.US))
+        assertEquals("français", audioLanguageName("fr", null, Locale.FRANCE))
+        assertEquals("q1_x", audioLanguageName("q1_x", locale = Locale.US))
+        assertEquals("und", audioLanguageName("und", locale = Locale.US))
     }
 
     @Test
     fun aLanguageDownloadRowIsLabeledWithItsLanguage() {
-        val row = downloadRowAudioLanguage(CoreAudioLanguageDownload("item", "fr", "fr.4"))
+        val row = downloadRowAudioLanguage(CoreAudioLanguageDownload("item", "fr", "fr.4"), Locale.US)
 
         assertEquals("item", row.itemId)
         assertEquals("fr.4", row.trackId)

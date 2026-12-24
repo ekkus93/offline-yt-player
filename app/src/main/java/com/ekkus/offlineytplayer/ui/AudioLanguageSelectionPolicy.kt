@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.playback.storedAudioLanguageName
 import java.util.Locale
 
 internal data class SetupAudioTrack(
@@ -78,25 +79,44 @@ internal fun DownloadSetupState.audioLanguageChoice(
 internal fun DownloadSetupState.withExtraAudioTracks(selection: List<String>): DownloadSetupState {
     val choice = audioLanguageChoice(selection)
     if (!choice.visible || choice.unavailableReason != null) return this
-    return copy(selectedExtraAudioTrackIds = choice.selectedTrackIds)
+    return copy(selectedExtraAudioTrackIds = choice.selectedTrackIds).withEstimatedSizeLabel()
 }
 
-/** The quality's size plus the extra languages; null when either is unknown. */
-internal fun DownloadSetupState.estimatedBytesWithExtraAudio(): Long? =
-    addSizes(qualityEstimatedBytesByLabel[qualityLabel], audioLanguageChoice().extraEstimatedBytes)
+/**
+ * Everything the download would fetch that has a size: the video, the original audio when it is
+ * a separate file, and the extra languages; null when any of those is unstated.
+ */
+internal fun DownloadSetupState.estimatedBytesWithExtraAudio(): Long? = addSizes(
+    addSizes(qualityEstimatedBytesByLabel[qualityLabel], separateOriginalAudioBytes()),
+    audioLanguageChoice().extraEstimatedBytes,
+)
+
+/**
+ * The quality's size is the video file alone when the audio is separate. The core states the
+ * original audio's size only in the language list, which is empty for a source with one audio
+ * track; such a source adds nothing here.
+ */
+private fun DownloadSetupState.separateOriginalAudioBytes(): Long? {
+    if (qualitySeparateAudioByLabel[qualityLabel] != true || audioTracks.isEmpty()) return 0L
+    return audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes
+}
+
+/** Rewrites the size line; call after anything that changes what would be downloaded. */
+internal fun DownloadSetupState.withEstimatedSizeLabel(): DownloadSetupState = copy(
+    estimatedSizeLabel = estimatedBytesWithExtraAudio()?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
+)
 
 private fun addSizes(first: Long?, second: Long?): Long? {
     if (first == null || second == null || first < 0L || second < 0L) return null
     return if (second > Long.MAX_VALUE - first) Long.MAX_VALUE else first + second
 }
 
-/** The source's name for a language, else the English name of its code, else the code. */
-internal fun audioLanguageName(code: String, displayName: String? = null): String {
-    val name = displayName?.takeIf(String::isNotBlank)
-        ?: Locale.forLanguageTag(code).getDisplayName(Locale.US).takeIf(String::isNotBlank)
-        ?: code
-    return SourceMetadataPolicy.qualityLabel(name)
-}
+/** The source's name for a language, else its name in the device's language, else the code. */
+internal fun audioLanguageName(
+    code: String,
+    displayName: String? = null,
+    locale: Locale = Locale.getDefault(),
+): String = storedAudioLanguageName(code, displayName, locale) ?: SourceMetadataPolicy.qualityLabel(code)
 
 /** Marks a Downloads row as one extra language of a video; its title is the video's. */
 internal data class DownloadRowAudioLanguage(
@@ -108,10 +128,13 @@ internal data class DownloadRowAudioLanguage(
     val label: String get() = "Audio: $languageName"
 }
 
-internal fun downloadRowAudioLanguage(download: CoreAudioLanguageDownload): DownloadRowAudioLanguage =
+internal fun downloadRowAudioLanguage(
+    download: CoreAudioLanguageDownload,
+    locale: Locale = Locale.getDefault(),
+): DownloadRowAudioLanguage =
     DownloadRowAudioLanguage(
         itemId = download.itemId,
         languageCode = download.language,
         trackId = download.trackId,
-        languageName = audioLanguageName(download.language),
+        languageName = audioLanguageName(download.language, locale = locale),
     )

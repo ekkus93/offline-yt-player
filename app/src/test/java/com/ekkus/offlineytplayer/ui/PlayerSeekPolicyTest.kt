@@ -1,5 +1,8 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
+import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,5 +70,28 @@ class PlayerSeekPolicyTest {
     fun speedLabelKeepsExistingFormat() {
         assertEquals("1.0×", PlayerSeekPolicy.speedLabel(1.0f))
         assertEquals("1.25×", PlayerSeekPolicy.speedLabel(1.25f))
+    }
+
+    @Test
+    fun bytesOnDeviceCountTheVideoAndEveryStoredLanguageOnce() {
+        val lengths = mapOf("/v" to 1_000L, "/ko" to 40L, "/en" to 48L, "/fr" to 30L)
+        val asset = LocalPlaybackAsset(
+            videoPath = "/v",
+            audioPath = "/ko",
+            title = "Harbor Sunrise",
+            storedAudio = StoredAudioLanguages(
+                extraTracks = listOf(
+                    LocalExtraAudioTrack("en.4", "/en", "en"),
+                    LocalExtraAudioTrack("fr.4", "/fr", "fr"),
+                ),
+            ),
+        )
+
+        assertEquals(1_118L, PlayerSeekPolicy.mediaBytesOnDevice(asset) { lengths.getValue(it) })
+        assertEquals(
+            1_078L,
+            PlayerSeekPolicy.mediaBytesOnDevice(asset.copy(audioPath = "/en")) { lengths.getValue(it) },
+        )
+        assertEquals(1_000L, PlayerSeekPolicy.mediaBytesOnDevice(LocalPlaybackAsset("/v", title = "t")) { lengths.getValue(it) })
     }
 }

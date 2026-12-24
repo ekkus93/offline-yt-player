@@ -256,9 +256,7 @@ internal fun PortraitPlayerScreen(
 
     val compactScale = LocalDensity.current.fontScale > LargeFontScale
     val sizeLabel = remember(validated) {
-        PlayerSeekPolicy.sizeOnDeviceLabel(
-            listOfNotNull(validated.videoPath, validated.audioPath).sumOf { path -> runCatching { java.io.File(path).length() }.getOrDefault(0L) },
-        )
+        PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(validated))
     }
     var seekDragValue by remember(asset) { mutableStateOf<Float?>(null) }
     val seekable = PlayerSeekPolicy.isSeekable(displayedDurationMs)

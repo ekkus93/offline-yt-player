@@ -1,6 +1,5 @@
 package com.ekkus.offlineytplayer.playback
 
-import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
 import java.util.Locale
 
 /** One choice in the Audio control or the Audio languages page. */
@@ -107,14 +106,9 @@ internal object AudioLanguagePolicy {
         )
     }
 
-    /** The source's name, else the language's name on this device, else the code itself. */
-    private fun label(displayName: String?, language: String?, fallback: String, locale: Locale): String {
-        val code = language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", ignoreCase = true) }
-        val name = displayName?.takeIf(String::isNotBlank)
-            ?: code?.let { Locale.forLanguageTag(it).getDisplayName(locale).ifBlank { it } }
-        // Provider text is cleaned the same way as every other track label.
-        return SourceMetadataPolicy.qualityLabel(SourceMetadataPolicy.diagnostic(name ?: fallback))
-    }
+    /** The shared language name, else [fallback] for a track that states nothing. */
+    private fun label(displayName: String?, language: String?, fallback: String, locale: Locale): String =
+        storedAudioLanguageName(language, displayName, locale) ?: fallback
 
     private fun numberRepeatedLabels(entries: List<AudioLanguageEntry>): List<AudioLanguageEntry> {
         val counts = entries.groupingBy { it.label }.eachCount()

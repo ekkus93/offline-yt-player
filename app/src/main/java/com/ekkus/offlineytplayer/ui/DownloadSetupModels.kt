@@ -100,8 +100,7 @@ internal fun downloadSetupFor(
         durationLabel = analysis.durationMs?.let(DisplayFormat::duration)
             ?: UnknownDurationLabel,
         qualityLabel = preferredQualityLabel,
-        estimatedSizeLabel = qualityEstimatedBytesByLabel[preferredQualityLabel]
-            ?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
+        estimatedSizeLabel = "Size unavailable",
         // A resolver with no executable quality/format choice
         // must not expose an enabled action that only fails on enqueue.
         readyForDownload = !qualityChoiceIdsByLabel[preferredQualityLabel].isNullOrBlank(),
@@ -129,5 +128,5 @@ internal fun downloadSetupFor(
                 estimatedBytes = track.estimatedBytes,
             )
         },
-    )
+    ).withEstimatedSizeLabel()
 }
