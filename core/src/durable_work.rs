@@ -3,6 +3,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// Also run by the library store when a worker creates an audio language download.
+pub(crate) const WORK_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS download_work_items (
+                   job_id TEXT PRIMARY KEY,
+                   plan_json TEXT NOT NULL,
+                   created_at_epoch_ms INTEGER NOT NULL
+                 );
+                 CREATE TABLE IF NOT EXISTS download_presentations (
+                   job_id TEXT PRIMARY KEY,
+                   display_title TEXT NOT NULL
+                 );";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurableDownloadWorkItem {
     pub job_id: String,
@@ -23,19 +34,7 @@ pub struct DurableDownloadWorkStore {
 impl DurableDownloadWorkStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, CoreError> {
         let connection = Connection::open(path).map_err(db_error)?;
-        connection
-            .execute_batch(
-                "CREATE TABLE IF NOT EXISTS download_work_items (
-                   job_id TEXT PRIMARY KEY,
-                   plan_json TEXT NOT NULL,
-                   created_at_epoch_ms INTEGER NOT NULL
-                 );
-                 CREATE TABLE IF NOT EXISTS download_presentations (
-                   job_id TEXT PRIMARY KEY,
-                   display_title TEXT NOT NULL
-                 );",
-            )
-            .map_err(db_error)?;
+        connection.execute_batch(WORK_SCHEMA).map_err(db_error)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
         })

@@ -86,10 +86,16 @@ pub fn extra_audio_asset_id(language: &str, track_id: &str) -> String {
 /// every other kind of asset.
 #[must_use]
 pub fn local_audio_track_identity(asset: &LocalAsset) -> Option<LocalAudioTrackIdentity> {
-    if asset.kind != MediaKind::Audio {
+    extra_audio_identity(asset.kind, &asset.asset_id)
+}
+
+/// The same check on a kind and asset id, for a planned asset that is not stored yet.
+#[must_use]
+pub fn extra_audio_identity(kind: MediaKind, asset_id: &str) -> Option<LocalAudioTrackIdentity> {
+    if kind != MediaKind::Audio {
         return None;
     }
-    let remainder = asset.asset_id.strip_prefix(EXTRA_AUDIO_ASSET_PREFIX)?;
+    let remainder = asset_id.strip_prefix(EXTRA_AUDIO_ASSET_PREFIX)?;
     let (language, track_id) = remainder.split_once(':')?;
     if language.is_empty() || track_id.is_empty() {
         return None;
@@ -97,6 +103,44 @@ pub fn local_audio_track_identity(asset: &LocalAsset) -> Option<LocalAudioTrackI
     Some(LocalAudioTrackIdentity {
         language: language.into(),
         track_id: track_id.into(),
+    })
+}
+
+/// A download of one extra audio language for an item that is already in the Library.
+/// The worker creates one when a language fails while the rest of a download succeeds,
+/// so the language can be retried without touching the item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioLanguageJob {
+    pub item_id: String,
+    pub asset_id: String,
+    pub language: String,
+    pub track_id: String,
+}
+
+/// Job id of an audio language download: the asset id, `@`, then the item id. An item id
+/// is a source link or an opaque id, and neither starts with `audio:`.
+#[must_use]
+pub fn audio_language_job_id(item_id: &str, asset_id: &str) -> String {
+    format!("{asset_id}@{item_id}")
+}
+
+#[must_use]
+pub fn parse_audio_language_job_id(job_id: &str) -> Option<AudioLanguageJob> {
+    let (asset_id, item_id) = job_id.split_once('@')?;
+    let identity = extra_audio_identity(MediaKind::Audio, asset_id)?;
+    let token = |value: &str| {
+        value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    };
+    if item_id.is_empty() || !token(&identity.language) || !token(&identity.track_id) {
+        return None;
+    }
+    Some(AudioLanguageJob {
+        item_id: item_id.into(),
+        asset_id: asset_id.into(),
+        language: identity.language,
+        track_id: identity.track_id,
     })
 }
 
@@ -217,5 +261,33 @@ mod tests {
             local_audio_track_identity(&asset("audio::x", MediaKind::Audio)),
             None
         );
+    }
+
+    #[test]
+    fn an_audio_language_job_id_round_trips_and_ordinary_ids_are_not_mistaken_for_one() {
+        let item = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1@2";
+        let job_id = audio_language_job_id(item, &extra_audio_asset_id("pt-BR", "pt-BR.3"));
+        assert_eq!(
+            parse_audio_language_job_id(&job_id),
+            Some(AudioLanguageJob {
+                item_id: item.into(),
+                asset_id: "audio:pt-BR:pt-BR.3".into(),
+                language: "pt-BR".into(),
+                track_id: "pt-BR.3".into(),
+            })
+        );
+        for ordinary in [
+            item,
+            "job-1",
+            "audio",
+            "audio@item",
+            "audio:fr:fr.4",
+            "audio:fr:fr.4@",
+            "audio::fr.4@item",
+            "audio:fr:../x@item",
+            "video:fr:fr.4@item",
+        ] {
+            assert_eq!(parse_audio_language_job_id(ordinary), None, "{ordinary}");
+        }
     }
 }

@@ -448,6 +448,25 @@ impl From<&CoreError> for FfiError {
     }
 }
 
+/// What a Downloads row is when it is the download of one extra audio language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAudioLanguageDownload {
+    pub item_id: String,
+    pub language: String,
+    pub track_id: String,
+}
+
+/// `None` for an ordinary download. The app uses this to label the row with its language
+/// and to find the Library item it belongs to.
+#[uniffi::export]
+pub fn ffi_audio_language_download(job_id: String) -> Option<FfiAudioLanguageDownload> {
+    crate::parse_audio_language_job_id(&job_id).map(|job| FfiAudioLanguageDownload {
+        item_id: job.item_id,
+        language: job.language,
+        track_id: job.track_id,
+    })
+}
+
 #[uniffi::export]
 pub fn ffi_core_identity() -> String {
     crate::core_identity().to_owned()

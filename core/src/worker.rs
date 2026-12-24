@@ -363,6 +363,35 @@ impl DownloadWorker {
                 ));
             }
         }
+        // A download of one audio language for an item that is already in the Library.
+        let language_job = crate::parse_audio_language_job_id(&item.job_id);
+        if let Some(job) = &language_job {
+            let owns_its_file = matches!(
+                item.plan.assets.as_slice(),
+                [asset] if asset.kind == crate::MediaKind::Audio && asset.asset_id == job.asset_id
+            );
+            if !owns_its_file {
+                return Err(CoreError::new(
+                    ErrorKind::InvalidInput,
+                    "audio language download must hold exactly its own audio file",
+                    false,
+                ));
+            }
+            if !self
+                .library
+                .get(&job.item_id)?
+                .is_some_and(|parent| parent.completed)
+            {
+                return Err(audio_language_item_missing());
+            }
+        }
+        // In a full download an extra audio language is optional: its failure must not
+        // cost the user the video. Required files transfer first.
+        let is_optional = |asset: &crate::DownloadPlanAsset| {
+            language_job.is_none()
+                && crate::extra_audio_identity(asset.kind, &asset.asset_id).is_some()
+        };
+        let mut failed_languages: Vec<(crate::DownloadPlanAsset, CoreError)> = Vec::new();
         if platform_stop.load(Ordering::Acquire) {
             return Err(CoreError::new(
                 ErrorKind::Canceled,
@@ -403,7 +432,13 @@ impl DownloadWorker {
         );
 
         let mut accounted_bytes: u64 = 0;
-        for plan_asset in &item.plan.assets {
+        let ordered_assets = item
+            .plan
+            .assets
+            .iter()
+            .filter(|asset| !is_optional(asset))
+            .chain(item.plan.assets.iter().filter(|asset| is_optional(asset)));
+        for plan_asset in ordered_assets {
             if cancel.load(Ordering::Relaxed) || platform_stop.load(Ordering::Acquire) {
                 return Err(CoreError::new(
                     ErrorKind::Canceled,
@@ -457,7 +492,38 @@ impl DownloadWorker {
                     }
                     Ok(())
                 },
-            )?;
+            );
+            let result = match result {
+                Ok(result) => result,
+                // A pause, cancel or platform stop ends the whole download as before.
+                Err(error)
+                    if is_optional(plan_asset)
+                        && error.kind != ErrorKind::Canceled
+                        && !platform_stop.load(Ordering::Acquire) =>
+                {
+                    // Take the language out of this download's progress and size. Its
+                    // partial file stays for the language's own download to resume.
+                    snapshot.bytes_downloaded = bytes_before_asset;
+                    if let (Some(total), Some(expected)) =
+                        (snapshot.total_bytes, plan_asset.expected_bytes)
+                    {
+                        snapshot.total_bytes = Some(total.saturating_sub(expected));
+                    }
+                    if !self
+                        .library
+                        .replace_download_snapshot_if_unchanged(&last_persisted, snapshot)?
+                    {
+                        return Err(CoreError::new(
+                            ErrorKind::Canceled,
+                            "download was superseded after an audio language failed",
+                            false,
+                        ));
+                    }
+                    failed_languages.push((plan_asset.clone(), error));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             accounted_bytes = bytes_before_asset.saturating_add(result.bytes);
             snapshot.bytes_downloaded = accounted_bytes;
             // A short transfer may not reach the coalescer interval/byte threshold.
@@ -520,17 +586,6 @@ impl DownloadWorker {
                 false,
             ));
         }
-        let library_item = LibraryItem {
-            item_id: item.job_id.clone(),
-            source: item.plan.source.clone(),
-            display_title: item.plan.title.clone(),
-            duration_ms: item.plan.duration_ms,
-            quality_label: item.plan.quality.label.clone(),
-            assets,
-            created_at_epoch_ms: item.created_at_epoch_ms,
-            playback_position_ms: 0,
-            completed: true,
-        };
         if platform_stop.load(Ordering::Acquire) {
             return Err(CoreError::new(
                 ErrorKind::Canceled,
@@ -543,12 +598,55 @@ impl DownloadWorker {
         snapshot.bytes_downloaded = snapshot.total_bytes.unwrap_or(snapshot.bytes_downloaded);
         snapshot.retry_at_epoch_ms = None;
         snapshot.last_error = None;
-        if !self.library.promote_completed_if_unchanged(
-            &item.job_id,
-            &library_item,
-            &previous_verifying,
-            snapshot,
-        )? {
+        let completed = match &language_job {
+            None => {
+                let follow_ups: Vec<_> = failed_languages
+                    .into_iter()
+                    .map(|(asset, error)| {
+                        audio_language_follow_up(item, asset, error, now_epoch_ms)
+                    })
+                    .collect();
+                let library_item = LibraryItem {
+                    item_id: item.job_id.clone(),
+                    source: item.plan.source.clone(),
+                    display_title: item.plan.title.clone(),
+                    duration_ms: item.plan.duration_ms,
+                    quality_label: item.plan.quality.label.clone(),
+                    assets,
+                    created_at_epoch_ms: item.created_at_epoch_ms,
+                    playback_position_ms: 0,
+                    completed: true,
+                };
+                self.library
+                    .promote_completed_with_follow_ups_if_unchanged(
+                        &item.job_id,
+                        &library_item,
+                        &previous_verifying,
+                        snapshot,
+                        &follow_ups,
+                    )?
+            }
+            Some(job) => {
+                let asset = assets.first().ok_or_else(|| {
+                    CoreError::new(ErrorKind::Internal, "audio language file missing", false)
+                })?;
+                match self.library.attach_asset_completed_if_unchanged(
+                    &job.item_id,
+                    asset,
+                    &previous_verifying,
+                    snapshot,
+                )? {
+                    crate::AttachOutcome::Attached => true,
+                    crate::AttachOutcome::Superseded => false,
+                    crate::AttachOutcome::ItemMissing => {
+                        // The video was removed while its language downloaded.
+                        let _ = std::fs::remove_file(self.library_root.join(&asset.relative_path));
+                        return Err(audio_language_item_missing());
+                    }
+                }
+            }
+        };
+        if !completed {
             return Err(CoreError::new(
                 ErrorKind::Canceled,
                 "download was superseded before Library completion",
@@ -620,6 +718,54 @@ fn transition_snapshot(
     machine.transition(next)?;
     snapshot.state = machine.state();
     Ok(())
+}
+
+fn audio_language_item_missing() -> CoreError {
+    CoreError::new(
+        ErrorKind::MissingAsset,
+        "The video for this audio language is no longer in the Library",
+        false,
+    )
+}
+
+/// The download that carries a failed audio language on its own. A retryable failure
+/// waits and retries like any download; a permanent one is listed as failed.
+fn audio_language_follow_up(
+    item: &DownloadWorkItem,
+    asset: crate::DownloadPlanAsset,
+    error: CoreError,
+    now_epoch_ms: u64,
+) -> crate::FollowUpDownload {
+    let (state, retry_at_epoch_ms) = if error.retryable {
+        let delay_ms = u64::try_from(retry_delay(1, 0).as_millis()).unwrap_or(u64::MAX);
+        (
+            DownloadState::RetryWait,
+            Some(now_epoch_ms.saturating_add(delay_ms)),
+        )
+    } else {
+        (DownloadState::Failed, None)
+    };
+    let mut quality = item.plan.quality.clone();
+    quality.estimated_bytes = asset.expected_bytes;
+    crate::FollowUpDownload {
+        snapshot: DurableDownloadSnapshot {
+            job_id: crate::audio_language_job_id(&item.job_id, &asset.asset_id),
+            state,
+            bytes_downloaded: 0,
+            total_bytes: asset.expected_bytes,
+            attempt: 0,
+            retry_at_epoch_ms,
+            last_error: Some(error),
+        },
+        plan: DownloadPlan {
+            source: item.plan.source.clone(),
+            title: item.plan.title.clone(),
+            duration_ms: item.plan.duration_ms,
+            quality,
+            assets: vec![asset],
+        },
+        created_at_epoch_ms: now_epoch_ms,
+    }
 }
 
 fn total_expected_bytes(plan: &DownloadPlan) -> Option<u64> {

@@ -5,11 +5,13 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod follow_ups;
 mod rows;
 mod snapshots;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
 use rows::*;
 
 pub const SCHEMA_VERSION: i64 = 1;
@@ -197,12 +199,26 @@ impl LibraryStore {
     /// Verify the exact durable worker state and promote Library metadata in
     /// the same SQLite write transaction. Concurrent pause/cancel cannot be
     /// undone by a stale completion, nor can it yield a promoted canceled item.
+    #[cfg(test)]
     pub(crate) fn promote_completed_if_unchanged(
         &self,
         job_id: &str,
         item: &LibraryItem,
         previous: &DurableDownloadSnapshot,
         completed: &DurableDownloadSnapshot,
+    ) -> Result<bool, CoreError> {
+        self.promote_completed_with_follow_ups_if_unchanged(job_id, item, previous, completed, &[])
+    }
+
+    /// Promotes a verified item and, in the same transaction, records a download for each
+    /// audio language that failed, so a crash can never lose the record of a failure.
+    pub(crate) fn promote_completed_with_follow_ups_if_unchanged(
+        &self,
+        job_id: &str,
+        item: &LibraryItem,
+        previous: &DurableDownloadSnapshot,
+        completed: &DurableDownloadSnapshot,
+        follow_ups: &[FollowUpDownload],
     ) -> Result<bool, CoreError> {
         if previous.job_id != job_id
             || completed.job_id != job_id
@@ -271,6 +287,9 @@ impl LibraryStore {
             return Ok(false);
         }
         promote_item_transaction(&transaction, job_id, item)?;
+        for follow_up in follow_ups {
+            follow_ups::insert_follow_up(&transaction, follow_up)?;
+        }
         transaction.commit().map_err(db_error)?;
         Ok(true)
     }
