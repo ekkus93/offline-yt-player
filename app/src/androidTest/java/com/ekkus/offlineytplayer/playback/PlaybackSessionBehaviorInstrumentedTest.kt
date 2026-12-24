@@ -225,6 +225,16 @@ class PlaybackSessionBehaviorInstrumentedTest {
             compose.waitForIdle()
             compose.onNodeWithText("Seek fixture").assertIsDisplayed()
             instrumentation.runOnMainSync { assertEquals("Seek fixture", observer.currentMediaItem?.mediaMetadata?.title?.toString()) }
+            // A first open autoplays, so how far playback has moved by now depends on timing.
+            // Wait for that play command to arrive, then hold the player at the start so the
+            // exact position labels below stay true.
+            waitForControllerState(observer) { playWhenReady }
+            instrumentation.runOnMainSync {
+                observer.pause()
+                observer.seekTo(0L)
+            }
+            waitForControllerState(observer) { !playWhenReady && currentPosition == 0L }
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Position 0:00").assertIsDisplayed() }.isSuccess }
             compose.onNodeWithContentDescription("+10s").performClick()
             waitForControllerState(observer) { currentPosition in 9_000L..12_000L }
             compose.waitUntil(5_000) { runCatching { compose.onNodeWithContentDescription("Position 0:10").assertIsDisplayed() }.isSuccess }
