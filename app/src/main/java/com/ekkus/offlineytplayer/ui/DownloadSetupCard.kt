@@ -485,15 +485,13 @@ internal fun AdvancedDownloadOptions(
             )
             if (requiresSeparateAudio && edited.audioOptions.size > 1) {
                 OutlinedButton(
-                    onClick = { edited = edited.copy(selectedAudioFormatId = null) },
+                    onClick = { edited = edited.withAudioFormat(null) },
                     modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                 ) { Text("Select automatic audio") }
                 edited.audioOptions.forEach { label ->
                     OutlinedButton(
                         onClick = {
-                            edited = edited.copy(
-                                selectedAudioFormatId = edited.audioFormatIdsByLabel[label],
-                            )
+                            edited = edited.withAudioFormat(edited.audioFormatIdsByLabel[label])
                         },
                         modifier = Modifier.fillMaxWidth().sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
                     ) { Text("Select ${AddWorkflowPolicy.displayLabel(label)}") }

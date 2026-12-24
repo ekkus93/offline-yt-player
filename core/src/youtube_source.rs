@@ -441,24 +441,14 @@ fn plan_download_assets_from_fresh_media(
                         false,
                     )
                 })?,
-            None => fresh
-                .formats
-                .iter()
-                // The original audio is always the item's audio (ADR 0008); a dub is
-                // only ever an extra track, even when its stream has a higher bitrate.
-                .filter(|format| {
-                    format.role == StreamRole::AudioOnly
-                        && format.compatible_direct_play
-                        && crate::is_original_audio(format)
-                })
-                .max_by_key(|format| (format.bitrate_bps.unwrap_or(0), format.format_id.clone()))
-                .ok_or_else(|| {
-                    CoreError::new(
-                        ErrorKind::NoCompatibleFormat,
-                        "No compatible YouTube audio stream accompanies this video",
-                        false,
-                    )
-                })?,
+            // The original audio is always the item's audio (ADR 0008).
+            None => crate::default_original_audio(&fresh.formats).ok_or_else(|| {
+                CoreError::new(
+                    ErrorKind::NoCompatibleFormat,
+                    "No compatible YouTube audio stream accompanies this video",
+                    false,
+                )
+            })?,
         };
         let audio_stream = extracted
             .streams

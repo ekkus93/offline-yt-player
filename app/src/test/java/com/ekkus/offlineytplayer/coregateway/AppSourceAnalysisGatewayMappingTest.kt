@@ -89,6 +89,27 @@ class AppSourceAnalysisGatewayMappingTest {
         readRequiredSourceStringList(ContainerRecord(listOf("mp4", 7)), "containerOptions")
     }
 
+    private data class ChoiceRecord(
+        val formatId: String,
+        val label: String,
+        val container: String,
+        val bitrateBps: ULong?,
+        val estimatedBytes: ULong?,
+        val isDefault: Boolean,
+    )
+
+    @Test
+    fun audioChoiceKeepsItsSizeAndDefaultFlag() {
+        assertEquals(
+            CoreSourceAudioChoice("140", "128 kbps", "m4a", 128_000, estimatedBytes = 4_000, isDefault = true),
+            mapSourceAudioChoice(ChoiceRecord("140", "128 kbps", "m4a", 128_000UL, 4_000UL, true)),
+        )
+        assertEquals(
+            CoreSourceAudioChoice("139", "48 kbps", "m4a", null),
+            mapSourceAudioChoice(ChoiceRecord("139", "48 kbps", "m4a", null, null, false)),
+        )
+    }
+
     private data class TrackRecord(
         val trackId: String,
         val language: String,

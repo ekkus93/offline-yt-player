@@ -33,6 +33,13 @@ pub struct FfiAudioChoice {
     pub label: String,
     pub container: String,
     pub bitrate_bps: Option<u64>,
+    /// Download size of this audio stream, where the source states it. It is not part of a
+    /// quality's `estimated_bytes`, which is the video file alone when the audio is separate.
+    #[uniffi(default = None)]
+    pub estimated_bytes: Option<u64>,
+    /// True for the stream downloaded when the user picks no audio format.
+    #[uniffi(default = false)]
+    pub is_default: bool,
 }
 
 /// One audio language a source offers (ADR 0008). The original comes first.
@@ -268,6 +275,7 @@ impl FfiCancellationToken {
 
 impl From<&MediaInfo> for FfiMediaSummary {
     fn from(value: &MediaInfo) -> Self {
+        let default_audio = crate::default_original_audio(&value.formats);
         Self {
             source: FfiSourceIdentity {
                 provider: value.source.provider.clone(),
@@ -313,6 +321,9 @@ impl From<&MediaInfo> for FfiMediaSummary {
                         ),
                     container: format.container.clone(),
                     bitrate_bps: format.bitrate_bps,
+                    estimated_bytes: format.content_length,
+                    is_default: default_audio
+                        .is_some_and(|audio| audio.format_id == format.format_id),
                 })
                 .collect(),
             container_options: {
@@ -704,6 +715,8 @@ mod tests {
             .map(|option| option.format_id.as_str())
             .collect();
         assert_eq!(formats, vec!["140"]);
+        assert_eq!(converted.audio_options[0].estimated_bytes, Some(4_000));
+        assert!(converted.audio_options[0].is_default);
     }
 
     #[test]
@@ -743,6 +756,12 @@ mod tests {
         assert_eq!(converted.audio_options.len(), 2);
         assert_eq!(converted.audio_options[0].format_id, "format-a");
         assert_eq!(converted.audio_options[1].format_id, "format-b");
+        // A single-track source has no language list, so the choices carry the sizes; an
+        // unstated size stays unstated. Equal bitrates default to the last format id.
+        assert!(converted.audio_tracks.is_empty());
+        assert_eq!(converted.audio_options[0].estimated_bytes, None);
+        assert!(!converted.audio_options[0].is_default);
+        assert!(converted.audio_options[1].is_default);
         assert_eq!(
             converted.audio_options[0].label,
             converted.audio_options[1].label

@@ -24,6 +24,22 @@ pub fn is_original_audio(format: &MediaFormat) -> bool {
         .is_none_or(|track| track.is_original)
 }
 
+/// The stream planned as the item's audio when the user picks no audio format: the
+/// highest-bitrate playable stream of the original. The download plan and the size the app
+/// shows before downloading both use it.
+#[must_use]
+pub fn default_original_audio(formats: &[MediaFormat]) -> Option<&MediaFormat> {
+    formats
+        .iter()
+        // A dub is only ever an extra track, even when its stream has a higher bitrate.
+        .filter(|format| {
+            format.role == StreamRole::AudioOnly
+                && format.compatible_direct_play
+                && is_original_audio(format)
+        })
+        .max_by_key(|format| (format.bitrate_bps.unwrap_or(0), &format.format_id))
+}
+
 /// The audio languages a source offers, original first. Empty when the source has a single
 /// audio track, so the app shows no language choice for it.
 #[must_use]
@@ -228,6 +244,24 @@ mod tests {
         );
         assert!(!is_original_audio(&media.formats[0]));
         assert!(is_original_audio(&media.formats[4]));
+    }
+
+    #[test]
+    fn the_default_audio_is_the_best_playable_stream_of_the_original() {
+        let mut unplayable = audio("999", None, 512_000, 1);
+        unplayable.compatible_direct_play = false;
+        let formats = [
+            audio("140", Some(("ko.2", "Korean", true)), 128_000, 330),
+            audio("251", Some(("ko.2", "Korean", true)), 128_000, 340),
+            audio("139", Some(("ko.2", "Korean", true)), 48_000, 100),
+            audio("141@fr.4", Some(("fr.4", "French", false)), 256_000, 900),
+            unplayable,
+        ];
+        assert_eq!(
+            default_original_audio(&formats).map(|format| format.format_id.as_str()),
+            Some("251")
+        );
+        assert_eq!(default_original_audio(&formats[3..]), None);
     }
 
     #[test]

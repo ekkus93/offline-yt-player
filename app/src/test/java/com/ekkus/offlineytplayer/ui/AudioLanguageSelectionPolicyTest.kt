@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import java.util.Locale
@@ -33,6 +34,72 @@ class AudioLanguagePolicyTest {
         defaultQuality = "1080p",
         subtitleDefault = "None",
     )
+
+    private fun setupWithFormats(
+        vararg formats: CoreSourceAudioChoice,
+        tracks: List<CoreSourceAudioTrack> = emptyList(),
+    ) = downloadSetupFor(
+        CoreSourceAnalysis(
+            sourceUrl = "https://youtu.be/abc",
+            title = "Harbor Sunrise",
+            durationMs = null,
+            thumbnailUrl = null,
+            qualityLabel = "1080p",
+            estimatedBytes = null,
+            qualityOptions = listOf(
+                CoreSourceQualityChoice("1080p", 1_000, choiceId = "q1080", separateAudio = true),
+                CoreSourceQualityChoice("360p", 300, choiceId = "q360"),
+            ),
+            audioOptions = formats.toList(),
+            audioTracks = tracks,
+        ),
+        defaultQuality = "1080p",
+        subtitleDefault = "None",
+    )
+
+    private fun format(id: String, bytes: Long?, isDefault: Boolean = false) =
+        CoreSourceAudioChoice(id, id, "m4a", 128_000, estimatedBytes = bytes, isDefault = isDefault)
+
+    @Test
+    fun aSingleTrackSourceAddsItsDefaultAudioToASeparateAudioQualityOnly() {
+        val setup = setupWithFormats(format("low", 100), format("high", 400, isDefault = true))
+
+        assertEquals(1_400L, setup.estimatedBytesWithExtraAudio())
+        assertEquals("1.4 KB", setup.estimatedSizeLabel)
+        assertEquals("300 bytes", setupWithQuality(setup, "360p").estimatedSizeLabel)
+    }
+
+    @Test
+    fun aChosenAudioFormatIsCountedInsteadOfTheDefault() {
+        val setup = setupWithFormats(format("low", 100), format("high", 400, isDefault = true))
+
+        assertEquals(1_100L, setup.withAudioFormat("low").estimatedBytesWithExtraAudio())
+        assertEquals("1.1 KB", setup.withAudioFormat("low").estimatedSizeLabel)
+        assertEquals("1.4 KB", setup.withAudioFormat("low").withAudioFormat(null).estimatedSizeLabel)
+    }
+
+    @Test
+    fun withSeveralTracksTheChosenFormatAndTheExtraLanguagesAreBothCounted() {
+        val setup = setupWithFormats(
+            format("low", 100),
+            format("high", 400, isDefault = true),
+            tracks = listOf(korean.copy(estimatedBytes = 400), english),
+        ).withExtraAudioTracks(listOf("en.4"))
+
+        assertEquals(1_448L, setup.estimatedBytesWithExtraAudio())
+        assertEquals(1_148L, setup.withAudioFormat("low").estimatedBytesWithExtraAudio())
+    }
+
+    @Test
+    fun anUnstatedAudioSizeMakesTheSeparateAudioTotalUnknown() {
+        val setup = setupWithFormats(format("low", 100), format("high", null, isDefault = true))
+
+        assertEquals("Size unavailable", setup.estimatedSizeLabel)
+        assertEquals("1.1 KB", setup.withAudioFormat("low").estimatedSizeLabel)
+        assertEquals("300 bytes", setupWithQuality(setup, "360p").estimatedSizeLabel)
+        // No format and no language list: the audio's size is not stated at all.
+        assertEquals("Size unavailable", setupWithFormats().estimatedSizeLabel)
+    }
 
     @Test
     fun nothingExtraIsSelectedByDefault() {

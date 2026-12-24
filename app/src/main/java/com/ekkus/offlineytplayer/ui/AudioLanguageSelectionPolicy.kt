@@ -92,14 +92,20 @@ internal fun DownloadSetupState.estimatedBytesWithExtraAudio(): Long? = addSizes
 )
 
 /**
- * The quality's size is the video file alone when the audio is separate. The core states the
- * original audio's size only in the language list, which is empty for a source with one audio
- * track; such a source adds nothing here.
+ * The quality's size is the video file alone when the audio is separate, so this adds the
+ * original audio format that will be downloaded. The language list's size stands in only when
+ * the analysis names no format; null when the size is unstated.
  */
 private fun DownloadSetupState.separateOriginalAudioBytes(): Long? {
-    if (qualitySeparateAudioByLabel[qualityLabel] != true || audioTracks.isEmpty()) return 0L
+    if (qualitySeparateAudioByLabel[qualityLabel] != true) return 0L
+    val formatId = selectedAudioFormatId ?: defaultAudioFormatId
+    if (formatId != null) return audioEstimatedBytesByFormatId[formatId]
     return audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes
 }
+
+/** Picks a format of the original audio; null returns to the automatic one. */
+internal fun DownloadSetupState.withAudioFormat(formatId: String?): DownloadSetupState =
+    copy(selectedAudioFormatId = formatId).withEstimatedSizeLabel()
 
 /** Rewrites the size line; call after anything that changes what would be downloaded. */
 internal fun DownloadSetupState.withEstimatedSizeLabel(): DownloadSetupState = copy(
