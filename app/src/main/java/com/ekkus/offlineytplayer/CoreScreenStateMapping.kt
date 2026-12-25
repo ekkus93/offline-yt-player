@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.ekkus.offlineytplayer.coregateway.StartupReconciliationGate
+import com.ekkus.offlineytplayer.coregateway.CoreAudioInventoryTrack
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
@@ -68,8 +69,9 @@ internal fun AppCoreGateway.readInitialLibraryStateSafely(
     query: String?,
     libraryRoot: File,
     assets: CoreGatewayResult<List<CoreLibraryPlaybackAsset>>?,
+    audioInventory: CoreGatewayResult<Map<String, List<CoreAudioInventoryTrack>>>? = null,
 ): LibraryScreenState = runCatching {
-    listLibrary(query).toLibraryScreenState(libraryRoot, assets)
+    listLibrary(query).toLibraryScreenState(libraryRoot, assets, audioInventory)
 }.getOrElse { LibraryScreenState.Failed("Library repository data is unavailable.") }
 
 internal fun AppCoreGateway.readInitialDownloadsStateSafely(
@@ -81,6 +83,8 @@ internal fun AppCoreGateway.readInitialDownloadsStateSafely(
 internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
     libraryRoot: File,
     playbackAssets: CoreGatewayResult<List<CoreLibraryPlaybackAsset>>? = null,
+    /** An unread inventory only withholds the extra languages, never the Library. */
+    audioInventory: CoreGatewayResult<Map<String, List<CoreAudioInventoryTrack>>>? = null,
 ): LibraryScreenState {
     error?.let { return LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message)) }
     // A missing, failed, or malformed playback-gateway result is not an empty library.
@@ -98,8 +102,10 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
         return LibraryScreenState.Failed("Library identity metadata is invalid.")
     }
     val playbackByItemId = availablePlaybackAssets.associateBy { it.itemId }
+    val inventory = audioInventory?.takeIf { it.error == null }?.value
     return LibraryScreenState.Ready(libraryItems.map { item ->
         val playback = playbackByItemId[item.itemId]
+        val audio = inventory?.let { it[item.itemId].orEmpty() }
         LibraryRowModel(
             id = item.itemId,
             title = SourceMetadataPolicy.title(item.displayTitle),
@@ -117,7 +123,8 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
                 )
             },
             resumePositionMs = item.playbackPositionMs,
-            storedAudio = playback?.takeIf { it.playable }?.storedAudioLanguages(libraryRoot) ?: StoredAudioLanguages(),
+            storedAudio = playback?.takeIf { it.playable }?.storedAudioLanguages(libraryRoot, audio.orEmpty()) ?: StoredAudioLanguages(),
+            audioInventory = audio,
             durationMs = item.durationMs,
             // An invalid or missing thumbnail only drops the artwork, never the whole library.
             thumbnailPath = playback?.thumbnailRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) },

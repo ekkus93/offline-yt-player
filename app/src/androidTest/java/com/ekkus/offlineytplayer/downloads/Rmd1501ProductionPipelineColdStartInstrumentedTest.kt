@@ -135,6 +135,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
             delegate = planningControl,
             scheduler = AndroidDownloadExecutionScheduler(context),
             settingsSnapshot = { AppSettingsSnapshot() },
+            libraryRoot = context.filesDir.absolutePath,
         )
         // This seed phase qualifies loopback transfer through the real Android
         // scheduler, foreground service and generated core worker. A software

@@ -270,6 +270,9 @@ class MainActivity : ComponentActivity() {
             val initialPlaybackAssets = if (startupFailure == null) {
                 runCatching { playback.getOrNull()?.listPlaybackAssets() }.getOrNull()
             } else null
+            val initialAudio = if (startupFailure == null) {
+                runCatching { playback.getOrNull()?.listAudioInventory(libraryRoot.absolutePath) }.getOrNull()
+            } else null
             val initialTitles = if (startupFailure == null) {
                 runCatching { presentations.getOrThrow().titlesByJobId() }
             } else {
@@ -278,7 +281,7 @@ class MainActivity : ComponentActivity() {
             val initialLibrary = when {
                 core.isFailure -> LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
                 startupFailure != null -> LibraryScreenState.Failed(startupFailure.startupReconciliationDiagnostic())
-                else -> openedCore!!.readInitialLibraryStateSafely(uiState.libraryQuery, libraryRoot, initialPlaybackAssets)
+                else -> openedCore!!.readInitialLibraryStateSafely(uiState.libraryQuery, libraryRoot, initialPlaybackAssets, initialAudio)
             }
             val initialDownloads = when {
                 core.isFailure -> DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
@@ -304,6 +307,7 @@ class MainActivity : ComponentActivity() {
                         delegate = controlsGateway,
                         scheduler = AndroidDownloadExecutionScheduler(applicationContext),
                         settingsSnapshot = { settingsSnapshot },
+                        libraryRoot = libraryRoot.absolutePath,
                     )
                 }
                 downloadSchedulerStarting = false
@@ -323,9 +327,12 @@ class MainActivity : ComponentActivity() {
                             val token = statePublicationGate.capture()
                             if (token != null) {
                                 val playbackResult = runCatching { libraryPlaybackGateway?.listPlaybackAssets() }.getOrNull()
+                                val audioResult = runCatching {
+                                    libraryPlaybackGateway?.listAudioInventory(libraryRoot.absolutePath)
+                                }.getOrNull()
                                 runOnUiThread {
                                     if (!isDestroyed && statePublicationGate.permits(token)) {
-                                        uiState.libraryState = result.toLibraryScreenState(libraryRoot, playbackResult)
+                                        uiState.libraryState = result.toLibraryScreenState(libraryRoot, playbackResult, audioResult)
                                     }
                                 }
                             }

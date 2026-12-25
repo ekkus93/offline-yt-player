@@ -18,6 +18,7 @@ class SchedulingDownloadControlGatewayExceptionTest {
         }
         val gateway = SchedulingDownloadControlGateway(
             delegate, scheduler, { AppSettingsSnapshot() },
+            libraryRoot = "/library",
         )
 
         val results = listOf(gateway.enqueue("queued"), gateway.resume("paused"), gateway.retry("failed"))

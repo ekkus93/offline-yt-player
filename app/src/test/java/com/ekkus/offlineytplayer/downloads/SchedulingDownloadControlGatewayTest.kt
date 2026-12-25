@@ -18,6 +18,7 @@ class SchedulingDownloadControlGatewayTest {
             delegate = delegate,
             scheduler = scheduler,
             settingsSnapshot = { AppSettingsSnapshot(wifiOnlyDownloads = true) },
+            libraryRoot = "/library",
         )
 
         val result = gateway.enqueue("job-1")
@@ -36,6 +37,7 @@ class SchedulingDownloadControlGatewayTest {
             delegate = delegate,
             scheduler = scheduler,
             settingsSnapshot = { AppSettingsSnapshot() },
+            libraryRoot = "/library",
         )
 
         val result = gateway.enqueue("job-choice", "audio-only")
@@ -54,6 +56,7 @@ class SchedulingDownloadControlGatewayTest {
             delegate = delegate,
             scheduler = scheduler,
             settingsSnapshot = { AppSettingsSnapshot(wifiOnlyDownloads = false) },
+            libraryRoot = "/library",
         )
 
         val result = gateway.enqueue("job-2")
@@ -78,6 +81,7 @@ class SchedulingDownloadControlGatewayTest {
             delegate = delegate,
             scheduler = scheduler,
             settingsSnapshot = { AppSettingsSnapshot() },
+            libraryRoot = "/library",
         )
 
         assertEquals("scheduler_rejected", gateway.resume("queued-job").error?.kind)
@@ -98,6 +102,7 @@ class SchedulingDownloadControlGatewayTest {
             delegate = delegate,
             scheduler = scheduler,
             settingsSnapshot = { AppSettingsSnapshot() },
+            libraryRoot = "/library",
         )
 
         assertEquals(CoreGatewayResult(value = false, error = null), gateway.resume("missing-plan"))

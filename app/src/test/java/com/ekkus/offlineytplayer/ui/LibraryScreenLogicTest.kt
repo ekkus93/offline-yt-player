@@ -9,6 +9,9 @@ import com.ekkus.offlineytplayer.playback.InMemoryAudioNameMemory
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.resilience.RecoveryUiAction
+import com.ekkus.offlineytplayer.coregateway.CoreAudioFileState
+import com.ekkus.offlineytplayer.coregateway.CoreAudioInventoryTrack
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,6 +36,61 @@ class LibraryScreenLogicTest {
         resume: Long = 0,
         duration: Long? = null,
     ) = LibraryRowModel(id, title, detail, completed, videoPath, resumePositionMs = resume, durationMs = duration)
+
+    @Test
+    fun aStoredLanguageIsListedInEveryStateAndNeverOfferedAsNew() {
+        fun track(id: String, state: CoreAudioFileState, download: CoreDownloadState? = null, error: String? = null) =
+            CoreAudioInventoryTrack(id, "fr", "French $id", state, 1_000, "job-$id".takeIf { download != null }, download, error)
+        val row = LibraryRowModel(
+            id = "one",
+            title = "Video",
+            detail = "",
+            audioInventory = listOf(
+                track("missing", CoreAudioFileState.Missing),
+                track("damaged", CoreAudioFileState.Damaged),
+                track("locked", CoreAudioFileState.Inaccessible),
+                track("linked", CoreAudioFileState.UnsafePath),
+                track("queued", CoreAudioFileState.Missing, CoreDownloadState.QUEUED),
+                track("failed", CoreAudioFileState.NotSaved, CoreDownloadState.FAILED, "No space left on device"),
+                track("present", CoreAudioFileState.Present),
+            ),
+        )
+        val offered = row.audioInventory!!.map { CoreSourceAudioTrack(it.trackId, "fr", it.displayName!!, false, null) }
+
+        val rows = libraryAudioRows(row, null, offered).drop(1)
+
+        assertEquals(
+            listOf(
+                AudioRowStatus.Missing, AudioRowStatus.Damaged, AudioRowStatus.Inaccessible, AudioRowStatus.Unsafe,
+                AudioRowStatus.Downloading, AudioRowStatus.Failed, AudioRowStatus.Saved,
+            ),
+            rows.map(::audioRowStatus),
+        )
+        assertEquals(listOf("Repair", "Repair", null, null, null, "Retry", null), rows.map { audioRowFetchLabel(it, true) })
+        assertEquals(listOf(true, true, false, false, false, false, false), rows.map(::audioRowRemovable))
+        assertEquals(List(7) { null }, rows.map { audioRowFetchLabel(it, false) })
+        assertEquals("File is missing. Repair it or remove it.", libraryAudioDetail(rows[0]))
+        assertEquals(
+            "File is damaged. The video no longer offers this language, so it can only be removed.",
+            libraryAudioDetail(rows[1], offeredNow = false),
+        )
+        assertEquals("Waiting to download. See Downloads.", libraryAudioDetail(rows[4]))
+        assertEquals("Download failed: not enough storage space. Free some space, then try again.", libraryAudioDetail(rows[5]))
+        assertEquals(
+            "Remove French missing from this video? Its file is already missing.",
+            libraryAudioRemovalQuestion(listOf(rows[0])),
+        )
+        assertEquals("Remove French present from this phone? Frees 1.0 KB.", libraryAudioRemovalQuestion(listOf(rows[6])))
+    }
+
+    @Test
+    fun nothingIsOfferedWhileTheStoredLanguagesCannotBeRead() {
+        val row = LibraryRowModel(id = "one", title = "Video", detail = "", audioInventory = null)
+
+        val rows = libraryAudioRows(row, null, listOf(CoreSourceAudioTrack("fr.1", "fr", "French", false, null)))
+
+        assertEquals(listOf(AudioTrackKey.Original), rows.map { it.key })
+    }
 
     @Test
     fun continueWatchingPicksFirstPartlyWatchedPlayableItem() {

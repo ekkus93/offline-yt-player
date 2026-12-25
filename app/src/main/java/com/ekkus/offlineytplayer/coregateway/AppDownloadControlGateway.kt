@@ -34,6 +34,16 @@ interface AppDownloadControlGateway : Closeable {
             value = null,
             error = CoreGatewayError("unsupported", "Adding audio languages is unavailable", false),
         )
+
+    /**
+     * Fetches a language again with fresh links: a stored one whose file is missing or damaged,
+     * or one whose download failed or was canceled. Returns as [addAudioLanguage] does.
+     */
+    fun repairAudioLanguage(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> =
+        CoreGatewayResult(
+            value = null,
+            error = CoreGatewayError("unsupported", "Repairing audio languages is unavailable", false),
+        )
 }
 
 class GeneratedUniffiDownloadControlGateway private constructor(
@@ -94,6 +104,19 @@ class GeneratedUniffiDownloadControlGateway private constructor(
     override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
         checkNotMainThread()
         val result = callFfi("addAudioLanguage", itemId, trackId)
+        return CoreGatewayResult(
+            value = readNullable(result, "jobId", "job_id") as String?,
+            error = readError(result),
+        )
+    }
+
+    override fun repairAudioLanguage(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+    ): CoreGatewayResult<String> {
+        checkNotMainThread()
+        val result = callFfi("repairAudioLanguage", libraryRoot, itemId, trackId)
         return CoreGatewayResult(
             value = readNullable(result, "jobId", "job_id") as String?,
             error = readError(result),
@@ -168,6 +191,8 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     val addedAudioLanguages = mutableListOf<Pair<String, String>>()
     val audioLanguageDownloads = mutableMapOf<String, CoreAudioLanguageDownload>()
     var addAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
+    val repairedAudioLanguages = mutableListOf<Triple<String, String, String>>()
+    var repairAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
 
     override fun enqueue(jobId: String): CoreGatewayResult<Boolean> {
         enqueuedJobIds += jobId
@@ -213,6 +238,11 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
         addedAudioLanguages += itemId to trackId
         return addAudioLanguageResult
+    }
+
+    override fun repairAudioLanguage(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> {
+        repairedAudioLanguages += Triple(libraryRoot, itemId, trackId)
+        return repairAudioLanguageResult
     }
 
     override fun close() = Unit

@@ -10,6 +10,7 @@ internal class SchedulingDownloadControlGateway(
     private val delegate: AppDownloadControlGateway,
     private val scheduler: DownloadExecutionScheduler,
     private val settingsSnapshot: () -> AppSettingsSnapshot,
+    private val libraryRoot: String,
 ) : AppDownloadControlGateway {
     override fun enqueue(jobId: String): CoreGatewayResult<Boolean> = enqueue(jobId, null)
 
@@ -70,18 +71,24 @@ internal class SchedulingDownloadControlGateway(
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = delegate.cancel(jobId)
 
     override fun retry(jobId: String): CoreGatewayResult<Boolean> {
-        // Plain retry reuses the old links, which may have expired; adding the language
-        // again resolves fresh ones and replaces the failed download (ADR 0008).
+        // Plain retry reuses the old links, which may have expired; repairing the language
+        // resolves fresh ones and replaces the failed download, also for a stored language
+        // whose file is being fetched again (ADR 0008).
         val language = delegate.audioLanguageDownload(jobId)
             ?: return scheduleAfterMutation(jobId, delegate.retry(jobId))
-        val added = addAudioLanguage(language.itemId, language.trackId)
+        val added = repairAudioLanguage(libraryRoot, language.itemId, language.trackId)
         return CoreGatewayResult(value = added.error == null && added.value != null, error = added.error)
     }
 
     override fun audioLanguageDownload(jobId: String) = delegate.audioLanguageDownload(jobId)
 
-    override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> {
-        val added = delegate.addAudioLanguage(itemId, trackId)
+    override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> =
+        scheduleLanguage(delegate.addAudioLanguage(itemId, trackId))
+
+    override fun repairAudioLanguage(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> =
+        scheduleLanguage(delegate.repairAudioLanguage(libraryRoot, itemId, trackId))
+
+    private fun scheduleLanguage(added: CoreGatewayResult<String>): CoreGatewayResult<String> {
         val jobId = added.value
         if (added.error != null || jobId == null) return added
         val scheduled = scheduleAfterMutation(jobId, CoreGatewayResult(value = true, error = null))

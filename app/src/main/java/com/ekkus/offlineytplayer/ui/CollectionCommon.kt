@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import com.ekkus.offlineytplayer.coregateway.CoreAudioInventoryTrack
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryMutationGateway
@@ -120,6 +121,8 @@ internal data class LibraryRowModel(
     val totalBytes: Long? = null,
     val quality: String? = null,
     val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
+    /** Every extra language stored or downloading, playable or not; null when it could not be read. */
+    val audioInventory: List<CoreAudioInventoryTrack>? = emptyList(),
 )
 
 internal data class DownloadRowModel(

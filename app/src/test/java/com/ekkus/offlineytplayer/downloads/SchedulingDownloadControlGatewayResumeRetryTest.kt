@@ -14,6 +14,7 @@ class SchedulingDownloadControlGatewayResumeRetryTest {
         val scheduler = RecordingScheduler(true)
         val gateway = SchedulingDownloadControlGateway(
             delegate, scheduler, { AppSettingsSnapshot(wifiOnlyDownloads = true) },
+            libraryRoot = "/library",
         )
         assertTrue(gateway.resume("paused-job").value == true)
         assertTrue(gateway.retry("failed-job").value == true)
@@ -30,6 +31,7 @@ class SchedulingDownloadControlGatewayResumeRetryTest {
         val scheduler = RecordingScheduler(false)
         val gateway = SchedulingDownloadControlGateway(
             FakeDownloadControlGateway(), scheduler, { AppSettingsSnapshot(wifiOnlyDownloads = false) },
+            libraryRoot = "/library",
         )
         val result = gateway.resume("paused-job")
         assertFalse(result.value ?: true)
@@ -48,6 +50,7 @@ class SchedulingDownloadControlGatewayResumeRetryTest {
         val scheduler = RecordingScheduler(true)
         val gateway = SchedulingDownloadControlGateway(
             delegate, scheduler, { AppSettingsSnapshot() },
+            libraryRoot = "/library",
         )
         assertFalse(gateway.resume("paused-job").value ?: true)
         assertFalse(gateway.retry("failed-job").value ?: true)

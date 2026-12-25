@@ -30,6 +30,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -150,6 +151,59 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
             awaitSampleRate(GermanSampleRate)
         }
+    }
+
+    /**
+     * A language file deleted outside the app (ADR 0008). The source no longer offers French, so
+     * the stale record can only be removed, which needs an explicit confirmation.
+     */
+    @Test
+    fun aDeletedLanguageFileIsShownAsMissingAndItsStaleRecordCanBeRemoved() {
+        val item = "audio-languages-missing"
+        seedDownload(item, item, listOf(video(item), original(item), french(item), german(item)))
+        openApp().use { awaitCompleted(item) }
+        assertTrue(File(itemDirectory(item), "audio/fr.1.m4a").delete())
+
+        openApp().use {
+            openAudioLanguages("English, German")
+            compose.waitUntil(15_000) {
+                exists(hasText("File is missing. The video no longer offers this language, so it can only be removed."))
+            }
+            // Never a new language to add, and the healthy ones are as before.
+            compose.onNode(isToggleable() and hasText("French")).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Repair French audio").assertDoesNotExist()
+            row("English").assertIsOn().assertIsNotEnabled()
+            row("German").assertIsOn().assertIsEnabled()
+            assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
+            assertEquals(listOf("audio", "audio:de:de.1", "audio:fr:fr.1", "video"), assetIds(item))
+
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            playOriginalThen("German", GermanSampleRate)
+        }
+
+        openApp().use {
+            openAudioLanguages("English, German")
+            compose.onNodeWithContentDescription("Remove French audio").performClick()
+            compose.onNodeWithText("Remove French from this video? Its file is already missing.").assertIsDisplayed()
+            compose.onNodeWithText("Cancel removal").performClick()
+            assertEquals(listOf("audio", "audio:de:de.1", "audio:fr:fr.1", "video"), assetIds(item))
+
+            compose.onNodeWithContentDescription("Remove French audio").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
+            awaitText("English, German")
+            compose.waitUntil(15_000) { assetIds(item) == listOf("audio", "audio:de:de.1", "video") }
+            assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
+            assertEquals(emptyList<String>(), downloads().map { it.first }.filter { it.startsWith("audio:") })
+        }
+    }
+
+    private fun playOriginalThen(language: String, sampleRate: Int) {
+        compose.onNode(hasClickAction() and (hasText("Play") or hasText("Continue at", substring = true))).performClick()
+        compose.waitUntil(10_000) { exists(hasContentDescription("Audio: English")) }
+        awaitSampleRate(OriginalSampleRate)
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.onNodeWithContentDescription("Audio: $language").assertIsDisplayed()
+        awaitSampleRate(sampleRate)
     }
 
     /**

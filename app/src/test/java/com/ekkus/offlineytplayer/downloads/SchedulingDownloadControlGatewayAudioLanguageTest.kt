@@ -24,13 +24,16 @@ class SchedulingDownloadControlGatewayAudioLanguageTest {
             }
         },
         settingsSnapshot = { AppSettingsSnapshot(wifiOnlyDownloads = true) },
+        libraryRoot = "/library",
     )
 
     @Test
-    fun retryingAFailedLanguageAddsItAgainAndSchedulesTheReturnedDownload() {
+    fun retryingAFailedLanguageRepairsItAndSchedulesTheReturnedDownload() {
         assertEquals(CoreGatewayResult(value = true, error = null), gateway.retry("failed-language"))
 
-        assertEquals(listOf("item" to "fr.4"), delegate.addedAudioLanguages)
+        // Adding refuses a language the video already records, so retry goes through repair.
+        assertEquals(listOf(Triple("/library", "item", "fr.4")), delegate.repairedAudioLanguages)
+        assertEquals(emptyList<Pair<String, String>>(), delegate.addedAudioLanguages)
         assertEquals(emptyList<String>(), delegate.retriedJobIds)
         assertEquals(listOf("language-job"), scheduled.map { it.queueItemId })
         assertEquals(DownloadNetworkPreference.WifiOnly, scheduled.single().networkPreference)
@@ -46,12 +49,12 @@ class SchedulingDownloadControlGatewayAudioLanguageTest {
     }
 
     @Test
-    fun aRefusedOrEmptyAddSchedulesNothing() {
+    fun aRefusedOrEmptyRepairSchedulesNothing() {
         val error = CoreGatewayError("NETWORK_UNAVAILABLE", "offline", true)
-        delegate.addAudioLanguageResult = CoreGatewayResult(value = null, error = error)
+        delegate.repairAudioLanguageResult = CoreGatewayResult(value = null, error = error)
         assertEquals(CoreGatewayResult(value = false, error = error), gateway.retry("failed-language"))
 
-        delegate.addAudioLanguageResult = CoreGatewayResult(value = null, error = null)
+        delegate.repairAudioLanguageResult = CoreGatewayResult(value = null, error = null)
         assertEquals(CoreGatewayResult(value = false, error = null), gateway.retry("failed-language"))
 
         assertEquals(emptyList<DownloadScheduleRequest>(), scheduled)
@@ -62,6 +65,13 @@ class SchedulingDownloadControlGatewayAudioLanguageTest {
         accept = false
 
         assertEquals("scheduler_rejected", gateway.addAudioLanguage("item", "fr.4").error?.kind)
+    }
+
+    @Test
+    fun aSchedulerRejectionOfARepairIsReported() {
+        accept = false
+
+        assertEquals("scheduler_rejected", gateway.repairAudioLanguage("/library", "item", "fr.4").error?.kind)
     }
 
     @Test

@@ -37,8 +37,46 @@ data class CoreLibraryPlaybackAsset(
     val selectedAudioTrackId: String? = null,
 )
 
+/** What is wrong, if anything, with the file of a stored extra audio language. */
+enum class CoreAudioFileState {
+    Present,
+    Missing,
+    Damaged,
+    /** Could not be checked. No proof that the file is gone. */
+    Inaccessible,
+    UnsafePath,
+
+    /** Nothing is stored; only a download of this language exists. */
+    NotSaved,
+}
+
+/**
+ * One extra audio language an item stores or is downloading, whatever state its file is in.
+ * It has no path: the files that are safe to play come from [CoreLibraryPlaybackAsset].
+ */
+data class CoreAudioInventoryTrack(
+    val trackId: String,
+    val language: String,
+    val displayName: String? = null,
+    val fileState: CoreAudioFileState,
+    val sizeBytes: Long? = null,
+    val downloadJobId: String? = null,
+    val downloadState: CoreDownloadState? = null,
+    val downloadError: String? = null,
+)
+
 interface AppLibraryPlaybackGateway : Closeable {
     fun listPlaybackAssets(): CoreGatewayResult<List<CoreLibraryPlaybackAsset>>
+
+    /**
+     * The extra audio languages of every item that has any, by item id. The default reports a
+     * failure, so a gateway without it never claims a file is present or gone.
+     */
+    fun listAudioInventory(libraryRoot: String): CoreGatewayResult<Map<String, List<CoreAudioInventoryTrack>>> =
+        CoreGatewayResult(
+            value = null,
+            error = CoreGatewayError("unsupported", "Saved audio languages could not be checked", false),
+        )
 }
 
 /**
@@ -60,6 +98,24 @@ class GeneratedUniffiLibraryPlaybackGateway private constructor(
         return CoreGatewayResult(
             value = readList(result, "assets").map(::mapPlaybackAsset),
             error = readPlaybackError(result),
+        )
+    }
+
+    override fun listAudioInventory(
+        libraryRoot: String,
+    ): CoreGatewayResult<Map<String, List<CoreAudioInventoryTrack>>> {
+        checkNotMainThread()
+        val result = callFfi("libraryAudioInventory", libraryRoot)
+        val error = readPlaybackError(result)
+        return CoreGatewayResult(
+            value = if (error != null) {
+                null
+            } else {
+                readList(result, "items").associate { item ->
+                    readString(item, "itemId", "item_id") to readList(item, "tracks").map(::mapInventoryTrack)
+                }
+            },
+            error = error,
         )
     }
 
@@ -116,6 +172,25 @@ private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibrar
     audioDisplayName = readNullable(record, "audioDisplayName", "audio_display_name") as String?,
     selectedAudioTrackId = readNullable(record, "selectedAudioTrackId", "selected_audio_track_id") as String?,
 )
+
+private fun mapInventoryTrack(record: Any): CoreAudioInventoryTrack = CoreAudioInventoryTrack(
+    trackId = readString(record, "trackId", "track_id"),
+    language = readString(record, "language"),
+    displayName = readNullable(record, "displayName", "display_name") as String?,
+    fileState = generatedAudioFileState(readRequired(record, "fileState", "file_state").toString()),
+    sizeBytes = (readNullable(record, "sizeBytes", "size_bytes") as Any?)?.let(::generatedNumericAsLong),
+    downloadJobId = readNullable(record, "downloadJobId", "download_job_id") as String?,
+    downloadState = readNullable(record, "downloadState", "download_state")
+        ?.let { CoreDownloadState.fromGeneratedName(it.toString()) },
+    downloadError = readNullable(record, "downloadError", "download_error")?.let { readString(it, "message") },
+)
+
+/** An unknown state is treated as one that could not be checked: never playable, never gone. */
+internal fun generatedAudioFileState(name: String): CoreAudioFileState {
+    val normalized = name.substringAfterLast('.').replace("_", "").lowercase()
+    return CoreAudioFileState.entries.firstOrNull { it.name.lowercase() == normalized }
+        ?: CoreAudioFileState.Inaccessible
+}
 
 private fun mapPlaybackAudioTrack(record: Any): CoreLibraryPlaybackAudioTrack = CoreLibraryPlaybackAudioTrack(
     relativePath = readString(record, "relativePath", "relative_path"),
