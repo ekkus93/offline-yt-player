@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.content.ComponentName
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -10,8 +11,6 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.system.Os
-import android.system.OsConstants
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -38,6 +37,10 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.filters.SdkSuppress
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
@@ -52,13 +55,17 @@ import com.ekkus.offlineytplayer.playback.AudioTrackKey
 import com.ekkus.offlineytplayer.playback.LocalAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
+import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.PlaybackSessionService
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -365,59 +372,91 @@ class ProductionComposeGoldenTest {
         assertGolden("add_audio_languages_long")
     }
 
-    // A language switch falls back to the original when the media fails to load, so missing files
-    // would undo the selection. The video and the chosen language are named pipes nobody writes
-    // to: loading never finishes and never fails, and the player stays where it is.
+    // Real media, so the player loads as it does for a Library video: the length and size show,
+    // and French plays from its own file with no fallback. A second controller on the same
+    // session then pauses it at the start and turns the video track off, which leaves the
+    // pre-roll art in the video area as in the other portrait Player goldens: a decoded frame
+    // on a surface is not in a window capture. Nothing is tapped, so no ripple is drawn.
     @Test
     fun golden_player_audio_languages() {
-        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "golden-audio-languages")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.cacheDir, "golden-audio-languages")
         directory.deleteRecursively()
         check(directory.mkdirs())
-        val video = File(directory, "video.mp4")
-        val french = File(directory, "fr.m4a")
-        listOf(video, french).forEach { Os.mkfifo(it.absolutePath, OsConstants.S_IRUSR or OsConstants.S_IWUSR) }
+        fun media(name: String) = File(directory, name).also { file ->
+            instrumentation.context.assets.open("playback/$name").use { input -> file.outputStream().use { input.copyTo(it) } }
+        }.absolutePath
+        val french = media("lang_aac_32k_20s.m4a")
+        val asset = LocalPlaybackAsset(
+            videoPath = media("lang_video_16x9_20s.mp4"),
+            audioPath = media("lang_original_44k_20s.m4a"),
+            title = "Lisbon walking tour, Alfama at dawn",
+            storedAudio = StoredAudioLanguages(
+                originalLanguage = "pt", originalDisplayName = "Portuguese",
+                extraTracks = listOf(
+                    LocalExtraAudioTrack("en.1", media("lang_long_16k_30s.m4a"), "en", "English"),
+                    LocalExtraAudioTrack("fr.1", french, "fr", "French"),
+                    LocalExtraAudioTrack("de.1", media("lang_opus_20s.webm"), "de", "German"),
+                ),
+            ),
+        )
+        var session: MediaController? = null
         try {
             setGoldenContent {
                 PortraitPlayerScreen(
-                    asset = LocalPlaybackAsset(
-                        videoPath = video.absolutePath,
-                        audioPath = File(directory, "original.m4a").absolutePath,
-                        title = "Lisbon walking tour, Alfama at dawn",
-                        storedAudio = StoredAudioLanguages(
-                            originalLanguage = "pt", originalDisplayName = "Portuguese",
-                            extraTracks = listOf(
-                                LocalExtraAudioTrack("en.1", File(directory, "en.m4a").absolutePath, "en", "English"),
-                                LocalExtraAudioTrack("fr.1", french.absolutePath, "fr", "French"),
-                                LocalExtraAudioTrack("de.1", File(directory, "de.m4a").absolutePath, "de", "German"),
-                            ),
-                        ),
-                    ),
-                    settings = lightSettings, onUpdateSettings = {}, onBack = {},
+                    asset = asset, settings = lightSettings, onUpdateSettings = {}, onBack = {},
                     rememberedAudioLanguageId = AudioTrackKey.Extra("fr.1"),
                     quality = "720p",
                 )
             }
-            // The controls are enabled once the player is connected.
-            compose.waitUntil(10_000) {
-                runCatching { compose.onNodeWithContentDescription("Audio: French").assertIsEnabled() }.isSuccess
+            val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
+            val controller = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
+            session = controller
+            fun <T> onPlayer(read: MediaController.() -> T): T {
+                var value: T? = null
+                instrumentation.runOnMainSync { value = controller.read() }
+                @Suppress("UNCHECKED_CAST")
+                return value as T
             }
+            // The screen has started playing by itself once its own play() has arrived.
+            compose.waitUntil(10_000) {
+                onPlayer { playbackState == Player.STATE_READY && playWhenReady && duration > 0L }
+            }
+            onPlayer {
+                pause()
+                seekTo(0L)
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
+            }
+            compose.waitUntil(10_000) {
+                onPlayer {
+                    playbackState == Player.STATE_READY && !isPlaying && currentPosition == 0L &&
+                        !currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                }
+            }
+            // The screen reads the player every 250 ms.
+            Thread.sleep(1_000)
             settle()
+            assertEquals(french, onPlayer { currentMediaItem?.let(LocalPlaybackPolicy::splitAudioPathFrom) })
             compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Position 0:00").assertIsDisplayed()
+            compose.onNodeWithText("0:20").assertIsDisplayed()
+            compose.onNodeWithText("720p, ", substring = true).assertIsDisplayed()
             assertGolden("player_audio_languages")
         } finally {
-            releaseNamedPipes(video, french)
+            session?.let { controller ->
+                instrumentation.runOnMainSync {
+                    // The session player outlives this screen: give the video track back.
+                    controller.trackSelectionParameters = controller.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                        .build()
+                    controller.release()
+                }
+            }
             directory.deleteRecursively()
         }
-    }
-
-    /** Lets the blocked readers go, after removing the paths so that nothing can block on them again. */
-    private fun releaseNamedPipes(vararg pipes: File) {
-        val writers = pipes.mapNotNull {
-            // Fails when nothing is reading, and then there is nothing to release.
-            runCatching { Os.open(it.absolutePath, OsConstants.O_WRONLY or OsConstants.O_NONBLOCK, 0) }.getOrNull()
-        }
-        pipes.forEach { it.delete() }
-        writers.forEach { Os.close(it) }
     }
 
     private fun setAudioAddContent(tracks: List<CoreSourceAudioTrack>) {
