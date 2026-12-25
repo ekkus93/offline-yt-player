@@ -43,7 +43,15 @@ class AddPresentationTest {
             selectedTrackIds = listOf("es"),
             unavailableReason = null,
         )
-        assertEquals("Original, always kept", AddPresentation.audioTrackDetail(choice.tracks[0]))
+        assertEquals("Original, always kept, 39.0 MB", AddPresentation.audioTrackDetail(choice.tracks[0]))
+        assertEquals(
+            "Original, always kept, size unavailable",
+            AddPresentation.audioTrackDetail(choice.tracks[0].copy(estimatedBytes = null)),
+        )
+        assertEquals(
+            "Original, always kept, inside the video",
+            AddPresentation.audioTrackDetail(choice.tracks[0], insideVideo = true),
+        )
         assertEquals("Español, 39.0 MB", AddPresentation.audioTrackDetail(choice.tracks[1]))
         assertEquals("Deutsch, Size unavailable", AddPresentation.audioTrackDetail(choice.tracks[2]))
         assertEquals("Portuguese, Spanish", AddPresentation.audioValue(choice))

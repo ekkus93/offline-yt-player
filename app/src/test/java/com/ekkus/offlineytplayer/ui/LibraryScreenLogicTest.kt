@@ -203,4 +203,15 @@ class LibraryScreenLogicTest {
         assertEquals(expected, labels(both))
         assertEquals("Spanish (track es.3) is deleted from this phone.", libraryAudioRemovalWarning(both, keys("es.5")))
     }
+
+    @Test
+    fun theOriginalRowStatesItsLockAndItsSizeOrThatItIsUnknown() {
+        val known = libraryAudioRows(withExtras(), details(assets = listOf(sized("audio", 39_000_000))), emptyList()).first()
+        val unknown = libraryAudioRows(withExtras(), null, emptyList()).first()
+
+        assertEquals("Original, always kept, 39.0 MB", libraryAudioDetail(known))
+        assertEquals("Original, always kept, size unknown", libraryAudioDetail(unknown))
+        assertEquals("1 language, 39.0 MB of audio", libraryAudioTotal(listOf(known), keys()))
+        assertEquals("1 language", libraryAudioTotal(listOf(unknown), keys()))
+    }
 }

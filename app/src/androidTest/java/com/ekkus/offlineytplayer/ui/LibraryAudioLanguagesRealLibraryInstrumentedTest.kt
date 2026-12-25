@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
@@ -75,8 +77,8 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             openAudioLanguages("English, German, French")
 
             row("English").assertIsOn().assertIsNotEnabled()
-            compose.onNode(isToggleable() and hasText("Original, always kept"))
-                .assert(hasText("English"))
+            compose.onNode(isToggleable() and hasText("Original, always kept, ${size(OriginalFixture)}"))
+                .assert(hasText("English")).assertIsOn().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
             row("French").assertIsOn().assertIsEnabled().assert(hasText(size(FrenchFixture)))
             row("German").assertIsOn().assertIsEnabled().assert(hasText(size(GermanFixture)))
             assertEquals(listOf(canonicalUrl(item)), analyzed.distinct())
@@ -319,6 +321,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
     }
 
     private companion object {
+        const val OriginalFixture = "lang_original_44k_20s.m4a"
         const val FrenchSampleRate = 32_000
 
         /** Unlike any fixture's size, so the offered row cannot be mistaken for a stored one. */

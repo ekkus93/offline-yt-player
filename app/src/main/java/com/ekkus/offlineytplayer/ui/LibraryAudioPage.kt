@@ -112,7 +112,7 @@ internal fun libraryAudioRows(
 internal fun libraryAudioDetail(row: LibraryAudioRow): String {
     val size = row.bytes?.let(DisplayFormat::bytes)
     return when {
-        row.original -> "Original, always kept"
+        row.original -> "Original, always kept, ${size ?: "size unknown"}"
         size != null -> size
         row.stored -> "On this phone"
         else -> "Size unknown"

@@ -46,10 +46,14 @@ internal object AddPresentation {
         }
     }
 
-    /** The second line of a language row. */
-    fun audioTrackDetail(track: SetupAudioTrack): String {
-        if (track.isOriginal) return "Original, always kept"
-        val size = track.estimatedBytes?.takeIf { it >= 0 }?.let(DisplayFormat::setupBytes) ?: "Size unavailable"
+    /** The second line of a language row. [insideVideo]: the selected quality's video holds the audio. */
+    fun audioTrackDetail(track: SetupAudioTrack, insideVideo: Boolean = false): String {
+        val stated = track.estimatedBytes?.takeIf { it >= 0 }?.let(DisplayFormat::setupBytes)
+        if (track.isOriginal) {
+            val original = if (insideVideo) "inside the video" else stated ?: "size unavailable"
+            return "Original, always kept, $original"
+        }
+        val size = stated ?: "Size unavailable"
         return listOfNotNull(nativeLanguageName(track.language, track.displayName), size).joinToString(", ")
     }
 

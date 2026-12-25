@@ -162,7 +162,7 @@ private fun LanguageRow(choice: AudioLanguageChoice, track: SetupAudioTrack, onT
     ) {
         RowText(
             choice.name(track),
-            AddPresentation.audioTrackDetail(track),
+            AddPresentation.audioTrackDetail(track, insideVideo = choice.unavailableReason != null),
             if (track.isOriginal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             Modifier.weight(1f),
         )

@@ -1,7 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.unit.dp
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
@@ -217,8 +219,9 @@ class ProductionDownloadSetupBehaviorTest {
 
         // Back leaves the previous selection.
         compose.onNodeWithText("Audio languages").performClick()
-        compose.onNodeWithText("Original, always kept").assertIsDisplayed()
-        compose.onNodeWithText("Portuguese").assertIsOn().assertIsNotEnabled()
+        // One node: the name, why it is locked, its size and that it is selected.
+        compose.onNodeWithText("Portuguese").assertIsOn().assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
+            .assert(hasText("Original, always kept, 2.0 MB"))
         compose.onNodeWithText("Spanish").assertIsOff().performClick()
         compose.onNodeWithText("2 languages, 5.0 MB of audio").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back to Add a video").performClick()
@@ -271,7 +274,7 @@ class ProductionDownloadSetupBehaviorTest {
         }
 
         compose.onNodeWithText("Audio languages").performClick()
-        compose.onNodeWithText("Portuguese").assert(hasText("Original, always kept"))
+        compose.onNodeWithText("Portuguese").assert(hasText("Original, always kept, size unavailable"))
         compose.onNodeWithText("Spanish (track es.3)").assertIsOff().performClick()
         compose.onNodeWithText("Spanish (track es.3)").assertIsOn()
         compose.onNodeWithText("Spanish (track es.5)").assertIsOff()
