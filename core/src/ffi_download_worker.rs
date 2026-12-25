@@ -158,7 +158,8 @@ impl FfiDownloadWorkerService {
             &self.library_root,
             DownloadPolicy::default(),
             usize::try_from(max_concurrent_downloads).unwrap_or(usize::MAX),
-        );
+        )
+        .with_source_selector(|url| crate::SourceRegistry::production().select(url));
         let cancel = AtomicBool::new(false);
         let report = worker.execute_ready_with_platform_stop_at(
             &[DownloadWorkItem {

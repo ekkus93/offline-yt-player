@@ -65,6 +65,19 @@ pub trait MediaSource: Send + Sync {
         }
     }
 
+    /// Fresh links for a download queued earlier, after its links stopped working. `media`
+    /// comes from resolving the same item again. For each asset of `previous`, in order:
+    /// the same format or track with a current link, or `None` when it is no longer offered.
+    /// An adapter that needs more than the plan says to find its formats again overrides
+    /// this.
+    fn refresh_download_plan<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        previous: &'a DownloadPlan,
+    ) -> SourceFuture<'a, Vec<Option<DownloadPlanAsset>>> {
+        Box::pin(crate::link_refresh::plan_again(self, media, previous))
+    }
+
     /// The one asset that adds an extra audio language to a video downloaded earlier
     /// (ADR 0008), with a freshly resolved link. `original_container` is that of the stored
     /// original audio, so the added language matches it where the source offers that.

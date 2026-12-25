@@ -27,6 +27,7 @@ pub mod ffi_source;
 pub mod ffi_startup_reconciliation;
 #[cfg(feature = "fixture-sources")]
 mod fixture_dubbed_source;
+mod link_refresh;
 pub mod offline_assets;
 pub mod persistence;
 pub mod playback_position;

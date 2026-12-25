@@ -1,8 +1,9 @@
 use crate::{
     CoreError, CoreEvent, DownloadEngine, DownloadPlan, DownloadPolicy, DownloadState,
     DownloadStateMachine, DurableDownloadSnapshot, DurableStopReason, ErrorKind, LibraryItem,
-    LibraryStore, LocalAsset, PAUSE_POLL_INTERVAL, ProgressCoalescer, TransferMetricEstimator,
-    TransferRequest, bounded_download_concurrency, propagate_durable_stop, retry_delay,
+    LibraryStore, LocalAsset, MediaSource, PAUSE_POLL_INTERVAL, ProgressCoalescer,
+    TransferMetricEstimator, TransferRequest, bounded_download_concurrency, propagate_durable_stop,
+    retry_delay,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -10,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 mod artwork;
+mod refresh;
 mod settlement;
 #[cfg(test)]
 mod tests;
@@ -38,6 +40,7 @@ pub struct DownloadWorker {
     library_root: PathBuf,
     policy: DownloadPolicy,
     max_concurrent: usize,
+    source_selector: Option<refresh::SourceSelector>,
 }
 
 impl DownloadWorker {
@@ -53,6 +56,7 @@ impl DownloadWorker {
             library_root: library_root.into(),
             policy,
             max_concurrent: bounded_download_concurrency(max_concurrent),
+            source_selector: None,
         }
     }
 
@@ -408,7 +412,7 @@ impl DownloadWorker {
         }
         let prior_claim = snapshot.clone();
         transition_snapshot(snapshot, DownloadState::Downloading)?;
-        snapshot.total_bytes = total_expected_bytes(&item.plan);
+        snapshot.total_bytes = total_expected_bytes(&item.plan.assets);
         // Keep the last durable position until this attempt reports progress. Resetting it
         // here left a failed connect showing "Stopped at 0%" while Retry resumed from a
         // retained partial. Asset accounting uses its own counter below.
@@ -445,13 +449,15 @@ impl DownloadWorker {
         }
 
         let mut accounted_bytes: u64 = 0;
-        let ordered_assets = item
-            .plan
-            .assets
-            .iter()
-            .filter(|asset| !artwork::is_artwork(asset) && !is_optional(asset))
-            .chain(item.plan.assets.iter().filter(|asset| is_optional(asset)));
-        for plan_asset in ordered_assets {
+        // Links may be replaced part-way, so the plan in hand can move on from the queued one.
+        let mut plan = item.plan.clone();
+        let mut unavailable: HashSet<String> = HashSet::new();
+        // The artwork was dealt with above, outside progress and link replacement.
+        let mut ordered_assets: Vec<usize> = (0..plan.assets.len())
+            .filter(|index| !artwork::is_artwork(&plan.assets[*index]))
+            .collect();
+        ordered_assets.sort_by_key(|index| is_optional(&plan.assets[*index]));
+        for index in ordered_assets {
             if cancel.load(Ordering::Relaxed) || platform_stop.load(Ordering::Acquire) {
                 return Err(CoreError::new(
                     ErrorKind::Canceled,
@@ -459,53 +465,114 @@ impl DownloadWorker {
                     false,
                 ));
             }
-            let request = TransferRequest {
-                url: plan_asset.url.clone(),
-                relative_path: plan_asset.relative_path.clone(),
-                expected_bytes: plan_asset.expected_bytes,
-                expected_sha256: plan_asset.expected_sha256.clone(),
-            };
             // Retry replays assets; transfer results report full sizes, not byte deltas.
             let bytes_before_asset = accounted_bytes;
+            // A file an earlier attempt saved is not fetched again.
+            if let Some(saved) = self.completed_asset(&item.job_id, &plan.assets[index])? {
+                accounted_bytes = bytes_before_asset.saturating_add(saved.bytes);
+                assets.push(saved);
+                continue;
+            }
             let mut last_persisted = snapshot.clone();
-            let result = self.transfer_with_durable_stop(
-                engine,
-                &item.job_id,
-                &request,
-                cancel,
-                platform_stop,
-                |written| {
-                    snapshot.bytes_downloaded = bytes_before_asset.saturating_add(written);
-                    let elapsed_ms =
-                        u64::try_from(transfer_started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                    let tick_ms = now_epoch_ms.saturating_add(elapsed_ms);
-                    let metrics = metric_estimator.observe(
-                        tick_ms,
-                        snapshot.bytes_downloaded,
-                        snapshot.total_bytes,
-                    );
-                    if coalescer.should_emit(tick_ms, snapshot.bytes_downloaded, false) {
-                        if !self
-                            .library
-                            .replace_download_snapshot_if_unchanged(&last_persisted, snapshot)?
-                        {
-                            return Err(CoreError::new(
-                                ErrorKind::Canceled,
-                                "download was superseded during transfer progress",
-                                false,
-                            ));
+            let mut refreshed = false;
+            let result = loop {
+                let plan_asset = plan.assets[index].clone();
+                let request = TransferRequest {
+                    url: plan_asset.url.clone(),
+                    relative_path: plan_asset.relative_path.clone(),
+                    expected_bytes: plan_asset.expected_bytes,
+                    expected_sha256: plan_asset.expected_sha256.clone(),
+                };
+                let mut received = false;
+                let result = if unavailable.contains(&plan_asset.asset_id) {
+                    Err(refresh::no_longer_offered(&plan_asset))
+                } else {
+                    self.transfer_with_durable_stop(
+                        engine,
+                        &item.job_id,
+                        &request,
+                        cancel,
+                        platform_stop,
+                        |written| {
+                            received = true;
+                            snapshot.bytes_downloaded = bytes_before_asset.saturating_add(written);
+                            let elapsed_ms = u64::try_from(transfer_started.elapsed().as_millis())
+                                .unwrap_or(u64::MAX);
+                            let tick_ms = now_epoch_ms.saturating_add(elapsed_ms);
+                            let metrics = metric_estimator.observe(
+                                tick_ms,
+                                snapshot.bytes_downloaded,
+                                snapshot.total_bytes,
+                            );
+                            if coalescer.should_emit(tick_ms, snapshot.bytes_downloaded, false) {
+                                if !self.library.replace_download_snapshot_if_unchanged(
+                                    &last_persisted,
+                                    snapshot,
+                                )? {
+                                    return Err(CoreError::new(
+                                        ErrorKind::Canceled,
+                                        "download was superseded during transfer progress",
+                                        false,
+                                    ));
+                                }
+                                last_persisted = snapshot.clone();
+                                progress_events.push(CoreEvent::DownloadProgress {
+                                    job_id: snapshot.job_id.clone(),
+                                    bytes_downloaded: snapshot.bytes_downloaded,
+                                    total_bytes: snapshot.total_bytes,
+                                    metrics,
+                                });
+                            }
+                            Ok(())
+                        },
+                    )
+                };
+                // One new link per refusal: a link that was just replaced and is refused
+                // before giving a byte has not expired.
+                let refused = result
+                    .as_ref()
+                    .is_err_and(crate::download::is_refused_media_link);
+                if refused && (received || !refreshed) {
+                    match self.refresh_links(
+                        engine,
+                        item,
+                        &mut plan,
+                        index,
+                        snapshot,
+                        &mut unavailable,
+                        cancel,
+                        platform_stop,
+                    ) {
+                        Ok(true) => {
+                            refreshed = true;
+                            let total = total_expected_bytes(plan.assets.iter().filter(|asset| {
+                                !failed_languages
+                                    .iter()
+                                    .any(|(failed, _)| failed.asset_id == asset.asset_id)
+                            }));
+                            if total != snapshot.total_bytes {
+                                snapshot.total_bytes = total;
+                                if !self.library.replace_download_snapshot_if_unchanged(
+                                    &last_persisted,
+                                    snapshot,
+                                )? {
+                                    return Err(CoreError::new(
+                                        ErrorKind::Canceled,
+                                        "download was superseded after its links were replaced",
+                                        false,
+                                    ));
+                                }
+                                last_persisted = snapshot.clone();
+                            }
+                            continue;
                         }
-                        last_persisted = snapshot.clone();
-                        progress_events.push(CoreEvent::DownloadProgress {
-                            job_id: snapshot.job_id.clone(),
-                            bytes_downloaded: snapshot.bytes_downloaded,
-                            total_bytes: snapshot.total_bytes,
-                            metrics,
-                        });
+                        Ok(false) => break result,
+                        Err(error) => break Err(error),
                     }
-                    Ok(())
-                },
-            );
+                }
+                break result;
+            };
+            let plan_asset = &plan.assets[index];
             let result = match result {
                 Ok(result) => result,
                 // A pause, cancel or platform stop ends the whole download as before.
@@ -866,11 +933,12 @@ fn audio_language_follow_up(
     }
 }
 
-fn total_expected_bytes(plan: &DownloadPlan) -> Option<u64> {
+fn total_expected_bytes<'a>(
+    assets: impl IntoIterator<Item = &'a crate::DownloadPlanAsset>,
+) -> Option<u64> {
     let mut total = 0_u64;
-    for asset in plan
-        .assets
-        .iter()
+    for asset in assets
+        .into_iter()
         .filter(|asset| !artwork::is_artwork(asset))
     {
         total = total.checked_add(asset.expected_bytes?)?;

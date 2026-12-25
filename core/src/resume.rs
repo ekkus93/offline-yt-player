@@ -209,6 +209,30 @@ pub fn clear_resume_representation(partial_path: &Path) -> Result<(), CoreError>
     }
 }
 
+/// Moves a partial's recorded identity from an expired link to the link that replaced it.
+///
+/// Only for a sidecar written from `old_url` whose recorded length is the asset's. The
+/// validator is kept, so `prepare_partial_reuse` still refuses bytes the new server does not
+/// show to be the same. Anything else is left alone and the partial restarts.
+pub(crate) fn rebind_resume_representation(
+    partial_path: &Path,
+    old_url: &str,
+    new_url: &str,
+    expected_bytes: Option<u64>,
+) -> Result<(), CoreError> {
+    let Some(mut stored) = load_resume_representation(partial_path)? else {
+        return Ok(());
+    };
+    let same_length = stored
+        .total_bytes
+        .is_some_and(|total| expected_bytes.is_none_or(|expected| expected == total));
+    if stored.url != old_url || !same_length || !stored.has_remote_validator() {
+        return Ok(());
+    }
+    new_url.clone_into(&mut stored.url);
+    save_resume_representation(partial_path, &stored)
+}
+
 /// Decide whether an existing partial may be appended to for the currently observed remote
 /// representation. Unsafe or unproven partials are removed together with their sidecar before
 /// returning `false`, so callers cannot accidentally append merely because bytes happen to exist.

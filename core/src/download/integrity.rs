@@ -22,6 +22,13 @@ pub(super) fn complete_resume_range(response: &Response, expected_start: u64) ->
     Some(complete)
 }
 
+/// Whether `path` is a plain file holding exactly what was saved earlier.
+pub(crate) fn file_is(path: &Path, bytes: u64, sha256: &str) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == bytes)
+        && sha256_file(path).is_ok_and(|digest| digest.eq_ignore_ascii_case(sha256))
+}
+
 pub(super) fn sha256_file(path: &Path) -> Result<String, CoreError> {
     let mut file = File::open(path).map_err(io_error)?;
     let mut hasher = Sha256::new();

@@ -92,12 +92,11 @@ impl LibraryStore {
     }
 
     pub(crate) fn clear_retry_budget_offset(&self, job_id: &str) -> Result<(), CoreError> {
-        self.connection()?
-            .execute(
-                "DELETE FROM download_retry_budgets WHERE job_id=?1",
-                [job_id],
-            )
-            .map_err(db_error)?;
+        for table in ["download_retry_budgets", "download_link_refreshes"] {
+            self.connection()?
+                .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
+                .map_err(db_error)?;
+        }
         Ok(())
     }
 
@@ -331,7 +330,11 @@ pub(super) fn delete_job_side_records(
     transaction: &Transaction<'_>,
     job_id: &str,
 ) -> Result<(), CoreError> {
-    for table in ["download_retry_budgets", "staged_assets"] {
+    for table in [
+        "download_retry_budgets",
+        "download_link_refreshes",
+        "staged_assets",
+    ] {
         transaction
             .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
             .map_err(db_error)?;

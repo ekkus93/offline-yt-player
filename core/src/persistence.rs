@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 mod audio_selection;
 mod follow_ups;
+mod link_refresh;
 mod rows;
 mod snapshots;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
+pub(crate) use link_refresh::RefreshRecord;
 use rows::*;
 
 pub const SCHEMA_VERSION: i64 = 2;
@@ -171,6 +173,10 @@ impl LibraryStore {
                 "CREATE TABLE IF NOT EXISTS download_retry_budgets (
                    job_id TEXT PRIMARY KEY,
                    attempt_offset INTEGER NOT NULL
+                 );
+                 CREATE TABLE IF NOT EXISTS download_link_refreshes (
+                   job_id TEXT PRIMARY KEY,
+                   refreshes INTEGER NOT NULL
                  );",
             )
             .map_err(db_error)?;

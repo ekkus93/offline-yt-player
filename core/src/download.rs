@@ -1,6 +1,7 @@
 use crate::domain::{CoreError, ErrorKind};
 use crate::resume::{
-    clear_resume_representation, prepare_partial_reuse, save_resume_representation,
+    clear_resume_representation, prepare_partial_reuse, rebind_resume_representation,
+    save_resume_representation,
 };
 use crate::resume_http::representation_from_headers;
 use crate::security::{validate_http_url, validate_relative_library_path};
@@ -21,6 +22,7 @@ mod library_paths;
 mod tests;
 
 use errors::*;
+pub(crate) use integrity::file_is;
 use integrity::*;
 pub(crate) use library_paths::partial_path;
 use library_paths::*;
@@ -161,6 +163,23 @@ impl DownloadEngine {
             let _ = fs::remove_file(&partial);
             let _ = clear_resume_representation(&partial);
         }
+    }
+
+    /// Lets the partial of `asset`, written from `old_url`, resume from the asset's new
+    /// link. The new server's validator still has to match before anything is appended.
+    pub(crate) fn rebind_partial(
+        &self,
+        old_url: &str,
+        asset: &crate::DownloadPlanAsset,
+    ) -> Result<(), CoreError> {
+        validate_relative_library_path(&asset.relative_path)?;
+        let final_path = self.root.join(&asset.relative_path);
+        let partial_path = partial_path(&final_path);
+        if !partial_path.exists() {
+            return Ok(());
+        }
+        ensure_safe_library_write_path(&self.root, &final_path, &partial_path)?;
+        rebind_resume_representation(&partial_path, old_url, &asset.url, asset.expected_bytes)
     }
 
     pub fn preflight_space(
@@ -508,10 +527,23 @@ fn ensure_success(response: &Response) -> Result<(), CoreError> {
     }
     Err(CoreError::new(
         ErrorKind::HttpStatus,
-        format!("Download server returned HTTP {}", response.status()),
+        status_message(response.status()),
         response.status().is_server_error()
             || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS,
     ))
+}
+
+fn status_message(status: reqwest::StatusCode) -> String {
+    format!("Download server returned HTTP {status}")
+}
+
+/// Whether a media link was refused the way an expired signed link is. Only a transfer
+/// reports this message, so the statuses of resolving a source are never taken for it.
+pub(crate) fn is_refused_media_link(error: &CoreError) -> bool {
+    error.kind == ErrorKind::HttpStatus
+        && [reqwest::StatusCode::FORBIDDEN, reqwest::StatusCode::GONE]
+            .into_iter()
+            .any(|status| error.message == status_message(status))
 }
 
 fn open_partial(path: &Path, append: bool) -> Result<File, CoreError> {
