@@ -20,6 +20,9 @@ internal class SchedulingDownloadControlGateway(
     override fun enqueue(jobId: String, options: DownloadSelectionOptions): CoreGatewayResult<Boolean> =
         scheduleAfterMutation(jobId, delegate.enqueue(jobId, options))
 
+    override fun schedule(jobId: String): CoreGatewayResult<Boolean> =
+        scheduleAfterMutation(jobId, CoreGatewayResult(value = true, error = null))
+
     private fun scheduleAfterMutation(
         jobId: String,
         result: CoreGatewayResult<Boolean>,

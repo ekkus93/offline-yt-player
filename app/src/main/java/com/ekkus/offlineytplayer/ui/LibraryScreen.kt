@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +116,9 @@ internal fun LibraryScreen(
     onSubpageChanged: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val audioChanges = remember { AudioLanguageChanges.of(context) }
+    val audioResults by audioChanges.log.changes.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // Only a tap on Search takes the keyboard; a restored screen does not.
@@ -135,11 +140,11 @@ internal fun LibraryScreen(
     val opened = openedId?.let { id -> readyRows.firstOrNull { it.id == id } }
     val visibleItems = readyRows.filter { it.matchesLibraryQuery(query) }
 
-    fun loadDetails(row: LibraryRowModel, announce: Boolean) {
+    fun loadDetails(row: LibraryRowModel, announce: Boolean, keepShown: Boolean = false) {
         detailsRequestGeneration += 1
         val requestGeneration = detailsRequestGeneration
         // Discard metadata from any previously selected row.
-        selectedDetails = null
+        if (!keepShown || selectedDetails?.itemId != row.id) selectedDetails = null
         val unavailable = "Library details are unavailable for ${SourceMetadataPolicy.title(row.title)}."
         val gateway = detailsGatewayProvider()
         if (gateway == null) {
@@ -191,15 +196,23 @@ internal fun LibraryScreen(
     }
 
     LaunchedEffect(repositoryToken) {
+        // The Audio languages page stays through a refresh, and through the first load after
+        // recreation: its own changes refresh the Library, and it checks its draft against the rows.
+        val row = openedId?.let { id -> readyRows.firstOrNull { it.id == id } }
+        val keepAudio = page == LibraryPage.Audio && (!isReady || row != null)
         // Confirmations and drafts never outlive the data they were shown for.
-        page = LibraryPage.Details
+        if (!keepAudio) page = LibraryPage.Details
         renameTitle = ""
         message = null
-        selectedDetails = null
+        if (!keepAudio) selectedDetails = null
         if (isReady) {
-            val row = openedId?.let { id -> readyRows.firstOrNull { it.id == id } }
-            if (row != null) loadDetails(row, announce = false) else openedId = null
+            if (row != null) loadDetails(row, announce = false, keepShown = keepAudio) else openedId = null
         }
+    }
+
+    // The stored languages and their downloads decide what became of each change.
+    LaunchedEffect(readyRows, audioResults) {
+        readyRows.forEach { row -> row.audioInventory?.let { audioChanges.log.reconcile(row.id, it) } }
     }
 
     fun saveRename(row: LibraryRowModel) {
@@ -253,6 +266,7 @@ internal fun LibraryScreen(
                 val removed = result.error?.let { "Remove failed: ${SourceMetadataPolicy.diagnostic(it.message)}" }
                     ?: if (result.value == true) "Removed ${SourceMetadataPolicy.title(row.title)} and its owned local assets." else "Remove did not change the item."
                 if (result.error == null && result.value == true) {
+                    audioChanges.log.forget(row.id)
                     // The deleted row must not leave its page open, nor may an earlier
                     // in-flight lookup resurrect removed metadata.
                     closePage()
@@ -276,7 +290,8 @@ internal fun LibraryScreen(
             LibraryPage.Details -> LibraryDetailsPage(
                 row = opened,
                 details = details,
-                message = message,
+                message = message ?: audioChangeNotices(audioResults.filter { it.itemId == opened.id })
+                    .takeIf { it.isNotEmpty() }?.joinToString(" "),
                 onBack = { closePage() },
                 onPlay = onPlay,
                 onAudioLanguages = { message = null; page = LibraryPage.Audio },
@@ -308,8 +323,8 @@ internal fun LibraryScreen(
                 downloadGateway = downloadControlGateway,
                 mutationGateway = mutationGatewayProvider,
                 libraryRootPath = libraryRootPath,
+                changes = audioChanges,
                 onBack = { showDetails() },
-                onDone = { done -> page = LibraryPage.Details; message = done },
             )
         }
         return

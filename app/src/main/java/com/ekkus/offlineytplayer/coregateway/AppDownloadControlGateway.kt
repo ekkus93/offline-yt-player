@@ -22,6 +22,15 @@ interface AppDownloadControlGateway : Closeable {
     fun cancel(jobId: String): CoreGatewayResult<Boolean>
     fun retry(jobId: String): CoreGatewayResult<Boolean>
 
+    /**
+     * Asks Android to run a download that is already queued, after it once refused to. Nothing
+     * in the core changes.
+     */
+    fun schedule(jobId: String): CoreGatewayResult<Boolean> = CoreGatewayResult(
+        value = false,
+        error = CoreGatewayError("unsupported", "Starting downloads is unavailable", false),
+    )
+
     /** Non-null when [jobId] is the download of one extra audio language. */
     fun audioLanguageDownload(jobId: String): CoreAudioLanguageDownload? = null
 

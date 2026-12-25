@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
+import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
@@ -47,6 +48,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTestBase() {
+    /** Replaces the core's answer to "add this language" where a test needs a certain failure. */
+    @Volatile
+    private var adding: ((String) -> CoreGatewayResult<String>)? = null
+
     private val analyzed = CopyOnWriteArrayList<String>()
 
     /** What the fake source answers; by default the original and German. */
@@ -63,7 +68,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
     override fun installOverrides() {
         MainActivityDependencyOverrides.installForInstrumentation(
             sourceFactory = { OfferingSource() },
-            controlsFactory = { GeneratedUniffiDownloadControlGateway.open(it) },
+            controlsFactory = { FaultyControls(GeneratedUniffiDownloadControlGateway.open(it)) },
         )
     }
 
@@ -90,6 +95,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             // Nothing is deleted before the page's action is pressed.
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/fr.1.m4a", "video.mp4")
             compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
 
             awaitText("English, German")
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
@@ -197,6 +203,112 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
         }
     }
 
+    /** A replacement the core cannot fetch: the language that was to go stays, and still plays. */
+    @Test
+    fun aFailedReplacementKeepsTheOldLanguageAndTheFailureOutlivesTheActivity() {
+        val item = "audio-languages-replace"
+        seedDownload(item, item, listOf(video(item), original(item), french(item)))
+
+        openApp().use { app ->
+            awaitCompleted(item)
+            openAudioLanguages("English, French")
+            awaitRow("German")
+            row("French").performClick()
+            row("German").performClick()
+            compose.onNodeWithText("Use these languages").performClick()
+            compose.waitUntil(15_000) { exists(hasText("Could not add German", substring = true)) }
+            assertTrue(exists(hasText("French was kept.", substring = true)))
+            row("French").assertIsOn()
+            assertFrenchKept(item)
+
+            app.recreate()
+            compose.waitUntil(15_000) { exists(hasText("Could not add German", substring = true)) }
+            assertFrenchKept(item)
+        }
+
+        // A new process reads the outcome again from storage.
+        AudioLanguageChanges.forgetProcessForTests(context)
+        openApp().use {
+            openAudioLanguages("English, French")
+            compose.waitUntil(15_000) { exists(hasText("Could not add German", substring = true)) }
+            compose.onNodeWithText("Dismiss").performClick()
+            compose.waitUntil(5_000) { !exists(hasText("Could not add German", substring = true)) }
+
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            playOriginalThen("French", FrenchSampleRate)
+            awaitRemembered(item, "fr.1")
+        }
+    }
+
+    @Test
+    fun noKindOfFailedAdditionCostsTheViewerAStoredLanguage() {
+        val item = "audio-languages-failures"
+        offering = { url ->
+            offeringTracks(
+                url,
+                listOf(
+                    CoreSourceAudioTrack("en.1", "en", "English", true, null),
+                    CoreSourceAudioTrack("de.1", "de", "German", false, OfferedGermanBytes),
+                    CoreSourceAudioTrack("es.1", "es", "Spanish", false, null),
+                ),
+            )
+        }
+        seedDownload(item, item, listOf(video(item), original(item), french(item)))
+        val refused = { kind: String, message: String ->
+            CoreGatewayResult<String>(null, CoreGatewayError(kind, message, true))
+        }
+        val cases = listOf(
+            Triple<String, (String) -> CoreGatewayResult<String>, String>(
+                "space",
+                { refused("Storage", "not enough storage space") },
+                "Could not add German: not enough storage space. Free some space, then try again.",
+            ),
+            Triple(
+                "batch",
+                { track -> if (track == "es.1") CoreGatewayResult("audio:es:es.1@$item", null) else refused("Network", "connection reset") },
+                "Could not add German: connection reset",
+            ),
+            Triple(
+                "schedule",
+                { refused("scheduler_rejected", "Android runtime scheduling was rejected") },
+                "German audio was queued but Android could not start it.",
+            ),
+        )
+
+        openApp().use {
+            awaitCompleted(item)
+            openAudioLanguages("English, French")
+            cases.forEach { (name, result, expected) ->
+                adding = result
+                awaitRow("German")
+                scrollTo("French")
+                if (name == "space") row("French").performClick()
+                scrollTo("German")
+                row("German").performClick()
+                if (name == "batch") {
+                    scrollTo("Spanish")
+                    row("Spanish").performClick()
+                }
+                compose.onNodeWithText("Use these languages").performClick()
+                compose.waitUntil(15_000) { exists(hasText(expected, substring = true)) }
+                assertFrenchKept(item)
+            }
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            playOriginalThen("French", FrenchSampleRate)
+        }
+    }
+
+    private fun assertFrenchKept(item: String) {
+        assertFiles(item, "audio.m4a", "audio/fr.1.m4a", "video.mp4")
+        assertArrayEquals(asset(FrenchFixture), File(itemDirectory(item), "audio/fr.1.m4a").readBytes())
+        assertEquals(listOf("audio", "audio:fr:fr.1", "video"), assetIds(item))
+        assertEquals(listOf("fr.1"), playback(item).extraAudioTracks.map { it.trackId })
+    }
+
+    private fun scrollTo(language: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(isToggleable() and hasText(language))
+    }
+
     private fun playOriginalThen(language: String, sampleRate: Int) {
         compose.onNode(hasClickAction() and (hasText("Play") or hasText("Continue at", substring = true))).performClick()
         compose.waitUntil(10_000) { exists(hasContentDescription("Audio: English")) }
@@ -204,6 +316,13 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
         compose.onNodeWithContentDescription("Audio: English").performClick()
         compose.onNodeWithContentDescription("Audio: $language").assertIsDisplayed()
         awaitSampleRate(sampleRate)
+    }
+
+    private inner class FaultyControls(
+        private val real: AppDownloadControlGateway,
+    ) : AppDownloadControlGateway by real {
+        override fun addAudioLanguage(itemId: String, trackId: String): CoreGatewayResult<String> =
+            adding?.invoke(trackId) ?: real.addAudioLanguage(itemId, trackId)
     }
 
     /**
@@ -268,6 +387,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             row("French").performClick()
             compose.onNodeWithText("French is deleted from this phone.", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
             awaitText("English, German")
             assertFiles(item, "audio.m4a", "audio/library-audio-note.webm", "video.mp4")
             assertEquals(listOf("library-audio-note"), playback(item).extraAudioTracks.map { it.trackId })
@@ -277,6 +397,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             awaitRow("German")
             row("German").performClick()
             compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
             awaitText("English")
             assertFiles(item, "audio.m4a", "video.mp4")
             assertEquals(listOf("audio", "video"), assetIds(item))
@@ -318,6 +439,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             row(second).assertIsOn()
             compose.onNodeWithText("$first is deleted from this phone.", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
 
             // The survivor keeps its label, though nothing else is called Spanish now.
             awaitText("English, $second")
