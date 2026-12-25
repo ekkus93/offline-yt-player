@@ -56,7 +56,6 @@ import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
-import com.ekkus.offlineytplayer.resilience.RecoveryUiAction
 import com.ekkus.offlineytplayer.settings.AppSettingsMutation
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.LibraryLayoutSetting
@@ -424,7 +423,7 @@ internal fun LibraryScreen(
                 if (recovery == null) {
                     LibraryStatusPage("Library repository failed: ${SourceMetadataPolicy.diagnostic(state.message)}", onAdd)
                 } else {
-                    LibraryRecovery(recovery, SourceMetadataPolicy.diagnostic(state.message), onAdd)
+                    ProgramRecoveryStatus(recovery, SourceMetadataPolicy.diagnostic(state.message))
                 }
             }
             is LibraryScreenState.Ready -> {
@@ -589,8 +588,4 @@ private fun ColumnScope.LibraryEmptyState(searching: Boolean, onAdd: () -> Unit)
 internal fun LibraryRowModel.matchesLibraryQuery(query: String): Boolean {
     val normalized = query.trim()
     return normalized.isBlank() || title.contains(normalized, ignoreCase = true) || detail.contains(normalized, ignoreCase = true)
-}
-
-private fun resetLocalDatabase(filesDir: java.io.File) {
-    listOf("offline-yt-player.sqlite3", "offline-yt-player.sqlite3-wal", "offline-yt-player.sqlite3-shm").forEach { java.io.File(filesDir, it).delete() }
 }
