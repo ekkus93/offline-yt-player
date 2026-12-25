@@ -17,9 +17,12 @@ internal object AddPresentation {
 
     /** For example "About 1.2 GB, on Wi-Fi only". */
     fun sizeLine(estimatedSizeLabel: String, wifiOnly: Boolean): String {
-        val size = if (estimatedSizeLabel == "Size unavailable") estimatedSizeLabel else "About $estimatedSizeLabel"
+        val size = approximateSize(estimatedSizeLabel)
         return "$size, ${if (wifiOnly) "on Wi-Fi only" else "on any network"}"
     }
+
+    fun approximateSize(estimatedSizeLabel: String): String =
+        if (estimatedSizeLabel == "Size unavailable") estimatedSizeLabel else "About $estimatedSizeLabel"
 
     /** The short form of a quality for a narrow segment. */
     fun qualityShortLabel(displayLabel: String): String =
@@ -73,6 +76,13 @@ internal object AddPresentation {
         val sizes = choice.tracks.filter(choice::isChecked).map { plausibleDownloadBytes(it.estimatedBytes) }
         val total = if (sizes.any { it == null }) null else sizes.sumOf { it ?: 0L }
         return if (total == null) "$count, size unavailable" else "$count, ${DisplayFormat.setupBytes(total)} of audio"
+    }
+
+    /** The line under the subtitle choices; null while none is chosen. */
+    fun subtitleNote(setup: DownloadSetupState, trackId: String?): String? {
+        if (trackId == null) return null
+        val size = setup.subtitleBytes(trackId) ?: return "Subtitle size unavailable."
+        return "Subtitles add about ${DisplayFormat.setupBytes(size)}."
     }
 
     fun subtitleConfirmLabel(label: String?): String =

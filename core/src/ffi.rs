@@ -25,6 +25,9 @@ pub struct FfiSubtitleChoice {
     pub label: Option<String>,
     pub format: String,
     pub auto_generated: bool,
+    /// Download size of the subtitle file, where the source states it.
+    #[uniffi(default = None)]
+    pub estimated_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -305,6 +308,7 @@ impl From<&MediaInfo> for FfiMediaSummary {
                     label: track.format.label.clone(),
                     format: track.format.format.clone(),
                     auto_generated: track.format.auto_generated,
+                    estimated_bytes: track.estimated_bytes,
                 })
                 .collect(),
             audio_options: value
@@ -510,6 +514,38 @@ pub fn ffi_bounded_download_concurrency(requested: u32) -> u32 {
 mod tests {
     use super::*;
     use crate::{Compatibility, MediaFormat, SourceIdentity, StreamRole, VideoFormat};
+
+    #[test]
+    fn a_stated_subtitle_size_crosses_the_ffi_and_an_unstated_one_stays_unknown() {
+        let subtitle = |id: &str, estimated_bytes| crate::SubtitleTrack {
+            track_id: id.into(),
+            format: crate::SubtitleFormat {
+                language: id.into(),
+                label: None,
+                format: "vtt".into(),
+                auto_generated: false,
+            },
+            estimated_bytes,
+        };
+        let media = MediaInfo {
+            source: SourceIdentity {
+                provider: "fixture".into(),
+                media_id: "subtitles".into(),
+                canonical_url: None,
+            },
+            title: "Subtitles".into(),
+            duration_ms: None,
+            thumbnail_url: None,
+            formats: Vec::new(),
+            subtitles: vec![subtitle("en", Some(40_000)), subtitle("fr", None)],
+        };
+        let sizes: Vec<_> = FfiMediaSummary::from(&media)
+            .subtitle_options
+            .iter()
+            .map(|choice| choice.estimated_bytes)
+            .collect();
+        assert_eq!(sizes, [Some(40_000), None]);
+    }
 
     #[test]
     fn all_core_error_categories_preserve_kind_and_retryability_across_ffi() {

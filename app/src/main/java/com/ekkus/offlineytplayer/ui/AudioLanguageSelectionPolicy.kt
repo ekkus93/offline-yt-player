@@ -115,10 +115,31 @@ private fun DownloadSetupState.separateOriginalAudioBytes(): Long? {
     return plausibleDownloadBytes(audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes)
 }
 
+/** The selected subtitle file's size; null when nothing is selected or the source states none. */
+internal fun DownloadSetupState.subtitleBytes(trackId: String? = selectedSubtitleTrackId): Long? =
+    trackId?.let { plausibleDownloadBytes(subtitleEstimatedBytesByTrackId[it]) }
+
+/**
+ * Video, audio and the selected subtitle. A subtitle of unstated size is left out, which
+ * [estimatedSizeLabelFor] says.
+ */
+internal fun DownloadSetupState.estimatedTotalBytes(): Long? =
+    addSizes(estimatedBytesWithExtraAudio(), subtitleBytes() ?: 0L)
+
+/** The size as every figure for a whole download words it. */
+internal fun DownloadSetupState.estimatedSizeLabelFor(): String {
+    val size = estimatedTotalBytes()?.let(DisplayFormat::setupBytes) ?: return "Size unavailable"
+    val leftOut = selectedSubtitleTrackId != null && subtitleBytes() == null
+    return if (leftOut) "$size plus subtitles" else size
+}
+
 /** Rewrites the size line; call after anything that changes what would be downloaded. */
 internal fun DownloadSetupState.withEstimatedSizeLabel(): DownloadSetupState = copy(
-    estimatedSizeLabel = estimatedBytesWithExtraAudio()?.let(DisplayFormat::setupBytes) ?: "Size unavailable",
+    estimatedSizeLabel = estimatedSizeLabelFor(),
 )
+
+internal fun DownloadSetupState.withSubtitle(trackId: String?): DownloadSetupState =
+    copy(selectedSubtitleTrackId = trackId).withEstimatedSizeLabel()
 
 private fun addSizes(first: Long?, second: Long?): Long? {
     if (first == null || second == null || first < 0L || second < 0L) return null

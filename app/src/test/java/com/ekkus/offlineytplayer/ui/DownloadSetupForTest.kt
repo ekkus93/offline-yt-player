@@ -41,8 +41,8 @@ class DownloadSetupForTest {
         assertEquals("1080p", setup.qualityLabel)
         assertEquals("q1080", setup.selectedQualityChoiceId)
         assertTrue(setup.readyForDownload)
-        // The video plus the separate audio.
-        assertEquals(DisplayFormat.setupBytes(41_000_000), setup.estimatedSizeLabel)
+        // The video plus the separate audio; the chosen subtitle states no size.
+        assertEquals("${DisplayFormat.setupBytes(41_000_000)} plus subtitles", setup.estimatedSizeLabel)
         assertEquals(listOf("1080p", "720p"), setup.qualityOptions)
         assertEquals(mapOf("1080p" to true, "720p" to false), setup.qualitySeparateAudioByLabel)
         assertEquals(DisplayFormat.duration(39_000), setup.durationLabel)

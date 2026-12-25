@@ -256,10 +256,10 @@ internal fun AddSubtitlesPage(
         onBack = onBack,
         footer = {
             AddSubpageFooter(
-                note = "Subtitles add less than 1 MB.".takeIf { draft != null },
+                note = AddPresentation.subtitleNote(setup, draft),
                 confirmLabel = AddPresentation.subtitleConfirmLabel(selectedLabel),
                 enabled = true,
-            ) { onConfirm(setup.copy(selectedSubtitleTrackId = draft)) }
+            ) { onConfirm(setup.withSubtitle(draft)) }
         },
     ) {
         item { RadioRow("No subtitles", null, draft == null) { draft = null } }
@@ -296,10 +296,10 @@ internal fun AddQualityPage(
         },
     ) {
         items(setup.qualityOptions) { quality ->
-            val bytes = setupWithQuality(setup, quality).estimatedBytesWithExtraAudio()
+            val size = setupWithQuality(setup, quality).estimatedSizeLabel
             RadioRow(
                 AddWorkflowPolicy.displayLabel(quality),
-                bytes?.let { "About ${DisplayFormat.setupBytes(it)}" } ?: "Size unavailable",
+                AddPresentation.approximateSize(size),
                 quality == draft,
             ) { draft = quality }
         }

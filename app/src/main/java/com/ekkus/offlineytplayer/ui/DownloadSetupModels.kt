@@ -39,6 +39,8 @@ internal data class DownloadSetupState(
     /** The format downloaded when [selectedAudioFormatId] is null. */
     val defaultAudioFormatId: String? = null,
     val subtitleLanguagesByLabel: Map<String, String> = emptyMap(),
+    /** A null value is a size the source does not state. */
+    val subtitleEstimatedBytesByTrackId: Map<String, Long?> = emptyMap(),
 ) : java.io.Serializable
 
 internal object SetupThumbnailPolicy {
@@ -129,6 +131,7 @@ internal fun downloadSetupFor(
         selectedSubtitleTrackId = preferredSubtitleTrackId,
         selectedAudioFormatId = null,
         subtitleLanguagesByLabel = subtitleLanguagesByLabel,
+        subtitleEstimatedBytesByTrackId = analysis.subtitleOptions.associate { it.trackId to it.estimatedBytes },
         audioEstimatedBytesByFormatId = analysis.audioOptions.associate { it.formatId to it.estimatedBytes },
         defaultAudioFormatId = analysis.audioOptions.firstOrNull { it.isDefault }?.formatId,
         audioTracks = analysis.audioTracks.map { track ->

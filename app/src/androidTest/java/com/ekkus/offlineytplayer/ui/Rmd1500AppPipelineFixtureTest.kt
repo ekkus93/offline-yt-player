@@ -94,7 +94,7 @@ class Rmd1500AppPipelineFixtureTest {
 
         assertEquals(listOf(sharedUrl), sourceGateway.analyzedUrls)
         compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
+        compose.onNodeWithText("About 42 bytes plus subtitles, on Wi-Fi only").assertIsDisplayed()
 
         compose.onNodeWithText("Subtitles").performClick()
         compose.onNodeWithText("No subtitles").performClick()
@@ -105,12 +105,12 @@ class Rmd1500AppPipelineFixtureTest {
             runCatching { compose.onNodeWithText("Use English subtitles").assertDoesNotExist() }.isSuccess
         }
         compose.onNodeWithText("Download").assertIsEnabled()
-        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
+        compose.onNodeWithText("About 42 bytes plus subtitles, on Wi-Fi only").assertIsDisplayed()
 
         // Simulate Activity saved-state recreation while keeping the selected real setup options.
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
+        compose.onNodeWithText("About 42 bytes plus subtitles, on Wi-Fi only").assertIsDisplayed()
 
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { downloadControl.enqueuedJobIds.isNotEmpty() }
