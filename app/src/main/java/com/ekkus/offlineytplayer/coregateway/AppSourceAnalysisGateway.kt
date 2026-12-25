@@ -88,7 +88,7 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
         val qualityOptions = disambiguateSourceQualityLabels(choices.map { choice ->
             CoreSourceQualityChoice(
                 label = SourceMetadataPolicy.qualityLabel(readSourceString(choice, "label")),
-                estimatedBytes = readSourceNullable(choice, "estimatedBytes", "estimated_bytes")?.let(::generatedNumericAsLong),
+                estimatedBytes = readSourceNullable(choice, "estimatedBytes", "estimated_bytes")?.let(::generatedSize),
                 choiceId = readSourceString(choice, "choiceId", "choice_id"),
                 separateAudio = readSourceRequired(choice, "separateAudio", "separate_audio") as Boolean,
             )
@@ -237,7 +237,7 @@ internal fun mapSourceAudioChoice(option: Any): CoreSourceAudioChoice = CoreSour
     label = readSourceString(option, "label"),
     container = readSourceString(option, "container"),
     bitrateBps = readSourceNullable(option, "bitrateBps", "bitrate_bps")?.let(::generatedNumericAsLong),
-    estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedNumericAsLong),
+    estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedSize),
     isDefault = readSourceRequired(option, "isDefault", "is_default") as Boolean,
 )
 
@@ -246,8 +246,13 @@ internal fun mapSourceAudioTrack(option: Any): CoreSourceAudioTrack = CoreSource
     language = readSourceString(option, "language"),
     displayName = readSourceString(option, "displayName", "display_name"),
     isOriginal = readSourceRequired(option, "isOriginal", "is_original") as Boolean,
-    estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedNumericAsLong),
+    estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedSize),
 )
+
+/** A generated size; one too large for a signed Long must not fail the whole analysis. */
+private fun generatedSize(value: Any): Long? =
+    if (value is ULong && value > Long.MAX_VALUE.toULong()) null
+    else plausibleDownloadBytes(generatedNumericAsLong(value))
 
 private fun canonicalSourceUrl(media: Any): String? {
     val source = readSourceNullable(media, "source") ?: return null

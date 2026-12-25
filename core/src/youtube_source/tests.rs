@@ -1472,3 +1472,111 @@ fn the_size_shown_for_a_language_is_that_of_the_stream_the_plan_downloads() {
         assert_eq!(added.unwrap().expected_bytes, shown_for(track_id));
     }
 }
+
+/// The figures the Add screen shows for one selection: the quality's size, the default
+/// audio format's and each chosen language's, as they cross the FFI.
+fn shown_sizes(media: &MediaInfo, languages: &[&str]) -> (u64, u64, Vec<u64>) {
+    let summary = crate::FfiMediaSummary::from(media);
+    let quality = curate_quality_choices(media).remove(0);
+    let video = crate::FfiQualityChoice::from(&quality)
+        .estimated_bytes
+        .unwrap();
+    let original = summary
+        .audio_options
+        .iter()
+        .find(|option| option.is_default)
+        .and_then(|option| option.estimated_bytes)
+        .unwrap();
+    let extras = languages
+        .iter()
+        .map(|id| {
+            summary
+                .audio_tracks
+                .iter()
+                .find(|track| track.track_id == *id)
+                .and_then(|track| track.estimated_bytes)
+                .unwrap()
+        })
+        .collect();
+    (video, original, extras)
+}
+
+fn planned_bytes(plan: &DownloadPlan) -> Vec<u64> {
+    plan.assets
+        .iter()
+        .map(|asset| asset.expected_bytes.unwrap())
+        .collect()
+}
+
+// The planned sizes are also what the storage-space check reads, one file at a time.
+#[test]
+fn the_sizes_shown_before_downloading_are_the_sizes_planned() {
+    let (media, extracted, choice, url) = dubbed_plan_fixture();
+    let extras = ["fr.4".to_owned(), "es.4".to_owned()];
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &extras,
+        },
+    )
+    .unwrap();
+    let (video, original, languages) = shown_sizes(&media, &["fr.4", "es.4"]);
+    // French is sized from its higher-bitrate stream, which is the one planned.
+    assert_eq!(languages, [9_000_000, 4_000_000]);
+    assert_eq!(
+        planned_bytes(&plan),
+        [vec![video, original], languages].concat()
+    );
+}
+
+// The app never names an audio format, so only the FFI can reach this: a language then
+// follows the chosen format's container and its one size per language does not apply.
+#[test]
+fn a_named_audio_format_in_another_container_takes_the_languages_with_it() {
+    let mut player = dubbed_player(&[
+        ("https://media.example/a-en", "en.4", "English", true),
+        ("https://media.example/a-fr", "fr.4", "French", false),
+    ]);
+    let formats = player["streamingData"]["adaptiveFormats"]
+        .as_array_mut()
+        .unwrap();
+    for (track, default, bytes) in [("en.4", true, "3000000"), ("fr.4", false, "2500000")] {
+        formats.push(serde_json::json!({
+            "itag": 251, "url": format!("https://media.example/w-{track}"),
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "contentLength": bytes, "bitrate": 100000,
+            "audioTrack": {"id": track, "displayName": track, "audioIsDefault": default}
+        }));
+    }
+    let extracted = parse_player(&player).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    let webm = media
+        .formats
+        .iter()
+        .find(|format| format.container == "webm" && crate::is_original_audio(format))
+        .unwrap()
+        .format_id
+        .clone();
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        "137",
+        curate_quality_choices(&media).remove(0),
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: Some(&webm),
+            extra_audio_track_ids: &["fr.4".to_owned()],
+        },
+    )
+    .unwrap();
+    assert_eq!(planned_bytes(&plan), [100_000_000, 3_000_000, 2_500_000]);
+    assert_eq!(shown_sizes(&media, &["fr.4"]).2, [4_000_000]);
+}

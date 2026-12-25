@@ -129,4 +129,12 @@ class AppSourceAnalysisGatewayMappingTest {
             mapSourceAudioTrack(TrackRecord("ko.4", "ko", "Korean", true, null)),
         )
     }
+
+    @Test
+    fun aSizeNoFileCouldHaveIsNotStatedInsteadOfFailingTheAnalysis() {
+        for (absurd in listOf(ULong.MAX_VALUE, 0uL, (MaxPlausibleDownloadBytes + 1).toULong())) {
+            assertEquals(null, mapSourceAudioTrack(TrackRecord("fr.4", "fr", "French", false, absurd)).estimatedBytes)
+            assertEquals(null, mapSourceAudioChoice(ChoiceRecord("140", "128 kbps", "m4a", null, absurd, false)).estimatedBytes)
+        }
+    }
 }

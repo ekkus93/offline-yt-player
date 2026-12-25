@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
+import com.ekkus.offlineytplayer.coregateway.plausibleDownloadBytes
 import com.ekkus.offlineytplayer.playback.AudioTrackNames
 import com.ekkus.offlineytplayer.playback.NamedAudioTrack
 import java.util.Locale
@@ -45,7 +46,7 @@ internal data class AudioLanguageChoice(
     /** Download size of the extra languages; null when the source does not state one of them. */
     val extraEstimatedBytes: Long?
         get() = tracks.filter { it.trackId in selectedTrackIds }
-            .fold(0L as Long?) { total, track -> addSizes(total, track.estimatedBytes) }
+            .fold(0L as Long?) { total, track -> addSizes(total, plausibleDownloadBytes(track.estimatedBytes)) }
 
     /** For example "Audio: Original (Korean), English". */
     val summaryLabel: String
@@ -98,7 +99,7 @@ internal fun DownloadSetupState.withExtraAudioTracks(selection: List<String>): D
  * a separate file, and the extra languages; null when any of those is unstated.
  */
 internal fun DownloadSetupState.estimatedBytesWithExtraAudio(): Long? = addSizes(
-    addSizes(qualityEstimatedBytesByLabel[qualityLabel], separateOriginalAudioBytes()),
+    addSizes(plausibleDownloadBytes(qualityEstimatedBytesByLabel[qualityLabel]), separateOriginalAudioBytes()),
     audioLanguageChoice().extraEstimatedBytes,
 )
 
@@ -110,8 +111,8 @@ internal fun DownloadSetupState.estimatedBytesWithExtraAudio(): Long? = addSizes
 private fun DownloadSetupState.separateOriginalAudioBytes(): Long? {
     if (qualitySeparateAudioByLabel[qualityLabel] != true) return 0L
     val formatId = selectedAudioFormatId ?: defaultAudioFormatId
-    if (formatId != null) return audioEstimatedBytesByFormatId[formatId]
-    return audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes
+    if (formatId != null) return plausibleDownloadBytes(audioEstimatedBytesByFormatId[formatId])
+    return plausibleDownloadBytes(audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes)
 }
 
 /** Rewrites the size line; call after anything that changes what would be downloaded. */

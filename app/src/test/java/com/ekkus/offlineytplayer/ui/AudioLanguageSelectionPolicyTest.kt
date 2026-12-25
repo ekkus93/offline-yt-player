@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
+import com.ekkus.offlineytplayer.coregateway.MaxPlausibleDownloadBytes
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
@@ -112,6 +113,38 @@ class AudioLanguagePolicyTest {
         assertEquals("300 bytes", setupWithQuality(setup, "360p").estimatedSizeLabel)
         // No format and no language list: the audio's size is not stated at all.
         assertEquals("Size unavailable", setupWithFormats().estimatedSizeLabel)
+    }
+
+    @Test
+    fun anAbsurdSizeIsUnavailableOnEveryFigure() {
+        for (absurd in listOf(Long.MAX_VALUE, MaxPlausibleDownloadBytes + 1, 0L, -1L)) {
+            val setup = setup(korean, english.copy(estimatedBytes = absurd), french.copy(estimatedBytes = absurd))
+                .withExtraAudioTracks(listOf("en.4", "fr.4"))
+            val choice = setup.audioLanguageChoice()
+
+            assertEquals("Size unavailable", setup.estimatedSizeLabel)
+            assertNull(choice.extraEstimatedBytes)
+            assertEquals("3 languages, size unavailable", AddPresentation.audioFooter(choice))
+            assertEquals("Size unavailable", AddPresentation.audioTrackDetail(choice.tracks[1]).substringAfterLast(", "))
+        }
+    }
+
+    @Test
+    fun theLargestPlausibleSizeIsStillShown() {
+        val setup = setup(korean.copy(estimatedBytes = MaxPlausibleDownloadBytes), english)
+
+        assertEquals(MaxPlausibleDownloadBytes + 1_000, setup.estimatedBytesWithExtraAudio())
+    }
+
+    @Test
+    fun aQualityChosenAfterTheLanguagesUpdatesEveryFigure() {
+        val chosen = setup(korean, english).withExtraAudioTracks(listOf("en.4"))
+        val combined = setupWithQuality(chosen, "360p")
+
+        assertEquals("1.1 KB", chosen.estimatedSizeLabel)
+        assertEquals("300 bytes", combined.estimatedSizeLabel)
+        assertEquals("1.1 KB", setupWithQuality(combined, "1080p").estimatedSizeLabel)
+        assertEquals("2 languages, 88 bytes of audio", AddPresentation.audioFooter(setupWithQuality(combined, "1080p").audioLanguageChoice()))
     }
 
     @Test

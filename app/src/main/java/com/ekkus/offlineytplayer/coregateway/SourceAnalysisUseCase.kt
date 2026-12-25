@@ -155,3 +155,12 @@ sealed class SourceAnalysisState {
     data class Failed(val error: CoreGatewayError) : SourceAnalysisState()
     data class Superseded(val ticket: SourceAnalysisTicket) : SourceAnalysisState()
 }
+
+/**
+ * The largest size a source can state for one file and be believed. It is the core's
+ * `max_asset_bytes`, so a file stated as larger could not be downloaded anyway.
+ */
+internal const val MaxPlausibleDownloadBytes = 64L * 1024 * 1024 * 1024
+
+/** [bytes] when it can be one file's size; anything else is treated as not stated. */
+internal fun plausibleDownloadBytes(bytes: Long?): Long? = bytes?.takeIf { it in 1..MaxPlausibleDownloadBytes }

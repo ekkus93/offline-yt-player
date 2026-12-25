@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.plausibleDownloadBytes
 import java.util.Locale
 
 /** The wording of the Add screen and its subpages, kept apart from layout so it can be tested. */
@@ -57,7 +58,7 @@ internal object AddPresentation {
 
     /** The second line of a language row. [insideVideo]: the selected quality's video holds the audio. */
     fun audioTrackDetail(track: SetupAudioTrack, insideVideo: Boolean = false): String {
-        val stated = track.estimatedBytes?.takeIf { it >= 0 }?.let(DisplayFormat::setupBytes)
+        val stated = plausibleDownloadBytes(track.estimatedBytes)?.let(DisplayFormat::setupBytes)
         if (track.isOriginal) {
             val original = if (insideVideo) "inside the video" else stated ?: "size unavailable"
             return "Original, always kept, $original"
@@ -69,8 +70,8 @@ internal object AddPresentation {
     /** For example "2 languages, 78 MB of audio": the original and the chosen languages. */
     fun audioFooter(choice: AudioLanguageChoice): String {
         val count = if (choice.languageCount == 1) "1 language" else "${choice.languageCount} languages"
-        val sizes = choice.tracks.filter(choice::isChecked).map { it.estimatedBytes }
-        val total = if (sizes.any { it == null || it < 0 }) null else sizes.sumOf { it ?: 0L }
+        val sizes = choice.tracks.filter(choice::isChecked).map { plausibleDownloadBytes(it.estimatedBytes) }
+        val total = if (sizes.any { it == null }) null else sizes.sumOf { it ?: 0L }
         return if (total == null) "$count, size unavailable" else "$count, ${DisplayFormat.setupBytes(total)} of audio"
     }
 
