@@ -4,6 +4,10 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -18,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
@@ -29,8 +35,11 @@ import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -196,6 +205,125 @@ class DiagnosticsPageInstrumentedTest {
         compose.onNodeWithText("Export diagnostics").assertIsEnabled()
     }
 
+    @Test
+    fun tappingTheRowUnderAnOpenVideoKeepsItsTitleInPlace() = assertNextRowStaysPut(videos = 20, open = 1)
+
+    @Test
+    fun tappingTheRowUnderAnOpenVideoInAShortListKeepsItsTitleInPlace() = assertNextRowStaysPut(videos = 6, open = 1)
+
+    /** Near the end, "Loading details…" is too short to hold the row up; it must come back. */
+    @Test
+    fun aRowNearTheEndReturnsToItsPlaceOnceItsDetailsHaveLoaded() {
+        val gate = CountDownLatch(1)
+        openSmallDiagnostics(videos = 20, heldId = "video-18", gate = gate)
+        openVideo(17)
+        val top = putRowJustBelowTheListTop(18)
+
+        row(18).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Loading details…").assertExists()
+        gate.countDown()
+        awaitFacts(18)
+
+        assertTitleAt(18, top)
+        compose.onNodeWithText("fixture / video-18", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingARowAboveTheOpenVideoKeepsItsTitleInPlace() {
+        openSmallDiagnostics(videos = 20)
+        openVideo(3)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        compose.waitForIdle()
+        val top = row(2).fetchSemanticsNode().boundsInRoot.top
+
+        row(2).performClick()
+        compose.waitForIdle()
+        assertTitleAt(2, top)
+        awaitFacts(2)
+
+        assertTitleAt(2, top)
+        compose.onNodeWithText("fixture / video-2", substring = true).assertIsDisplayed()
+        // The closed row is now far down; bring it in before reading its state.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        row(3).assert(isState("Collapsed"))
+    }
+
+    private fun assertNextRowStaysPut(videos: Int, open: Int) {
+        openSmallDiagnostics(videos)
+        openVideo(open)
+        val next = open + 1
+        val top = putRowJustBelowTheListTop(next)
+
+        row(next).performClick()
+        compose.waitForIdle()
+        assertTitleAt(next, top)
+        awaitFacts(next)
+
+        assertTitleAt(next, top)
+        row(next).assert(isState("Expanded"))
+        compose.onNodeWithText("fixture / video-$next", substring = true).assertIsDisplayed()
+    }
+
+    private fun row(number: Int) = compose.onNodeWithText("Video number $number")
+
+    private fun openVideo(number: Int) {
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(number - 1)
+        row(number).performClick()
+        awaitFacts(number)
+    }
+
+    private fun awaitFacts(number: Int) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("fixture / video-$number", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+    }
+
+    /** Scrolls so that most of the open video above [number] is gone. Returns the row's top. */
+    private fun putRowJustBelowTheListTop(number: Int): Float {
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(number - 1)
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -RowGapPx) }
+        compose.waitForIdle()
+        val node = row(number).fetchSemanticsNode()
+        assertTrue("row $number is not on screen", node.layoutInfo.isPlaced)
+        return node.boundsInRoot.top
+    }
+
+    private fun assertTitleAt(number: Int, top: Float) {
+        row(number).assertIsDisplayed()
+        val node = row(number).fetchSemanticsNode()
+        assertEquals("title of video $number is clipped", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        assertEquals("title of video $number moved", top, node.boundsInRoot.top, 1f)
+    }
+
+    /** A 320 x 640 dp screen, whatever the device, with every video's details readable. */
+    private fun openSmallDiagnostics(videos: Int, heldId: String? = null, gate: CountDownLatch? = null) {
+        val rows = (1..videos).map { LibraryRowModel("video-$it", "Video number $it", "720p") }
+        val details = object : AppLibraryDetailsGateway {
+            override fun getDetails(itemId: String): CoreGatewayResult<CoreLibraryDetails?> {
+                if (itemId == heldId) check(requireNotNull(gate).await(10, TimeUnit.SECONDS))
+                return CoreGatewayResult(tutorialDetails.copy(itemId = itemId, mediaId = itemId), null)
+            }
+
+            override fun close() = Unit
+        }
+        compose.setContent {
+            Box(Modifier.requiredSize(320.dp, 640.dp)) {
+                OfflineYTPlayerApp(
+                    libraryState = LibraryScreenState.Ready(rows),
+                    libraryDetailsGatewayProvider = { details },
+                    onLibraryQueryChanged = {},
+                    onUpdateSettings = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("About").performScrollTo().performClick()
+        compose.onNodeWithText("Diagnostics").performScrollTo().performClick()
+    }
+
     private fun captureChooser() {
         val capture = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
@@ -234,6 +362,7 @@ class DiagnosticsPageInstrumentedTest {
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
 
     private companion object {
+        const val RowGapPx = 8f
         const val Root = "/data/user/0/com.ekkus.offlineytplayer/files"
     }
 }

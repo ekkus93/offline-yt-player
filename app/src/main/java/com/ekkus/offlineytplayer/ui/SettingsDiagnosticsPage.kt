@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +61,9 @@ private fun loadFacts(gateway: AppLibraryDetailsGateway?, row: LibraryRowModel):
         null
     }
 
+/** A list row and its distance from the start of the list's content when it was tapped. */
+private data class HeldRow(val id: String, val index: Int, val offset: Int)
+
 /** The Library's videos, each opening in place to show its source and files. */
 @Composable
 internal fun SettingsDiagnosticsPage(
@@ -71,6 +76,19 @@ internal fun SettingsDiagnosticsPage(
     val rows = (libraryState as? LibraryScreenState.Ready)?.rows.orEmpty()
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    // The row just tapped and where it was, until its details have loaded or the list is dragged.
+    var held by remember { mutableStateOf<HeldRow?>(null) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) held = null }
+    }
+
+    /**
+     * Keeps a tapped row where it was. Left alone, the list keeps its place in the first visible
+     * item, so closing a tall open video there would carry the list past the rows below it.
+     */
+    fun hold(row: HeldRow) = listState.requestScrollToItem(row.index, -row.offset)
+
     Column(Modifier.fillMaxSize()) {
         SettingsPageHeader(
             "Diagnostics",
@@ -79,6 +97,7 @@ internal fun SettingsDiagnosticsPage(
         )
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -101,7 +120,23 @@ internal fun SettingsDiagnosticsPage(
                     open = openId == row.id,
                     shape = RoundedCornerShape(top, top, bottom, bottom),
                     detailsGatewayProvider = detailsGatewayProvider,
-                ) { openId = if (openId == row.id) null else row.id }
+                    onLoaded = {
+                        held?.takeIf { it.id == row.id }?.let {
+                            hold(it)
+                            held = null
+                        }
+                    },
+                ) {
+                    val opening = openId != row.id
+                    val layout = listState.layoutInfo
+                    val tapped = layout.visibleItemsInfo.firstOrNull { it.key == row.id }?.let {
+                        // A row cut off by the top edge comes fully into view.
+                        HeldRow(row.id, index, it.offset.coerceAtLeast(layout.viewportStartOffset))
+                    }
+                    openId = if (opening) row.id else null
+                    held = tapped?.takeIf { opening }
+                    tapped?.let(::hold)
+                }
             }
         }
         SettingsActionArea {
@@ -139,6 +174,7 @@ private fun DiagnosticsVideo(
     open: Boolean,
     shape: RoundedCornerShape,
     detailsGatewayProvider: () -> AppLibraryDetailsGateway?,
+    onLoaded: () -> Unit,
     onToggle: () -> Unit,
 ) {
     SettingsPanel(shape = shape) {
@@ -173,6 +209,9 @@ private fun DiagnosticsVideo(
                 val gateway = detailsGatewayProvider()
                 facts = withContext(Dispatchers.IO) { loadFacts(gateway, row) }
                 loading = false
+                // The row is its full height in the next layout: hold it there once more, as
+                // near the end of the list it was too short to stay where it was tapped.
+                onLoaded()
             }
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
                 val shown = facts
