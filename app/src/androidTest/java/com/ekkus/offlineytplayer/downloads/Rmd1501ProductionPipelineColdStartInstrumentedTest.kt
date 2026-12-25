@@ -35,6 +35,7 @@ import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryPlaybackGatew
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
@@ -84,7 +85,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
         MainActivityDependencyOverrides.clearForInstrumentation()
         context.stopService(Intent(context, DownloadForegroundService::class.java))
         DownloadForegroundService.connectivityObserverFactoryForTesting = null
-        context.stopService(Intent(context, PlaybackSessionService::class.java))
+        stopPlaybackServiceIfRunning()
         if (coldStartPhase() != "seed") {
             deleteRuntimeState()
         }

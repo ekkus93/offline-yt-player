@@ -24,6 +24,7 @@ import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryPlaybackGateway
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
@@ -62,7 +63,7 @@ class Rmd1502SplitAvOfflineInstrumentedTest {
     @After
     fun cleanRuntimeState() {
         context.stopService(android.content.Intent(context, DownloadForegroundService::class.java))
-        context.stopService(android.content.Intent(context, PlaybackSessionService::class.java))
+        stopPlaybackServiceIfRunning()
         if (coldStartPhase() != "seed") {
             deleteRuntimeState()
         }

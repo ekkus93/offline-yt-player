@@ -28,6 +28,7 @@ import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
@@ -68,7 +69,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
     fun cleanRuntimeState() {
         context.stopService(Intent(context, DownloadForegroundService::class.java))
         DownloadForegroundService.connectivityObserverFactoryForTesting = null
-        context.stopService(Intent(context, PlaybackSessionService::class.java))
+        stopPlaybackServiceIfRunning()
         if (coldStartPhase() != "seed") {
             deleteRuntimeState()
         }
