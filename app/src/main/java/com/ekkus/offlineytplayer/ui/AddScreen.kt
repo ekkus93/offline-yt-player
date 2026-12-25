@@ -231,8 +231,8 @@ internal fun AddScreen(
         }
     }
 
-    val thumbnail = rememberSetupThumbnail(setup?.thumbnailUrl)
-    val glow = rememberSetupGlow(thumbnail)
+    val artwork = rememberSetupThumbnail(setup?.thumbnailUrl)
+    val glow = rememberSetupGlow(artwork.bitmap)
 
     LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
         val pending = awaitingScheduler ?: return@LaunchedEffect
@@ -324,7 +324,7 @@ internal fun AddScreen(
                 } else {
                     AddSetupContent(
                         setup = activeSetup,
-                        thumbnail = thumbnail,
+                        artwork = artwork,
                         glow = glow,
                         compact = compact,
                         enabled = !scheduling,

@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,9 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +97,7 @@ private class SetupMetrics(compact: Boolean, large: Boolean) {
 @Composable
 internal fun AddSetupContent(
     setup: DownloadSetupState,
-    thumbnail: Bitmap?,
+    artwork: SetupThumbnail,
     glow: Color,
     compact: Boolean,
     enabled: Boolean,
@@ -122,7 +124,7 @@ internal fun AddSetupContent(
         ) {
             if (!largest) {
                 SetupArtwork(
-                    thumbnail,
+                    artwork,
                     Modifier
                         .size(metrics.artworkWidth, metrics.artworkHeight)
                         .dropShadow(
@@ -252,10 +254,12 @@ private fun QualitySegments(
 
 /** The thumbnail when one decodes, otherwise a tinted gradient placeholder. */
 @Composable
-private fun SetupArtwork(thumbnail: Bitmap?, modifier: Modifier = Modifier) {
+private fun SetupArtwork(artwork: SetupThumbnail, modifier: Modifier = Modifier) {
+    val thumbnail = artwork.bitmap
     if (thumbnail == null) {
+        val description = if (artwork.loading) "Loading preview" else "Preview unavailable"
         BoxWithConstraints(
-            modifier.background(SetupPlaceholderBase).semantics { contentDescription = "Preview unavailable" },
+            modifier.background(SetupPlaceholderBase).semantics { contentDescription = description },
         ) {
             val w = constraints.maxWidth.toFloat()
             val h = constraints.maxHeight.toFloat()
@@ -294,16 +298,35 @@ private val SetupPlaceholderGlowA = Color(0xFF5B76B5)
 
 private val SetupPlaceholderGlowB = Color(0xFF276F68)
 
-/** The video's thumbnail, loaded off the main thread; null until it decodes, or when it cannot. */
+/** Fetches an accepted thumbnail URL, blocking; tests replace it to stay off the network. */
+internal val LocalSetupThumbnailLoader = staticCompositionLocalOf<(String) -> Bitmap?> { ::loadBoundedSetupThumbnail }
+
+/** The artwork of the analyzed video: its bitmap once decoded, or whether that is still pending. */
+internal class SetupThumbnail(val bitmap: Bitmap?, val loading: Boolean)
+
+/** Thumbnails already decoded, so artwork once shown comes back without another fetch. */
+private val shownThumbnails = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+}
+
+/**
+ * The video's thumbnail, loaded off the main thread. It is kept in memory, so leaving Add or
+ * recreating the screen does not lose it when the network has gone; a failed load is tried
+ * again the next time the screen is composed.
+ */
 @Composable
-internal fun rememberSetupThumbnail(thumbnailUrl: String?): Bitmap? {
+internal fun rememberSetupThumbnail(thumbnailUrl: String?): SetupThumbnail {
     val accepted = SetupThumbnailPolicy.acceptedUrl(thumbnailUrl)
-    val bitmap by produceState<Bitmap?>(null, accepted) {
-        value = if (accepted == null) null else withContext(Dispatchers.IO) {
-            loadBoundedSetupThumbnail(accepted)
-        }
+    val load = LocalSetupThumbnailLoader.current
+    return key(accepted) {
+        val kept = accepted?.let(shownThumbnails::get)
+        produceState(SetupThumbnail(kept, loading = accepted != null && kept == null)) {
+            if (accepted == null || kept != null) return@produceState
+            val bitmap = withContext(Dispatchers.IO) { load(accepted) }
+            if (bitmap != null) shownThumbnails.put(accepted, bitmap)
+            value = SetupThumbnail(bitmap, loading = false)
+        }.value
     }
-    return bitmap.takeIf { accepted != null }
 }
 
 /** The glow behind a screen about this video, from its thumbnail's colors. */
