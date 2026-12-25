@@ -1,8 +1,8 @@
 package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
-import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
-import com.ekkus.offlineytplayer.playback.storedAudioLanguageName
+import com.ekkus.offlineytplayer.playback.AudioTrackNames
+import com.ekkus.offlineytplayer.playback.NamedAudioTrack
 import java.util.Locale
 
 internal data class SetupAudioTrack(
@@ -29,6 +29,16 @@ internal data class AudioLanguageChoice(
     /** The original cannot be unchecked. */
     fun canToggle(track: SetupAudioTrack): Boolean = !track.isOriginal && unavailableReason == null
 
+    private val names: Map<String, String> by lazy {
+        val labels = AudioTrackNames.names(
+            tracks.map { NamedAudioTrack(it.trackId, it.language, it.displayName, it.isOriginal) },
+        )
+        tracks.mapIndexed { index, track -> track.trackId to labels[index] }.toMap()
+    }
+
+    /** What the track is called, by the naming rule every screen shares. */
+    fun name(track: SetupAudioTrack): String = names[track.trackId] ?: track.displayName
+
     /** Includes the original. */
     val languageCount: Int get() = 1 + selectedTrackIds.size
 
@@ -40,7 +50,8 @@ internal data class AudioLanguageChoice(
     /** For example "Audio: Original (Korean), English". */
     val summaryLabel: String
         get() = "Audio: " + tracks.filter(::isChecked).joinToString(", ") { track ->
-            if (track.isOriginal) "Original (${track.displayName})" else track.displayName
+            // "Original (…)" already marks the original, so it needs no further distinction.
+            if (!track.isOriginal) name(track) else "Original (${track.displayName.ifBlank { "unnamed" }})"
         }
 }
 
@@ -113,13 +124,6 @@ private fun addSizes(first: Long?, second: Long?): Long? {
     return if (second > Long.MAX_VALUE - first) Long.MAX_VALUE else first + second
 }
 
-/** The source's name for a language, else its name in the device's language, else the code. */
-internal fun audioLanguageName(
-    code: String,
-    displayName: String? = null,
-    locale: Locale = Locale.getDefault(),
-): String = storedAudioLanguageName(code, displayName, locale) ?: SourceMetadataPolicy.qualityLabel(code)
-
 /** Marks a Downloads row as one extra language of a video; its title is the video's. */
 internal data class DownloadRowAudioLanguage(
     val itemId: String,
@@ -130,13 +134,22 @@ internal data class DownloadRowAudioLanguage(
     val label: String get() = "Audio: $languageName"
 }
 
-internal fun downloadRowAudioLanguage(
-    download: CoreAudioLanguageDownload,
+/**
+ * The language rows of the queue, named by the shared rule with the queued tracks of one video
+ * taken together. The job carries no name, so one seen earlier from the source is used.
+ */
+internal fun downloadRowAudioLanguages(
+    downloads: List<CoreAudioLanguageDownload>,
     locale: Locale = Locale.getDefault(),
-): DownloadRowAudioLanguage =
-    DownloadRowAudioLanguage(
-        itemId = download.itemId,
-        languageCode = download.language,
-        trackId = download.trackId,
-        languageName = audioLanguageName(download.language, locale = locale),
-    )
+): Map<CoreAudioLanguageDownload, DownloadRowAudioLanguage> =
+    downloads.distinct().groupBy { it.itemId }.values.flatMap { item ->
+        val names = AudioTrackNames.names(
+            item.map {
+                NamedAudioTrack(it.trackId, it.language, AudioTrackNames.seenDisplayName(it.trackId, it.language))
+            },
+            locale,
+        )
+        item.mapIndexed { index, download ->
+            download to DownloadRowAudioLanguage(download.itemId, download.language, download.trackId, names[index])
+        }
+    }.toMap()

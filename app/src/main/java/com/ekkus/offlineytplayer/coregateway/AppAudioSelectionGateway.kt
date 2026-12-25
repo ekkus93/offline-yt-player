@@ -2,11 +2,10 @@ package com.ekkus.offlineytplayer.coregateway
 
 import com.ekkus.offlineytplayer.core.FfiSelectedAudioTrackResult
 import com.ekkus.offlineytplayer.core.ffiSaveSelectedAudioTrack
-import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import java.io.Closeable
 
 interface AppAudioSelectionGateway : Closeable {
-    /** [trackId] is the id of an audio language entry; null or the original's id means the original. */
+    /** [trackId] is a stored extra language's id, passed on unchanged; null means the original. */
     fun saveSelectedAudioTrack(itemId: String, trackId: String?): CoreGatewayResult<Boolean>
 }
 
@@ -17,8 +16,7 @@ class GeneratedUniffiAudioSelectionGateway internal constructor(
 ) : AppAudioSelectionGateway {
     override fun saveSelectedAudioTrack(itemId: String, trackId: String?): CoreGatewayResult<Boolean> {
         checkNotMainThread()
-        // The core stores the original as "no choice" and refuses it as a track id.
-        val result = save(databasePath, itemId, trackId?.takeUnless { it == AudioLanguagePolicy.OriginalId })
+        val result = save(databasePath, itemId, trackId)
         return CoreGatewayResult(
             value = result.saved,
             error = result.error?.let { error ->

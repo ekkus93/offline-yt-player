@@ -1,7 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
+import com.ekkus.offlineytplayer.playback.storedAudioLanguageName
 import java.net.URI
+import java.util.Locale
 
 internal data class DownloadSetupState(
     val sourceUrl: String,
@@ -133,7 +135,8 @@ internal fun downloadSetupFor(
             SetupAudioTrack(
                 trackId = track.trackId,
                 language = track.language,
-                displayName = audioLanguageName(track.language, track.displayName),
+                // Blank when the source states neither a name nor a language; the naming rule fills it.
+                displayName = storedAudioLanguageName(track.language, track.displayName, Locale.getDefault()).orEmpty(),
                 isOriginal = track.isOriginal,
                 estimatedBytes = track.estimatedBytes,
             )

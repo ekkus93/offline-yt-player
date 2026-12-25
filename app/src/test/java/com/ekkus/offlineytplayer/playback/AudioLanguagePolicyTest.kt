@@ -5,9 +5,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class AudioLanguagePolicyTest {
+    private val Original = AudioTrackKey.Original
+
+    private fun extra(trackId: String) = AudioTrackKey.Extra(trackId)
+
+    // The naming memory is process-wide; each test starts without one.
+    @Before
+    fun forgetNames() {
+        AudioTrackNames.memory = InMemoryAudioNameMemory()
+    }
+
     private val english = LocalExtraAudioTrack("en.4", "/lib/a/en.4.m4a", "en", "English")
     private val spanish = LocalExtraAudioTrack("es.3", "/lib/a/es.3.m4a", "es")
 
@@ -30,9 +41,9 @@ class AudioLanguagePolicyTest {
     fun theOriginalComesFirstAndExtrasKeepStoredOrder() {
         assertEquals(
             listOf(
-                AudioLanguageEntry("original", "Korean", "/lib/a/audio.m4a", true),
-                AudioLanguageEntry("en.4", "English", "/lib/a/en.4.m4a", false),
-                AudioLanguageEntry("es.3", "Spanish", "/lib/a/es.3.m4a", false),
+                AudioLanguageEntry(Original, "Korean", "/lib/a/audio.m4a"),
+                AudioLanguageEntry(extra("en.4"), "English", "/lib/a/en.4.m4a"),
+                AudioLanguageEntry(extra("es.3"), "Spanish", "/lib/a/es.3.m4a"),
             ),
             entries(asset(english, spanish)),
         )
@@ -63,7 +74,7 @@ class AudioLanguagePolicyTest {
 
         val unknown = LocalExtraAudioTrack("x.1", "/lib/a/x.m4a", "zzzz")
         val undetermined = LocalExtraAudioTrack("y.1", "/lib/a/y.m4a", "und")
-        assertEquals(listOf("zzzz", "Track 3"), entries(asset(unknown, undetermined)).drop(1).map { it.label })
+        assertEquals(listOf("zzzz", "Track y.1"), entries(asset(unknown, undetermined)).drop(1).map { it.label })
     }
 
     @Test
@@ -71,9 +82,10 @@ class AudioLanguagePolicyTest {
         val first = LocalExtraAudioTrack("es.3", "/lib/a/es.3.m4a", "es")
         val second = LocalExtraAudioTrack("es.5", "/lib/a/es.5.m4a", "es")
 
-        assertEquals(listOf("Korean", "Spanish 1", "Spanish 2"), entries(asset(first, second)).map { it.label })
-        // Regional variants are told apart by their names, without numbers.
+        assertEquals(listOf("Korean", "Spanish (track es.3)", "Spanish (track es.5)"), entries(asset(first, second)).map { it.label })
+        // Regional variants are told apart by their names, with nothing added.
         val mexico = LocalExtraAudioTrack("es.6", "/lib/a/es.6.m4a", "es-MX")
+        AudioTrackNames.memory = InMemoryAudioNameMemory()
         assertEquals(listOf("Spanish", "Spanish (Mexico)"), entries(asset(first, mexico)).drop(1).map { it.label })
     }
 
@@ -87,7 +99,7 @@ class AudioLanguagePolicyTest {
     @Test
     fun aVideoThatCarriesItsOwnAudioOffersOnlyTheOriginal() {
         assertEquals(
-            listOf(AudioLanguageEntry("original", "Korean", null, true)),
+            listOf(AudioLanguageEntry(Original, "Korean", null)),
             entries(asset(english, audioPath = null)),
         )
     }
@@ -96,66 +108,66 @@ class AudioLanguagePolicyTest {
     fun theOriginalIsTheDefaultAndReplacesAChoiceThatIsGone() {
         val list = entries(asset(english))
 
-        assertEquals("original", AudioLanguagePolicy.resolveSelection(list, null))
-        assertEquals("en.4", AudioLanguagePolicy.resolveSelection(list, "en.4"))
-        assertEquals("original", AudioLanguagePolicy.resolveSelection(list, "es.3"))
+        assertEquals(Original, AudioLanguagePolicy.resolveSelection(list, null))
+        assertEquals(extra("en.4"), AudioLanguagePolicy.resolveSelection(list, extra("en.4")))
+        assertEquals(Original, AudioLanguagePolicy.resolveSelection(list, extra("es.3")))
     }
 
     @Test
     fun nextCyclesThroughEveryLanguageAndWraps() {
         val list = entries(asset(english, spanish))
 
-        assertEquals("en.4", AudioLanguagePolicy.nextSelection(list, "original"))
-        assertEquals("es.3", AudioLanguagePolicy.nextSelection(list, "en.4"))
-        assertEquals("original", AudioLanguagePolicy.nextSelection(list, "es.3"))
-        assertEquals("en.4", AudioLanguagePolicy.nextSelection(list, "removed"))
-        assertEquals("original", AudioLanguagePolicy.nextSelection(entries(asset()), "original"))
-        assertEquals("original", AudioLanguagePolicy.nextSelection(emptyList(), null))
+        assertEquals(extra("en.4"), AudioLanguagePolicy.nextSelection(list, Original))
+        assertEquals(extra("es.3"), AudioLanguagePolicy.nextSelection(list, extra("en.4")))
+        assertEquals(Original, AudioLanguagePolicy.nextSelection(list, extra("es.3")))
+        assertEquals(extra("en.4"), AudioLanguagePolicy.nextSelection(list, extra("removed")))
+        assertEquals(Original, AudioLanguagePolicy.nextSelection(entries(asset()), Original))
+        assertEquals(Original, AudioLanguagePolicy.nextSelection(emptyList(), null))
     }
 
     @Test
     fun theSelectedLanguageReplacesTheMergedAudioFileOnly() {
         val asset = asset(english)
 
-        val request = LocalPlaybackPolicy.playbackRequestFor(AudioLanguagePolicy.assetPlaying(asset, "en.4"))
+        val request = LocalPlaybackPolicy.playbackRequestFor(AudioLanguagePolicy.assetPlaying(asset, extra("en.4")))
 
         assertEquals("/lib/a/video.mp4", request.videoPath)
         assertEquals("/lib/a/en.4.m4a", request.audioPath)
         assertEquals(asset, AudioLanguagePolicy.assetPlaying(asset, null))
-        assertEquals(asset, AudioLanguagePolicy.assetPlaying(asset, "gone"))
-        assertNull(AudioLanguagePolicy.assetPlaying(asset(audioPath = null), "en.4").audioPath)
+        assertEquals(asset, AudioLanguagePolicy.assetPlaying(asset, extra("gone")))
+        assertNull(AudioLanguagePolicy.assetPlaying(asset(audioPath = null), extra("en.4")).audioPath)
     }
 
     @Test
     fun switchingReloadsAtTheSamePositionAndPlayState() {
         val asset = asset(english)
 
-        val paused = AudioLanguagePolicy.switchTo(asset, "original", "en.4", 41_500, playWhenReady = false)
+        val paused = AudioLanguagePolicy.switchTo(asset, Original, extra("en.4"), 41_500, playWhenReady = false)
 
         assertEquals(
-            AudioSwitch.Reload("en.4", asset.copy(audioPath = english.path, startPositionMs = 41_500), play = false),
+            AudioSwitch.Reload(extra("en.4"), asset.copy(audioPath = english.path, startPositionMs = 41_500), play = false),
             paused,
         )
-        val back = AudioLanguagePolicy.switchTo(asset, "en.4", "original", -3, playWhenReady = true)
-        assertEquals(AudioSwitch.Reload("original", asset.copy(startPositionMs = 0), play = true), back)
+        val back = AudioLanguagePolicy.switchTo(asset, extra("en.4"), Original, -3, playWhenReady = true)
+        assertEquals(AudioSwitch.Reload(Original, asset.copy(startPositionMs = 0), play = true), back)
     }
 
     @Test
     fun pickingWhatIsAlreadyPlayingDoesNothing() {
         val asset = asset(english)
 
-        assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, "en.4", "en.4", 10, true))
-        assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, "original", "gone", 10, true))
+        assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, extra("en.4"), extra("en.4"), 10, true))
+        assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, Original, extra("gone"), 10, true))
     }
 
     @Test
     fun removingThePlayingLanguageReloadsTheOriginal() {
         val afterRemoval = asset(spanish)
 
-        val switch = AudioLanguagePolicy.switchTo(afterRemoval, "en.4", "en.4", 7_000, playWhenReady = true)
+        val switch = AudioLanguagePolicy.switchTo(afterRemoval, extra("en.4"), extra("en.4"), 7_000, playWhenReady = true)
 
         assertEquals(
-            AudioSwitch.Reload("original", afterRemoval.copy(startPositionMs = 7_000), play = true),
+            AudioSwitch.Reload(Original, afterRemoval.copy(startPositionMs = 7_000), play = true),
             switch,
         )
     }
@@ -168,18 +180,39 @@ class AudioLanguagePolicyTest {
     @Test
     fun aVideoOpensWithTheRememberedLanguage() {
         assertEquals(
-            AudioLanguageEntry("es.3", "Spanish", "/lib/a/es.3.m4a", false),
+            AudioLanguageEntry(extra("es.3"), "Spanish", "/lib/a/es.3.m4a"),
             opening(remembering("es.3", asset(english, spanish))),
         )
     }
 
     @Test
     fun aVideoOpensWithTheOriginalWhenNothingOrARemovedLanguageIsRemembered() {
-        val original = AudioLanguageEntry("original", "Korean", "/lib/a/audio.m4a", true)
+        val original = AudioLanguageEntry(Original, "Korean", "/lib/a/audio.m4a")
 
         assertEquals(original, opening(asset(english)))
         assertEquals(original, opening(remembering("es.3", asset(english))))
         assertEquals(original, opening(remembering("es.3", asset())))
+    }
+
+    @Test
+    fun extrasWithTheIdsTheScreensUsedToReserveAreOrdinaryTracks() {
+        val original = LocalExtraAudioTrack("original", "/lib/a/o.m4a", "fr", "French")
+        val note = LocalExtraAudioTrack("library-audio-note", "/lib/a/n.m4a", "de", "German")
+        val asset = asset(original, note)
+        val list = entries(asset)
+
+        assertEquals(listOf(Original, extra("original"), extra("library-audio-note")), list.map { it.id })
+        assertEquals(listOf(true, false, false), list.map { it.isOriginal })
+        assertEquals(extra("original"), AudioLanguagePolicy.nextSelection(list, Original))
+        assertEquals("/lib/a/o.m4a", AudioLanguagePolicy.assetPlaying(asset, extra("original")).audioPath)
+        assertEquals("/lib/a/audio.m4a", AudioLanguagePolicy.assetPlaying(asset, Original).audioPath)
+        // A stored "original" is that extra track; only a missing value is the original.
+        assertEquals("/lib/a/o.m4a", opening(remembering("original", asset)).path)
+        assertEquals("/lib/a/audio.m4a", opening(remembering(null, asset)).path)
+        assertEquals(
+            AudioSwitch.Reload(Original, asset.copy(startPositionMs = 5), play = true),
+            AudioLanguagePolicy.switchTo(asset, extra("original"), Original, 5, playWhenReady = true),
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)

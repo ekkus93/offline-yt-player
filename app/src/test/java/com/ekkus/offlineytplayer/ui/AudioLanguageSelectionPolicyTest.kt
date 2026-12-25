@@ -5,14 +5,23 @@ import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
+import com.ekkus.offlineytplayer.playback.AudioTrackNames
+import com.ekkus.offlineytplayer.playback.InMemoryAudioNameMemory
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class AudioLanguagePolicyTest {
+    // The naming memory is process-wide; each test starts without one.
+    @Before
+    fun forgetNames() {
+        AudioTrackNames.memory = InMemoryAudioNameMemory()
+    }
+
     private val korean = CoreSourceAudioTrack("ko.4", "ko", "Korean", isOriginal = true, estimatedBytes = 40)
     private val english = CoreSourceAudioTrack("en.4", "en", "English", isOriginal = false, estimatedBytes = 48)
     private val french = CoreSourceAudioTrack("fr.4", "fr", "French", isOriginal = false, estimatedBytes = 30)
@@ -209,21 +218,60 @@ class AudioLanguagePolicyTest {
     }
 
     @Test
-    fun languageNamesPreferTheSourceThenTheCodeThenTheCodeItself() {
-        assertEquals("French (dubbed)", audioLanguageName("fr", "French (dubbed)", Locale.US))
-        assertEquals("French", audioLanguageName("fr", " ", Locale.US))
-        assertEquals("français", audioLanguageName("fr", null, Locale.FRANCE))
-        assertEquals("q1_x", audioLanguageName("q1_x", locale = Locale.US))
-        assertEquals("und", audioLanguageName("und", locale = Locale.US))
+    fun twinsAreToldApartInTheChoiceTheSummaryAndTheFooterCountsEachOnce() {
+        val first = CoreSourceAudioTrack("es.3", "es", "Spanish", isOriginal = false, estimatedBytes = null)
+        val second = first.copy(trackId = "es.5")
+        val original = korean.copy(language = "es", displayName = "Spanish")
+        val choice = setup(original, second, first).audioLanguageChoice(listOf("es.3"))
+
+        assertEquals(
+            listOf("Spanish (original)", "Spanish (track es.5)", "Spanish (track es.3)"),
+            choice.tracks.map(choice::name),
+        )
+        assertEquals("Audio: Original (Spanish), Spanish (track es.3)", choice.summaryLabel)
+        assertEquals("Spanish (original), Spanish (track es.3)", AddPresentation.audioValue(choice))
+        assertEquals(listOf("es.3"), choice.selectedTrackIds)
+        assertEquals("2 languages, size unavailable", AddPresentation.audioFooter(choice))
     }
 
     @Test
     fun aLanguageDownloadRowIsLabeledWithItsLanguage() {
-        val row = downloadRowAudioLanguage(CoreAudioLanguageDownload("item", "fr", "fr.4"), Locale.US)
+        val download = CoreAudioLanguageDownload("item", "fr", "fr.4")
+        val row = downloadRowAudioLanguages(listOf(download), Locale.US).getValue(download)
 
         assertEquals("item", row.itemId)
         assertEquals("fr.4", row.trackId)
         assertEquals("Audio: French", row.label)
+    }
+
+    @Test
+    fun aDownloadRowUsesTheNameAndDistinctionSeenWhenTheLanguageWasChosen() {
+        val twins = setup(
+            korean,
+            CoreSourceAudioTrack("es.3", "es", "Latin Spanish", isOriginal = false, estimatedBytes = 1),
+            CoreSourceAudioTrack("es.5", "es", "Latin Spanish", isOriginal = false, estimatedBytes = 1),
+        ).audioLanguageChoice()
+        twins.tracks.forEach(twins::name)
+        val queued = CoreAudioLanguageDownload("item", "es", "es.5")
+
+        assertEquals(
+            "Latin Spanish (track es.5)",
+            downloadRowAudioLanguages(listOf(queued), Locale.US).getValue(queued).languageName,
+        )
+    }
+
+    @Test
+    fun queuedTwinsNeverSeenBeforeAreStillToldApartPerVideo() {
+        val downloads = listOf(
+            CoreAudioLanguageDownload("item", "es", "es.3"),
+            CoreAudioLanguageDownload("item", "es", "es.5"),
+            CoreAudioLanguageDownload("other", "es", "es.9"),
+        )
+
+        assertEquals(
+            listOf("Spanish (track es.3)", "Spanish (track es.5)", "Spanish"),
+            downloads.map(downloadRowAudioLanguages(downloads, Locale.US)::getValue).map { it.languageName },
+        )
     }
 
     private fun assertSameSetup(expected: DownloadSetupState, actual: DownloadSetupState) =

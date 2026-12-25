@@ -90,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.media3.common.PlaybackException
 import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import com.ekkus.offlineytplayer.playback.AudioSwitch
+import com.ekkus.offlineytplayer.playback.AudioTrackKey
 import com.ekkus.offlineytplayer.R
 
 internal object PlayerLayoutPolicy {
@@ -109,8 +110,8 @@ internal fun PortraitPlayerScreen(
     initialFullscreen: Boolean = false,
     // The hooks for remembering the language per video: the stored choice comes in, and each
     // choice the viewer makes goes out.
-    rememberedAudioLanguageId: String? = null,
-    onAudioLanguageSelected: (itemId: String, entryId: String) -> Unit = { _, _ -> },
+    rememberedAudioLanguageId: AudioTrackKey? = null,
+    onAudioLanguageSelected: (itemId: String, audio: AudioTrackKey) -> Unit = { _, _ -> },
     // What the Library knows about the video and the media does not: its thumbnail, which gives
     // the screen its glow, and the quality that was downloaded.
     artworkPath: String? = null,
@@ -263,7 +264,7 @@ internal fun PortraitPlayerScreen(
                 // back to the original (ADR 0008). The remembered choice is left alone.
                 override fun onPlayerError(error: PlaybackException) {
                     if (disposed) return
-                    val fallback = AudioLanguagePolicy.switchTo(validated, audioLanguageId, AudioLanguagePolicy.OriginalId, connected.currentPosition, connected.playWhenReady)
+                    val fallback = AudioLanguagePolicy.switchTo(validated, audioLanguageId, AudioTrackKey.Original, connected.currentPosition, connected.playWhenReady)
                     if (fallback !is AudioSwitch.Reload) return
                     audioLanguageId = fallback.selectedId
                     connected.reload(fallback)

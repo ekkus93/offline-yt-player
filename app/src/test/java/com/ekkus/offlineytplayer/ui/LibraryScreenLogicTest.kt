@@ -3,6 +3,9 @@ package com.ekkus.offlineytplayer.ui
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetailAsset
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetails
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import com.ekkus.offlineytplayer.playback.AudioTrackKey
+import com.ekkus.offlineytplayer.playback.AudioTrackNames
+import com.ekkus.offlineytplayer.playback.InMemoryAudioNameMemory
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.resilience.RecoveryUiAction
@@ -11,9 +14,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class LibraryScreenLogicTest {
+    // The naming memory is process-wide; each test starts without one.
+    @Before
+    fun forgetNames() {
+        AudioTrackNames.memory = InMemoryAudioNameMemory()
+    }
+
     private fun row(
         id: String,
         title: String = id,
@@ -134,9 +144,63 @@ class LibraryScreenLogicTest {
         assertEquals(listOf("Portuguese", "English", "Spanish"), rows.map { it.name })
         assertEquals(listOf(true, true, false), rows.map { it.stored })
         assertTrue(rows.first().original)
-        assertEquals("3 languages, 117 MB of audio", libraryAudioTotal(rows, setOf("en", "es")))
-        assertEquals("1 language, 39.0 MB of audio", libraryAudioTotal(rows, emptySet()))
-        assertNull(libraryAudioRemovalWarning(rows, setOf("en", "es")))
-        assertEquals("English is deleted from this phone.", libraryAudioRemovalWarning(rows, setOf("es")))
+        assertEquals("3 languages, 117 MB of audio", libraryAudioTotal(rows, keys("en", "es")))
+        assertEquals("1 language, 39.0 MB of audio", libraryAudioTotal(rows, keys()))
+        assertNull(libraryAudioRemovalWarning(rows, keys("en", "es")))
+        assertEquals("English is deleted from this phone.", libraryAudioRemovalWarning(rows, keys("es")))
+    }
+
+    private fun keys(vararg ids: String): Set<AudioTrackKey> = ids.mapTo(mutableSetOf()) { AudioTrackKey.Extra(it) }
+
+    private fun withExtras(vararg extras: LocalExtraAudioTrack) = row("i").copy(
+        storedAudio = StoredAudioLanguages(originalDisplayName = "Portuguese", extraTracks = extras.toList()),
+    )
+
+    private fun stored(trackId: String, name: String) = LocalExtraAudioTrack(trackId, "/data/$trackId.m4a", "es", name)
+
+    private fun sized(assetId: String, bytes: Long) = CoreLibraryDetailAsset(assetId, "audio", "$bytes", bytes, null, false)
+
+    @Test
+    fun extrasWithTheIdsOfTheOriginalRowAndTheNoteHaveTheirOwnRows() {
+        val row = withExtras(stored("original", "French"), stored("library-audio-note", "German"))
+        val assets = listOf(sized("audio", 1_000), sized("audio:es:original", 2_000), sized("audio:es:library-audio-note", 3_000))
+        val rows = libraryAudioRows(row, details(assets = assets), emptyList())
+
+        assertEquals(
+            listOf(AudioTrackKey.Original, AudioTrackKey.Extra("original"), AudioTrackKey.Extra("library-audio-note")),
+            rows.map { it.key },
+        )
+        assertEquals(listOf("Portuguese", "French", "German"), rows.map { it.name })
+        assertEquals(listOf(true, false, false), rows.map { it.original })
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), rows.map { it.bytes })
+        // Unchecking the extra called "original" deletes it, and never the original.
+        assertEquals("French is deleted from this phone.", libraryAudioRemovalWarning(rows, keys("library-audio-note")))
+        assertEquals("French, German are deleted from this phone.", libraryAudioRemovalWarning(rows, keys()))
+        assertEquals("2 languages, 4.0 KB of audio", libraryAudioTotal(rows, keys("library-audio-note")))
+    }
+
+    @Test
+    fun tracksWithOneNameKeepTheirLabelsWhateverIsListedAndInWhatOrder() {
+        val twins = listOf(
+            CoreSourceAudioTrack("es.3", "es", "Spanish", false, null),
+            CoreSourceAudioTrack("es.5", "es", "Spanish", false, null),
+        )
+        fun labels(rows: List<LibraryAudioRow>) = rows.drop(1).associate { it.key.trackId to it.name }
+        val expected = mapOf("es.3" to "Spanish (track es.3)", "es.5" to "Spanish (track es.5)")
+
+        assertEquals(expected, labels(libraryAudioRows(withExtras(), null, twins)))
+        assertEquals(expected, labels(libraryAudioRows(withExtras(), null, twins.reversed())))
+        // Sizes that change between analyses do not matter.
+        assertEquals(expected, labels(libraryAudioRows(withExtras(), null, twins.map { it.copy(estimatedBytes = 5) })))
+        // One stored, the other only offered.
+        assertEquals(expected, labels(libraryAudioRows(withExtras(stored("es.5", "Spanish")), null, twins.reversed())))
+        // Only one of them on the phone and the source out of reach.
+        assertEquals(
+            mapOf("es.5" to "Spanish (track es.5)"),
+            labels(libraryAudioRows(withExtras(stored("es.5", "Spanish")), null, emptyList())),
+        )
+        val both = libraryAudioRows(withExtras(stored("es.5", "Spanish"), stored("es.3", "Spanish")), null, emptyList())
+        assertEquals(expected, labels(both))
+        assertEquals("Spanish (track es.3) is deleted from this phone.", libraryAudioRemovalWarning(both, keys("es.5")))
     }
 }

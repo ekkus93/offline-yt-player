@@ -4,13 +4,13 @@ import java.util.Locale
 
 /** One choice in the Audio control or the Audio languages page. */
 internal data class AudioLanguageEntry(
-    /** The track id, or [AudioLanguagePolicy.OriginalId] for the original. */
-    val id: String,
+    val id: AudioTrackKey,
     val label: String,
     /** The separate audio file to play; null when the original is inside the video file. */
     val path: String?,
-    val isOriginal: Boolean,
-)
+) {
+    val isOriginal: Boolean get() = id == AudioTrackKey.Original
+}
 
 /** What the Player has to do when the viewer picks an audio language while watching. */
 internal sealed interface AudioSwitch {
@@ -21,15 +21,10 @@ internal sealed interface AudioSwitch {
      * resume only if [play]. [asset] has the chosen file as its audio, so it must only be
      * handed to the player, never used to list languages again.
      */
-    data class Reload(val selectedId: String, val asset: LocalPlaybackAsset, val play: Boolean) : AudioSwitch
+    data class Reload(val selectedId: AudioTrackKey, val asset: LocalPlaybackAsset, val play: Boolean) : AudioSwitch
 }
 
 internal object AudioLanguagePolicy {
-    /** Fixed, so a remembered choice of the original survives a change of its track id. */
-    const val OriginalId = "original"
-
-    private const val UnnamedOriginalLabel = "Original"
-
     /**
      * The original first, then the extra languages in stored order. Extras are offered only
      * when the original is a separate file: otherwise the video file carries its own audio,
@@ -37,50 +32,45 @@ internal object AudioLanguagePolicy {
      */
     fun entries(asset: LocalPlaybackAsset, locale: Locale = Locale.getDefault()): List<AudioLanguageEntry> {
         val stored = asset.storedAudio
-        val original = AudioLanguageEntry(
-            id = OriginalId,
-            label = label(stored.originalDisplayName, stored.originalLanguage, UnnamedOriginalLabel, locale),
-            path = asset.audioPath,
-            isOriginal = true,
+        val extras = if (asset.audioPath == null) {
+            emptyList()
+        } else {
+            stored.extraTracks.filter { it.trackId.isNotBlank() }.distinctBy { it.trackId }
+        }
+        val names = AudioTrackNames.names(
+            listOf(NamedAudioTrack(null, stored.originalLanguage, stored.originalDisplayName)) +
+                extras.map { NamedAudioTrack(it.trackId, it.language, it.displayName) },
+            locale,
         )
-        if (asset.audioPath == null) return listOf(original)
-        val extras = stored.extraTracks
-            .filter { it.trackId.isNotBlank() && it.trackId != OriginalId }
-            .distinctBy { it.trackId }
-            .mapIndexed { index, track ->
-                AudioLanguageEntry(
-                    id = track.trackId,
-                    label = label(track.displayName, track.language, "Track ${index + 2}", locale),
-                    path = track.path,
-                    isOriginal = false,
-                )
+        return listOf(AudioLanguageEntry(AudioTrackKey.Original, names.first(), asset.audioPath)) +
+            extras.mapIndexed { index, track ->
+                AudioLanguageEntry(AudioTrackKey.Extra(track.trackId), names[index + 1], track.path)
             }
-        return numberRepeatedLabels(listOf(original) + extras)
     }
 
     fun canSwitch(entries: List<AudioLanguageEntry>): Boolean = entries.size > 1
 
     /** The original by default, and whenever the remembered language is no longer stored. */
-    fun resolveSelection(entries: List<AudioLanguageEntry>, rememberedId: String?): String =
-        rememberedId?.takeIf { id -> entries.any { it.id == id } } ?: OriginalId
+    fun resolveSelection(entries: List<AudioLanguageEntry>, rememberedId: AudioTrackKey?): AudioTrackKey =
+        rememberedId?.takeIf { id -> entries.any { it.id == id } } ?: AudioTrackKey.Original
 
     /** The entry to play when the video opens: the remembered language if it is still stored. */
     fun openingEntry(asset: LocalPlaybackAsset, locale: Locale = Locale.getDefault()): AudioLanguageEntry {
         val entries = entries(asset, locale)
-        val id = resolveSelection(entries, asset.storedAudio.rememberedTrackId)
+        val id = resolveSelection(entries, AudioTrackKey.of(asset.storedAudio.rememberedTrackId))
         return entries.first { it.id == id }
     }
 
     /** The Audio control cycles every language and wraps; audio is never off. */
-    fun nextSelection(entries: List<AudioLanguageEntry>, currentId: String?): String {
-        if (entries.isEmpty()) return OriginalId
+    fun nextSelection(entries: List<AudioLanguageEntry>, currentId: AudioTrackKey?): AudioTrackKey {
+        if (entries.isEmpty()) return AudioTrackKey.Original
         val current = resolveSelection(entries, currentId)
         val index = entries.indexOfFirst { it.id == current }
         return entries[(index + 1) % entries.size].id
     }
 
     /** [asset] as the player should prepare it with the selected language. */
-    fun assetPlaying(asset: LocalPlaybackAsset, selectedId: String?): LocalPlaybackAsset {
+    fun assetPlaying(asset: LocalPlaybackAsset, selectedId: AudioTrackKey?): LocalPlaybackAsset {
         val entries = entries(asset)
         val id = resolveSelection(entries, selectedId)
         return asset.copy(audioPath = entries.first { it.id == id }.path)
@@ -92,8 +82,8 @@ internal object AudioLanguagePolicy {
      */
     fun switchTo(
         asset: LocalPlaybackAsset,
-        playingId: String,
-        requestedId: String,
+        playingId: AudioTrackKey,
+        requestedId: AudioTrackKey,
         positionMs: Long,
         playWhenReady: Boolean,
     ): AudioSwitch {
@@ -104,19 +94,5 @@ internal object AudioLanguagePolicy {
             asset = assetPlaying(asset, selected).copy(startPositionMs = positionMs.coerceAtLeast(0L)),
             play = playWhenReady,
         )
-    }
-
-    /** The shared language name, else [fallback] for a track that states nothing. */
-    private fun label(displayName: String?, language: String?, fallback: String, locale: Locale): String =
-        storedAudioLanguageName(language, displayName, locale) ?: fallback
-
-    private fun numberRepeatedLabels(entries: List<AudioLanguageEntry>): List<AudioLanguageEntry> {
-        val counts = entries.groupingBy { it.label }.eachCount()
-        val seen = mutableMapOf<String, Int>()
-        return entries.map { entry ->
-            if (counts.getValue(entry.label) == 1) return@map entry
-            val number = seen.merge(entry.label, 1, Int::plus)
-            entry.copy(label = "${entry.label} $number")
-        }
     }
 }

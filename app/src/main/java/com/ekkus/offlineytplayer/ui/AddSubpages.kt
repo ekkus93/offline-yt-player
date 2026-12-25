@@ -161,7 +161,7 @@ private fun LanguageRow(choice: AudioLanguageChoice, track: SetupAudioTrack, onT
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         RowText(
-            track.displayName,
+            choice.name(track),
             AddPresentation.audioTrackDetail(track),
             if (track.isOriginal) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             Modifier.weight(1f),

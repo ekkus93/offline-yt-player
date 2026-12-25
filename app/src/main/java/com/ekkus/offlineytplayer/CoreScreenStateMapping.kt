@@ -57,7 +57,7 @@ import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import com.ekkus.offlineytplayer.ui.LibraryRowModel
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import com.ekkus.offlineytplayer.ui.OfflineYTPlayerApp
-import com.ekkus.offlineytplayer.ui.downloadRowAudioLanguage
+import com.ekkus.offlineytplayer.ui.downloadRowAudioLanguages
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -180,12 +180,13 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
     if (snapshots.any { titlesByJobId[it.jobId].isNullOrBlank() }) {
         return DownloadsScreenState.Failed("Download presentation metadata is unavailable.")
     }
+    val languages = downloadRowAudioLanguages(snapshots.mapNotNull { it.audioLanguage })
     return DownloadsScreenState.Ready(snapshots.map { snapshot ->
         val total = snapshot.totalBytes
         val percent = total?.takeIf { it > 0L }?.let { boundedDownloadPercent(snapshot.bytesDownloaded, it) }
         DownloadRowModel(
             id = snapshot.jobId,
-            audioLanguage = snapshot.audioLanguage?.let(::downloadRowAudioLanguage),
+            audioLanguage = snapshot.audioLanguage?.let(languages::get),
             title = SourceMetadataPolicy.title(checkNotNull(titlesByJobId[snapshot.jobId])),
             state = snapshot.state.toUiState(),
             percent = percent,

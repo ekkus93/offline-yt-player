@@ -33,7 +33,7 @@ internal object AddPresentation {
 
     /** The names of the languages that would be downloaded, original first. */
     fun audioValue(choice: AudioLanguageChoice): String =
-        choice.tracks.filter(choice::isChecked).joinToString(", ") { it.displayName }
+        choice.tracks.filter(choice::isChecked).joinToString(", ", transform = choice::name)
 
     /** A language's name in itself, or null when that adds nothing to [shownName]. */
     fun nativeLanguageName(code: String, shownName: String): String? {

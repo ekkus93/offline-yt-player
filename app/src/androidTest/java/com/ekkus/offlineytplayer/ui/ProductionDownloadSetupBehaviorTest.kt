@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
@@ -231,6 +233,55 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(5_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {
             assertEquals(listOf("es"), controls.enqueuedSelections.single().extraAudioTrackIds)
+        }
+    }
+
+    /** Two dubs named alike, with no sizes: each is chosen on its own, whatever the source's order. */
+    @Test
+    fun languagesWithOneNameAreToldApartAndChosenOnTheirOwn() {
+        val controls = FakeDownloadControlGateway()
+        val original = CoreSourceAudioTrack("pt", "pt", "Portuguese", isOriginal = true, estimatedBytes = null)
+        val spanish = listOf("es.3", "es.5").map { CoreSourceAudioTrack(it, "es", "Spanish", false, null) }
+        val source = FakeSourceAnalysisGateway(
+            analysis = CoreSourceAnalysis(
+                sourceUrl = "https://youtu.be/dQw4w9WgXcQ",
+                title = "Twin fixture",
+                durationMs = 42_000L,
+                thumbnailUrl = null,
+                qualityLabel = "720p",
+                estimatedBytes = 10_000_000L,
+                qualityOptions = listOf(
+                    CoreSourceQualityChoice("720p", 10_000_000L, "video-720p", separateAudio = true),
+                ),
+                audioTracks = listOf(original) + spanish.reversed(),
+            ),
+        )
+        compose.setContent {
+            OfflineYTPlayerApp(
+                initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ",
+                sourceAnalysisGateway = source,
+                downloadControlGateway = controls,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+        compose.onNodeWithText("Analyze").performClick()
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("Twin fixture").assertIsDisplayed() }.isSuccess
+        }
+
+        compose.onNodeWithText("Audio languages").performClick()
+        compose.onNodeWithText("Portuguese").assert(hasText("Original, always kept"))
+        compose.onNodeWithText("Spanish (track es.3)").assertIsOff().performClick()
+        compose.onNodeWithText("Spanish (track es.3)").assertIsOn()
+        compose.onNodeWithText("Spanish (track es.5)").assertIsOff()
+        compose.onNodeWithText("2 languages, size unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Use these languages").performClick()
+        compose.onNodeWithText("Portuguese, Spanish (track es.3)").assertIsDisplayed()
+        compose.onNodeWithText("Download").performClick()
+        compose.waitUntil(5_000) { controls.enqueuedSelections.isNotEmpty() }
+        compose.runOnIdle {
+            assertEquals(listOf("es.3"), controls.enqueuedSelections.single().extraAudioTrackIds)
         }
     }
 

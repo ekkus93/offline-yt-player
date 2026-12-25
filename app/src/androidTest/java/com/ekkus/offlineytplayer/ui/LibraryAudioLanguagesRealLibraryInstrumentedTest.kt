@@ -6,14 +6,19 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
+import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
@@ -22,6 +27,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -39,6 +45,17 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTestBase() {
     private val analyzed = CopyOnWriteArrayList<String>()
+
+    /** What the fake source answers; by default the original and German. */
+    private var offering: (String) -> CoreGatewayResult<CoreSourceAnalysis> = { url ->
+        offeringTracks(
+            url,
+            listOf(
+                CoreSourceAudioTrack("en.1", "en", "English", true, null),
+                CoreSourceAudioTrack("de.1", "de", "German", false, OfferedGermanBytes),
+            ),
+        )
+    }
 
     override fun installOverrides() {
         MainActivityDependencyOverrides.installForInstrumentation(
@@ -58,7 +75,8 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             openAudioLanguages("English, German, French")
 
             row("English").assertIsOn().assertIsNotEnabled()
-            compose.onNode(isToggleable() and hasText("Original, always kept")).assert(hasText("English"))
+            compose.onNode(isToggleable() and hasText("Original, always kept"))
+                .assert(hasText("English"))
             row("French").assertIsOn().assertIsEnabled().assert(hasText(size(FrenchFixture)))
             row("German").assertIsOn().assertIsEnabled().assert(hasText(size(GermanFixture)))
             assertEquals(listOf(canonicalUrl(item)), analyzed.distinct())
@@ -132,31 +150,177 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
         }
     }
 
+    /**
+     * Extra tracks whose ids are the words the page and the Player once used for their own rows,
+     * with the real original and the note both on screen.
+     */
+    @Test
+    fun tracksWithTheReservedLookingIdsAreListedPlayedRememberedAndRemoved() {
+        val item = "audio-languages-ids"
+        offering = { CoreGatewayResult(null, CoreGatewayError("NETWORK", "offline", true)) }
+        seedDownload(
+            item,
+            item,
+            listOf(
+                video(item),
+                original(item),
+                extra(item, "fr", "original", "French", FrenchFixture, "m4a", "audio/mp4"),
+                extra(item, "de", "library-audio-note", "German", GermanFixture, "webm", "audio/webm"),
+            ),
+        )
+        val both = arrayOf("audio.m4a", "audio/library-audio-note.webm", "audio/original.m4a", "video.mp4")
+
+        openApp().use {
+            awaitCompleted(item)
+            assertFiles(item, *both)
+            openAudioLanguages("English, German, French")
+            compose.waitUntil(15_000) { exists(hasText("More languages could not be listed", substring = true)) }
+            listOf("English", "German", "French").forEach { language ->
+                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(language))
+                row(language).assertIsDisplayed().assertIsOn()
+            }
+            compose.onNode(hasScrollToNodeAction())
+                .performScrollToNode(hasText("More languages could not be listed", substring = true))
+            row("English").assertIsNotEnabled()
+
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            compose.onNodeWithText("Play").performClick()
+            awaitSampleRate(OriginalSampleRate)
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            awaitSampleRate(GermanSampleRate)
+            compose.onNodeWithContentDescription("Audio: German").performClick()
+            awaitSampleRate(FrenchSampleRate)
+            compose.onNodeWithContentDescription("Audio: French").performClick()
+            awaitSampleRate(OriginalSampleRate)
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.onNodeWithContentDescription("Audio: German").performClick()
+            awaitSampleRate(FrenchSampleRate)
+            awaitRemembered(item, "original")
+        }
+
+        openApp().use {
+            openAudioLanguages("English, German, French")
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            // Playing left a resume position, so the button may now read "Continue at …".
+            compose.onNode(hasClickAction() and (hasText("Play") or hasText("Continue at", substring = true))).performClick()
+            compose.waitUntil(10_000) { exists(hasContentDescription("Audio: French")) }
+            awaitSampleRate(FrenchSampleRate)
+        }
+
+        openApp().use {
+            openAudioLanguages("English, German, French")
+            row("French").performClick()
+            compose.onNodeWithText("French is deleted from this phone.", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Use these languages").performClick()
+            awaitText("English, German")
+            assertFiles(item, "audio.m4a", "audio/library-audio-note.webm", "video.mp4")
+            assertEquals(listOf("library-audio-note"), playback(item).extraAudioTracks.map { it.trackId })
+            assertNull(playback(item).selectedAudioTrackId)
+
+            compose.onNodeWithText("Audio languages").performClick()
+            awaitRow("German")
+            row("German").performClick()
+            compose.onNodeWithText("Use these languages").performClick()
+            awaitText("English")
+            assertFiles(item, "audio.m4a", "video.mp4")
+            assertEquals(listOf("audio", "video"), assetIds(item))
+        }
+    }
+
+    /** Two dubs the source names alike: the label says which is which, also once one is gone. */
+    @Test
+    fun tracksWithOneNameAreToldApartAndTheOneChosenForRemovalIsRemoved() {
+        val item = "audio-languages-twins"
+        val offered = listOf("es.3", "es.5").map { CoreSourceAudioTrack(it, "es", "Spanish", false, null) }
+        offering = { offeringSpanish(it, offered) }
+        seedDownload(
+            item,
+            item,
+            listOf(
+                video(item),
+                original(item),
+                extra(item, "es", "es.3", "Spanish", FrenchFixture, "m4a", "audio/mp4"),
+                extra(item, "es", "es.5", "Spanish", GermanFixture, "webm", "audio/webm"),
+            ),
+        )
+        val first = "Spanish (track es.3)"
+        val second = "Spanish (track es.5)"
+
+        openApp().use {
+            awaitCompleted(item)
+            openAudioLanguages("English, $first, $second")
+            row(first).assertIsOn().assert(hasText(size(FrenchFixture)))
+            row(second).assertIsOn().assert(hasText(size(GermanFixture)))
+        }
+
+        // The source now lists them the other way round.
+        offering = { offeringSpanish(it, offered.reversed()) }
+        openApp().use {
+            openAudioLanguages("English, $first, $second")
+            row(first).performClick()
+            row(first).assertIsOff()
+            row(second).assertIsOn()
+            compose.onNodeWithText("$first is deleted from this phone.", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Use these languages").performClick()
+
+            // The survivor keeps its label, though nothing else is called Spanish now.
+            awaitText("English, $second")
+            assertFiles(item, "audio.m4a", "audio/es.5.webm", "video.mp4")
+            assertEquals(listOf("es.5"), playback(item).extraAudioTracks.map { it.trackId })
+
+            compose.onNodeWithText("Play").performClick()
+            awaitSampleRate(OriginalSampleRate)
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.onNodeWithContentDescription("Audio: $second").assertIsDisplayed()
+            awaitSampleRate(GermanSampleRate)
+        }
+    }
+
+    private fun extra(
+        item: String,
+        language: String,
+        trackId: String,
+        name: String,
+        fixture: String,
+        extension: String,
+        mime: String,
+    ) = planAsset(
+        item, "audio:$language:$trackId", "Audio", fixture, "audio/$trackId.$extension", mime,
+        Triple(language, trackId, name),
+    )
+
+    private fun awaitRemembered(item: String, trackId: String) =
+        compose.waitUntil(10_000) { playback(item).selectedAudioTrackId == trackId }
+
+    private fun offeringSpanish(sourceUrl: String, spanish: List<CoreSourceAudioTrack>) =
+        offeringTracks(sourceUrl, listOf(CoreSourceAudioTrack("en.1", "en", "English", true, null)) + spanish)
+
+    private fun offeringTracks(sourceUrl: String, tracks: List<CoreSourceAudioTrack>) = CoreGatewayResult(
+        CoreSourceAnalysis(
+            sourceUrl = sourceUrl,
+            title = Title,
+            durationMs = 20_000,
+            thumbnailUrl = null,
+            qualityLabel = "720p",
+            estimatedBytes = null,
+            audioTracks = tracks,
+        ),
+        null,
+    )
+
     /** What a source with dubbed audio would list; French is deliberately not offered again. */
     private inner class OfferingSource : AppSourceAnalysisGateway {
         override fun analyze(sourceUrl: String): CoreGatewayResult<CoreSourceAnalysis> {
             analyzed += sourceUrl
-            return CoreGatewayResult(
-                CoreSourceAnalysis(
-                    sourceUrl = sourceUrl,
-                    title = Title,
-                    durationMs = 20_000,
-                    thumbnailUrl = null,
-                    qualityLabel = "720p",
-                    estimatedBytes = null,
-                    audioTracks = listOf(
-                        CoreSourceAudioTrack("en.1", "en", "English", true, null),
-                        CoreSourceAudioTrack("de.1", "de", "German", false, OfferedGermanBytes),
-                    ),
-                ),
-                null,
-            )
+            return offering(sourceUrl)
         }
 
         override fun close() = Unit
     }
 
     private companion object {
+        const val FrenchSampleRate = 32_000
+
         /** Unlike any fixture's size, so the offered row cannot be mistaken for a stored one. */
         const val OfferedGermanBytes = 7_700_000L
     }

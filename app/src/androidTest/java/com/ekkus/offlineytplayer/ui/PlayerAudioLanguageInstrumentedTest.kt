@@ -34,6 +34,7 @@ import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiAudioSelectionGateway
 import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
+import com.ekkus.offlineytplayer.playback.AudioTrackKey
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
@@ -73,7 +74,7 @@ class PlayerAudioLanguageInstrumentedTest {
     @Volatile
     private var servicePlayer: ExoPlayer? = null
     private var observer: MediaController? = null
-    private val hooked = CopyOnWriteArrayList<Pair<String, String>>()
+    private val hooked = CopyOnWriteArrayList<Pair<String, AudioTrackKey>>()
 
     // Outer rule: the service and its player are process-wide, so each test starts a fresh one.
     @get:Rule(order = 0)
@@ -118,7 +119,14 @@ class PlayerAudioLanguageInstrumentedTest {
         compose.onNodeWithContentDescription("Audio: German").performClick()
         compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
         awaitLanguage(Original)
-        assertEquals(listOf("item-1" to "fr", "item-1" to "de", "item-1" to "original"), hooked.toList())
+        assertEquals(
+            listOf(
+                "item-1" to AudioTrackKey.Extra("fr"),
+                "item-1" to AudioTrackKey.Extra("de"),
+                "item-1" to AudioTrackKey.Original,
+            ),
+            hooked.toList(),
+        )
     }
 
     @Test
@@ -240,6 +248,40 @@ class PlayerAudioLanguageInstrumentedTest {
         assertTrue(!player { playWhenReady })
     }
 
+    /** A source may use the ids the screens once reserved for their own rows (ADR 0008). */
+    @Test
+    fun extrasCalledOriginalAndNoteSwitchSurviveRecreationAndAreSavedAsThemselves() {
+        val asset = asset(
+            extras = listOf(
+                extra("original", "lang_aac_32k_20s.m4a", "fr", "French"),
+                extra("library-audio-note", "lang_opus_20s.webm", "de", "German"),
+            ),
+        )
+        val french = Track(asset.storedAudio.extraTracks[0].path, 32_000, MimeTypes.AUDIO_AAC)
+        val german = Track(asset.storedAudio.extraTracks[1].path, 48_000, MimeTypes.AUDIO_OPUS)
+        val restoration = StateRestorationTester(compose)
+        connectObserver()
+        restoration.setContent { Screen(asset, AppSettingsSnapshot()) }
+        awaitLanguage(Original)
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        awaitLanguage(french)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed().performClick()
+        awaitLanguage(german)
+        compose.onNodeWithContentDescription("Audio: German").performClick()
+        awaitLanguage(Original)
+
+        assertEquals(
+            listOf(
+                "item-1" to AudioTrackKey.Extra("original"),
+                "item-1" to AudioTrackKey.Extra("library-audio-note"),
+                "item-1" to AudioTrackKey.Original,
+            ),
+            hooked.toList(),
+        )
+    }
+
     @Test
     fun theRememberedLanguageIsUsedWhenThePlayerOpens() {
         val asset = asset()
@@ -338,7 +380,7 @@ class PlayerAudioLanguageInstrumentedTest {
         val asset = asset()
         val expected = requireNotNull(playerDetailLine(null, PlayerSeekPolicy.mediaBytesOnDevice(asset)))
         // The player is handed this asset while German plays; a label taken from it would differ.
-        val reloaded = AudioLanguagePolicy.assetPlaying(asset, "de")
+        val reloaded = AudioLanguagePolicy.assetPlaying(asset, AudioTrackKey.Extra("de"))
         assertNotEquals(expected, playerDetailLine(null, PlayerSeekPolicy.mediaBytesOnDevice(reloaded)))
         show(asset)
         awaitLanguage(Original)
@@ -502,7 +544,7 @@ class PlayerAudioLanguageInstrumentedTest {
             settings = settings,
             onUpdateSettings = {},
             positionGatewayFactory = { NoopPositionGateway },
-            rememberedAudioLanguageId = remembered,
+            rememberedAudioLanguageId = remembered?.let(AudioTrackKey::of),
             onAudioLanguageSelected = { item, entry -> hooked += item to entry },
             onBack = {},
         )

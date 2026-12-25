@@ -3,7 +3,6 @@ package com.ekkus.offlineytplayer.coregateway
 import com.ekkus.offlineytplayer.core.FfiError
 import com.ekkus.offlineytplayer.core.FfiErrorKind
 import com.ekkus.offlineytplayer.core.FfiSelectedAudioTrackResult
-import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,14 +45,15 @@ class AppAudioSelectionGatewayTest {
     }
 
     @Test
-    fun theOriginalIsSavedAsNoChoice() {
+    fun theOriginalIsSavedAsNoChoiceAndEveryTrackIdIsPassedOnAsItIs() {
         val calls = mutableListOf<Triple<String, String, String?>>()
         val gateway = gateway(calls)
 
-        gateway.saveSelectedAudioTrack("item-1", AudioLanguagePolicy.OriginalId)
         gateway.saveSelectedAudioTrack("item-1", null)
+        // A source may call an extra language "original"; that is a track, not the original.
+        gateway.saveSelectedAudioTrack("item-1", "original")
 
-        assertEquals(listOf(null, null), calls.map { it.third })
+        assertEquals(listOf(null, "original"), calls.map { it.third })
     }
 
     @Test

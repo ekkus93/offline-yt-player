@@ -41,7 +41,9 @@ import com.ekkus.offlineytplayer.downloads.DownloadNotificationPermissionPolicy
 import com.ekkus.offlineytplayer.downloads.DownloadNotificationPermissionStateStore
 import com.ekkus.offlineytplayer.downloads.SchedulingDownloadControlGateway
 import com.ekkus.offlineytplayer.downloads.WaitingDownloadRecovery
+import com.ekkus.offlineytplayer.playback.AudioTrackNames
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.SharedPreferencesAudioNameMemory
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
@@ -107,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AudioTrackNames.memory = SharedPreferencesAudioNameMemory(applicationContext)
         // Compose restores the visible search draft; restore the matching repository query too.
         // Otherwise the UI can display a filter that the reopened repository does not apply.
         savedInstanceState?.let { restored ->
