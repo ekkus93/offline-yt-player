@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -38,12 +38,28 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+// The bar's own colors, from the mockups (GlassDownloads and GlassLightDownloads).
+private val DarkBarGround = Color(0xFF0C1019)
+private val DarkBarInk = Color(0xFF9AA6BA)
+private val HighlightShape = RoundedCornerShape(10.dp)
+private val PillShape = RoundedCornerShape(12.dp)
+
+/** The soft blue rounded rectangle behind the selected destination. */
+@Composable
+private fun highlightColor(): Color = MaterialTheme.colorScheme.primary.copy(alpha = if (isLightGround()) 0.12f else 0.16f)
+
+/** Icons and labels of the destinations that are not selected. */
+@Composable
+private fun unselectedColor(): Color = if (isLightGround()) MaterialTheme.colorScheme.onSurfaceVariant else DarkBarInk
+
 /**
- * The bottom navigation: the screen's own ground under a hairline rule. At the largest text sizes
- * only the current destination shows its name; the others keep theirs for TalkBack.
+ * The bottom navigation: its own ground under a hairline rule, with a soft blue rounded rectangle
+ * behind the selected destination's icon. At the largest text sizes only the current destination
+ * shows its name, beside its icon and inside the highlight; the others keep theirs for TalkBack.
  */
 @Composable
 internal fun ProgramNavigationBar(
@@ -52,16 +68,17 @@ internal fun ProgramNavigationBar(
     downloadsAttention: Int,
 ) {
     val largest = isLargestText()
+    val light = isLightGround()
     Column(
         Modifier
             .fillMaxWidth()
             // Painted before the inset, so the system navigation area sits on the same ground.
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (light) MaterialTheme.colorScheme.surfaceContainerLowest else DarkBarGround)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = if (light) MaterialTheme.colorScheme.outlineVariant else Color.White.copy(alpha = 0.06f))
         Row(
-            Modifier.fillMaxWidth().selectableGroup().padding(horizontal = if (largest) 8.dp else 0.dp),
+            Modifier.fillMaxWidth().selectableGroup().padding(horizontal = if (largest) 4.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppDestination.entries.forEach { item ->
@@ -87,13 +104,18 @@ private fun RowScope.LabeledDestination(item: AppDestination, selected: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        DestinationIcon(item, selected, attention)
-        Spacer(Modifier.height(5.dp))
+        Box(
+            Modifier.size(52.dp, 30.dp).background(if (selected) highlightColor() else Color.Transparent, HighlightShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            DestinationIcon(item, selected, attention, 21.dp)
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             item.label,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) MaterialTheme.colorScheme.onBackground else unselectedColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -104,20 +126,21 @@ private fun RowScope.LabeledDestination(item: AppDestination, selected: Boolean,
 private fun CurrentDestinationPill(item: AppDestination, attention: Int, onClick: () -> Unit) {
     Row(
         Modifier
-            .padding(vertical = 8.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(vertical = 6.dp)
+            .clip(PillShape)
+            .background(highlightColor())
             .selectable(selected = true, role = Role.Tab, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DestinationIcon(item, selected = true, attention = attention)
-        Spacer(Modifier.width(8.dp))
+        DestinationIcon(item, selected = true, attention = attention, size = 24.dp)
+        Spacer(Modifier.width(6.dp))
         Text(
             item.label,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
-            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
     }
@@ -132,19 +155,19 @@ private fun RowScope.IconDestination(item: AppDestination, attention: Int, onCli
             .heightIn(min = 64.dp),
         contentAlignment = Alignment.Center,
     ) {
-        DestinationIcon(item, selected = false, attention = attention)
+        DestinationIcon(item, selected = false, attention = attention, size = 24.dp)
     }
 }
 
 /** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
 @Composable
-private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int) {
-    val tint: Color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int, size: Dp) {
+    val tint: Color = if (selected) MaterialTheme.colorScheme.primary else unselectedColor()
     val icon = @Composable {
         Icon(
             painterResource(if (selected) item.selectedIcon else item.icon),
             contentDescription = item.accessibilityLabel,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(size),
             tint = tint,
         )
     }
