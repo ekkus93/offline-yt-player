@@ -63,9 +63,6 @@ import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
  * does not offer. Each button is at least 48 dp to touch, whatever height its face is.
  */
 
-@Composable
-private fun isLightGround(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
-
 /** A flat panel with a fine outline that opens something when tapped. */
 @Composable
 internal fun DownloadsPanel(

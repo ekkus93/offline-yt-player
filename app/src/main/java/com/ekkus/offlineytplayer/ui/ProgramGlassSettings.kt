@@ -83,9 +83,6 @@ internal fun settingsJoinedShape(index: Int, count: Int): RoundedCornerShape {
     return RoundedCornerShape(top, top, bottom, bottom)
 }
 
-@Composable
-private fun isLightGround(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
-
 /** The soft blue glow at the top left of a Settings screen. */
 @Composable
 internal fun Modifier.settingsGlow(): Modifier {
