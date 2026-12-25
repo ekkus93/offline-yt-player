@@ -114,7 +114,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        // The selected filter is a Material 3 FilterChip (selected state), not bracketed text.
+        // The selected filter carries the selected state, not bracketed text.
         assertInsideRoot(compose.onNode(hasText("All") and isSelected()))
         assertInsideRoot(compose.onNodeWithText("Paused"))
         assertInsideRoot(compose.onNodeWithText("Completed"))
@@ -122,6 +122,26 @@ class ProductionComposeLayoutAccessibilityTest {
         assertInsideRoot(compose.onNodeWithContentDescription("Cancel"))
         // Details is the card's own click action.
         assertInsideRoot(compose.onNode(SemanticsMatcher("opens Details") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Details" }))
+    }
+
+    @Test
+    fun largest_text_downloads_choose_the_filter_from_the_showing_row() {
+        setQualificationContent(fontScale = 2.0f) {
+            DownloadsScreen(
+                state = DownloadsScreenState.Ready(
+                    listOf(DownloadRowModel("active", "Large active download", DownloadUiState.Active, 25, "25 / 100 MB")),
+                ),
+            )
+        }
+
+        compose.onNodeWithText("All, 1 download").assertIsDisplayed()
+        compose.onNodeWithText("Completed").assertDoesNotExist()
+        assertInsideRoot(compose.onNodeWithContentDescription("Pause"))
+        assertInsideRoot(compose.onNodeWithContentDescription("Cancel"))
+        compose.onNodeWithText("Showing").performClick()
+        compose.onNodeWithText("Completed").performClick()
+        compose.onNodeWithText("Completed, 0 downloads").assertIsDisplayed()
+        compose.onNodeWithText("No downloads match the Completed filter").assertIsDisplayed()
     }
 
     @Test
@@ -372,8 +392,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        compose.onNodeWithText("Stopped at 37%").assertIsDisplayed()
-        compose.onNodeWithText("Error: Fixture failure").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: Fixture failure").assertIsDisplayed()
         compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 

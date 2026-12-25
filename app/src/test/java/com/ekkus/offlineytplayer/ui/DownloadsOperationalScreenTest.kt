@@ -62,6 +62,14 @@ class DownloadsOperationalScreenTest {
         assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, null, listOf(canceled)))
     }
 
+    @Test
+    fun aLanguageDownloadRemovedWithItsVideoTakesItsMessageWithIt() {
+        // The core drops the row when the video is removed; it does not turn it into Failed.
+        val video = row(DownloadUiState.Completed)
+        val language = row(DownloadUiState.Active).copy(id = "audio:fr:fr.4@item")
+        assertTrue(DownloadScreenPolicy.messageIsOutdated(language.id, "Active", listOf(video)))
+    }
+
     private fun row(state: DownloadUiState): DownloadRowModel = DownloadRowModel(
         id = state.name.lowercase(),
         title = state.name,

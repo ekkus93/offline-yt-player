@@ -79,7 +79,7 @@ class Rmd1505StorageFailureInstrumentedTest {
             compose.onNodeWithText("Downloads").performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithText("Stopped at 0%", substring = true).assertIsDisplayed() }.isSuccess &&
+                    runCatching { compose.onNodeWithText("Stopped: ", substring = true).assertIsDisplayed() }.isSuccess &&
                     runCatching { compose.onNodeWithText("Not enough storage space.", substring = true).assertIsDisplayed() }.isSuccess
             }
         }

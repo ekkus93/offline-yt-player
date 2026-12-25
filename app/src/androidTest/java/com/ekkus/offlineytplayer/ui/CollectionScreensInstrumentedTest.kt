@@ -139,7 +139,7 @@ class CollectionScreensInstrumentedTest {
         }
 
         compose.onNodeWithText("Failing download").assertIsDisplayed()
-        compose.onNodeWithText("Stopped at 42%").assertIsDisplayed()
-        compose.onNodeWithText("Connection lost. Tap Retry.").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: no connection").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 }

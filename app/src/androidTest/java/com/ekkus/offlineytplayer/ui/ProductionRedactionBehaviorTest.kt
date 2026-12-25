@@ -165,7 +165,7 @@ class ProductionRedactionBehaviorTest {
                 ),
             )))
         } }
-        compose.onNodeWithText("Error: Authorization: [REDACTED]").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: Authorization: [REDACTED]").assertIsDisplayed()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
 
         compose.runOnIdle { screen.value = {

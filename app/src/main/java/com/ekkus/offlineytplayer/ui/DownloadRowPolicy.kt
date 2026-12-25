@@ -110,10 +110,9 @@ internal object DownloadWaitPolicy {
 
 /** Pure presentation rules for the Downloads screen (summary line, status text, friendly errors). */
 internal object DownloadPresentationPolicy {
-    private const val SpeedUnavailable = "Speed unavailable"
     private const val EtaUnavailable = "ETA unavailable"
 
-    /** One-line queue summary, e.g. "1 downloading · 1 waiting · 1 paused · 1 needs attention"; null when nothing to summarise. */
+    /** One-line queue summary, e.g. "2 downloading, 1 needs attention"; null when nothing to summarise. */
     fun summary(rows: List<DownloadRowModel>): String? {
         val downloading = rows.count { it.state == DownloadUiState.Active && it.waitingLabel == null }
         val waiting = rows.count { it.state == DownloadUiState.Active && it.waitingLabel != null }
@@ -125,44 +124,60 @@ internal object DownloadPresentationPolicy {
             if (paused > 0) add("$paused paused")
             if (failed > 0) add(if (failed == 1) "1 needs attention" else "$failed need attention")
         }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
+
+    /** "English audio" for the download of one extra audio language, null for a video's own. */
+    fun languageName(row: DownloadRowModel): String? =
+        row.audioLanguage?.let { "${SourceMetadataPolicy.diagnostic(it.languageName)} audio" }
+
+    /** The video's title, followed by the language when the download is one language of it. */
+    fun subject(row: DownloadRowModel): String =
+        listOfNotNull(SourceMetadataPolicy.title(row.title), languageName(row)).joinToString(", ")
 
     /** Secondary status line shown under the title. Every dynamic field is redacted. */
     fun statusLine(row: DownloadRowModel): String {
         val size = SourceMetadataPolicy.diagnostic(row.size)
         val progressUnknown = if (row.percent == null) "Progress unknown" else null
+        val language = languageName(row)
         return when (row.state) {
             DownloadUiState.Active -> if (row.waitingLabel != null) {
-                // A stalled transfer has no current speed or ETA; never show the last sample.
-                listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), progressUnknown, size)
-            } else listOfNotNull(
-                progressUnknown,
-                size,
-                SourceMetadataPolicy.diagnostic(row.speedLabel).takeUnless { it == SpeedUnavailable },
-                SourceMetadataPolicy.diagnostic(row.etaLabel).takeUnless { it == EtaUnavailable },
-            )
-            DownloadUiState.Paused -> listOfNotNull("Paused", progressUnknown, size)
-            DownloadUiState.Failed -> listOf(row.percent?.let { "Stopped at ${it.coerceIn(0, 100)}%" } ?: "Download failed")
-            DownloadUiState.Completed -> listOf("Saved to your library")
-            DownloadUiState.Canceled -> listOfNotNull("Canceled", progressUnknown, size)
-        }.joinToString(" · ")
+                // A stalled transfer has no current ETA; never show the last sample.
+                listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), language, progressUnknown, size)
+            } else listOfNotNull(language, progressUnknown, size, timeLeft(row))
+            DownloadUiState.Paused -> listOfNotNull("Paused", language, progressUnknown, size)
+            DownloadUiState.Failed -> friendlyError(row.error).let { reason ->
+                listOf(if (language == null) reason else "$language ${reason.replaceFirstChar(Char::lowercaseChar)}")
+            }
+            DownloadUiState.Completed -> listOf(if (language == null) "In your library" else "$language, in your library")
+            DownloadUiState.Canceled -> listOfNotNull("Canceled", language, progressUnknown, size)
+        }.joinToString(", ")
     }
 
+    /** The shorter line for 2.0x text: a moving download shows its percentage and time left. */
+    fun compactStatusLine(row: DownloadRowModel): String {
+        val percent = row.percent?.coerceIn(0, 100)
+        if (row.state != DownloadUiState.Active || row.waitingLabel != null || percent == null) return statusLine(row)
+        return listOfNotNull(languageName(row), "$percent%", timeLeft(row)).joinToString(", ")
+    }
+
+    private fun timeLeft(row: DownloadRowModel): String? =
+        SourceMetadataPolicy.diagnostic(row.etaLabel).takeUnless { it == EtaUnavailable }
+
     /**
-     * Plain-language wording for known failure kinds. Unknown messages fall back to the
-     * redacted raw message so no diagnostic detail is lost and no secret is shown.
+     * Plain-language reason for a failure. Unknown messages fall back to the redacted raw
+     * message so no diagnostic detail is lost and no secret is shown.
      */
     fun friendlyError(raw: String?): String {
-        if (raw.isNullOrBlank()) return "Something went wrong."
+        if (raw.isNullOrBlank()) return "Stopped: something went wrong"
         val redacted = SourceMetadataPolicy.diagnostic(raw).trim()
         val lower = redacted.lowercase()
         return when {
             "not enough" in lower && ("storage" in lower || "space" in lower) ||
-                "no space left" in lower || "disk full" in lower -> "Not enough storage space."
+                "no space left" in lower || "disk full" in lower -> "Stopped: not enough storage space"
             "network" in lower || "connection" in lower || "timed out" in lower || "timeout" in lower ||
-                "unreachable" in lower || "offline" in lower -> "Connection lost. Tap Retry."
-            else -> "Error: $redacted"
+                "unreachable" in lower || "offline" in lower -> "Stopped: no connection"
+            else -> "Stopped: $redacted"
         }
     }
 }

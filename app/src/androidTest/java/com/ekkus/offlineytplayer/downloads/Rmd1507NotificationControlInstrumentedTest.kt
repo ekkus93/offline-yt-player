@@ -120,7 +120,7 @@ class Rmd1507NotificationControlInstrumentedTest {
             compose.onNodeWithText("Downloads").performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText(title).assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithText("Paused · Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
+                    runCatching { compose.onNodeWithText("Paused, Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
             }
 
             actions.getValue("Resume").actionIntent.send()
@@ -151,7 +151,7 @@ class Rmd1507NotificationControlInstrumentedTest {
                 assertEquals(CoreDownloadState.CANCELED, durable.single().state)
             }
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Canceled · Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Canceled, Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
             }
         }
     }

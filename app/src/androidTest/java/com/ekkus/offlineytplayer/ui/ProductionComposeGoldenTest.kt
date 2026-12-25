@@ -191,7 +191,7 @@ class ProductionComposeGoldenTest {
                 DownloadRowModel("canceled", "Sourdough starter, day one", DownloadUiState.Canceled, 12, "34 MB of 286 MB", stateLabel = "Canceled"),
             )))
         }
-        compose.onNodeWithText("Connection lost. Tap Retry.").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: no connection").assertIsDisplayed()
         assertGolden(name)
     }
 
