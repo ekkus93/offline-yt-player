@@ -128,14 +128,14 @@ class GoldenLogExportTest(unittest.TestCase):
 
     def test_all_changed_cases_with_manifest_first_and_bounded_chunks(self):
         lines = self.round_trip(len(NAMES))
-        self.assertEqual(20, len(NAMES))
-        self.assertTrue(lines[0].startswith("GOLDEN_PNG_MANIFEST_BEGIN version=2 cases=20 "))
-        self.assertEqual("GOLDEN_PNG_MANIFEST_END", lines[21])
-        for line in lines[1:21]:
+        self.assertEqual(24, len(NAMES))
+        self.assertTrue(lines[0].startswith("GOLDEN_PNG_MANIFEST_BEGIN version=2 cases=24 "))
+        self.assertEqual("GOLDEN_PNG_MANIFEST_END", lines[25])
+        for line in lines[1:25]:
             for field in ("name=", "bytes=", "chunks=", "png_sha256=", "raster_sha256="):
                 self.assertIn(field, line)
         chunks = [line for line in lines if line.startswith("GOLDEN_PNG_CHUNK ")]
-        self.assertGreater(len(chunks), 20)
+        self.assertGreater(len(chunks), 24)
         self.assertLessEqual(max(map(len, chunks)), 4100)
 
     def test_opaque_rgb_png(self):
@@ -244,7 +244,7 @@ class GoldenLogExportTest(unittest.TestCase):
 
     def test_bad_subset_is_refused(self):
         self.fail_cases(["player"])
-        for spec in ("0", "21", "5-3", "../secret", "nope", ","):
+        for spec in ("0", "25", "5-3", "../secret", "nope", ","):
             with self.subTest(spec):
                 printed = self.print_log("--cases", spec)
                 self.assertEqual(2, printed.returncode)

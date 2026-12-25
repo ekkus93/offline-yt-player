@@ -30,7 +30,7 @@ The log holds a manifest (case name, byte length, chunk count, PNG file digest
 and ARGB raster digest) followed by numbered base64 chunks. Only the fixed
 golden fixtures listed in `scripts/verify_android_golden_exports.py` can be
 printed. A PNG over 512 KiB is not printed, and one log carries at most 4 MiB of
-image lines (our own bound; all 20 screens take well under half of it).
+image lines (our own bound; the 20 screens measured in December 2026 took well under half of it).
 
 ```sh
 gh run view <run-id> --log > job.log
