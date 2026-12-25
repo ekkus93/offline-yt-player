@@ -55,17 +55,25 @@ abstract class LibraryAudioLanguagesTestBase {
     protected val database = File(context.filesDir, "offline-yt-player.sqlite3")
     protected val server = MediaServer()
 
+    /** The playback service's own player. */
     @Volatile
-    private var servicePlayer: ExoPlayer? = null
+    protected var servicePlayer: ExoPlayer? = null
+        private set
 
     /** Production gateways unless a test class replaces one. */
     protected open fun installOverrides() = Unit
+
+    /**
+     * True for a class whose tests are phases run in separate processes on one library. Nothing is
+     * then deleted around a test.
+     */
+    protected open val keepsLibrary: Boolean = false
 
     @Before
     fun setUp() {
         System.loadLibrary("offline_yt_core")
         stopPlaybackServiceIfRunning()
-        deleteLibrary()
+        if (!keepsLibrary) deleteLibrary()
         PlaybackSessionService.playerCreationObserver = { servicePlayer = it }
         // Scheduling a download makes the app ask for this, and the dialog would cover it.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -83,7 +91,7 @@ abstract class LibraryAudioLanguagesTestBase {
         context.stopService(Intent(context, DownloadForegroundService::class.java))
         stopPlaybackServiceIfRunning()
         server.close()
-        deleteLibrary()
+        if (!keepsLibrary) deleteLibrary()
     }
 
     protected fun openApp(): ActivityScenario<MainActivity> = ActivityScenario.launch(MainActivity::class.java)
