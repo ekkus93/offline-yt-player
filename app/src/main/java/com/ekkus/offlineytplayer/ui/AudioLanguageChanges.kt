@@ -146,11 +146,15 @@ internal class AudioChangeLog(private val storage: AudioChangeStorage) {
         storage.write(encode(next))
     }
 
-    /** A call the last process never finished is not under way any more. */
-    private fun recovered(change: AudioChange): AudioChange = if (change.phase == AudioChangePhase.Starting) {
-        change.copy(phase = AudioChangePhase.Failed, reason = "the app closed before it was done")
-    } else {
-        change
+    /**
+     * A call the last process never finished is not under way any more. A download it queued is
+     * recorded by the core, so from now on its absence means it is gone.
+     */
+    private fun recovered(change: AudioChange): AudioChange = when (change.phase) {
+        AudioChangePhase.Starting ->
+            change.copy(phase = AudioChangePhase.Failed, reason = "the app closed before it was done")
+        AudioChangePhase.Queued -> change.copy(jobSeen = true)
+        else -> change
     }
 
     private companion object {

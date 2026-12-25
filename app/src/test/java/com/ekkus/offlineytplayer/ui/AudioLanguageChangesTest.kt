@@ -117,6 +117,16 @@ class AudioLanguageChangesTest {
     }
 
     @Test
+    fun aDownloadThatVanishedWhileTheAppWasClosedIsNotShownAsStillComing() = runBlocking {
+        changes().add("item", listOf(german), emptyList(), gateway).await()
+
+        val reopened = changes()
+        reopened.log.reconcile("item", emptyList())
+
+        assertEquals(listOf("Could not add German: it is no longer in Downloads."), reopened.notices())
+    }
+
+    @Test
     fun aRefusedScheduleIsKeptApartFromAFailureWhileTheDownloadIsStillQueued() = runBlocking {
         gateway.addAudioLanguageResult = CoreGatewayResult(null, CoreGatewayError("scheduler_rejected", "rejected", true))
         val changes = changes()

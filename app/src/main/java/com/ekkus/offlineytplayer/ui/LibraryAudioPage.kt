@@ -331,9 +331,18 @@ internal fun LibraryAudioPage(
     // The track ids the removal step is asking about; nothing is deleted until it is confirmed.
     var confirming by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
 
-    /** Asked for and not in the inventory yet, so not to be asked for a second time. */
-    fun requested(audio: LibraryAudioRow): Boolean = audioRowStatus(audio) == AudioRowStatus.Offered &&
-        change(audio)?.let { it.kind != AudioChangeKind.Remove && (it.underway || it.phase == AudioChangePhase.NotScheduled) } == true
+    /**
+     * Asked for, and the inventory does not show its download yet: not to be asked for a second
+     * time.
+     */
+    fun requested(audio: LibraryAudioRow): Boolean {
+        val asked = change(audio)?.takeIf { it.kind != AudioChangeKind.Remove } ?: return false
+        return when (audioRowStatus(audio)) {
+            AudioRowStatus.Offered -> asked.underway || asked.phase == AudioChangePhase.NotScheduled
+            AudioRowStatus.Missing, AudioRowStatus.Damaged, AudioRowStatus.Failed, AudioRowStatus.Canceled -> asked.underway
+            else -> false
+        }
+    }
 
     fun checked(audio: LibraryAudioRow): Boolean = when (audioRowStatus(audio)) {
         AudioRowStatus.Original -> true
@@ -433,7 +442,7 @@ internal fun LibraryAudioPage(
                             }
                         },
                     )
-                    requested(audio) -> StoredAudioProblemRow(audio.name, "Asked for. See Downloads.")
+                    requested(audio) -> StoredAudioProblemRow(audio.name, "Waiting to download. See Downloads.")
                     audioRowStatus(audio).checkable -> AudioRow(audio, checked = checked(audio), enabled = !busy) {
                         val trackId = audio.key.trackId ?: return@AudioRow
                         if (audioRowStatus(audio) == AudioRowStatus.Saved) {

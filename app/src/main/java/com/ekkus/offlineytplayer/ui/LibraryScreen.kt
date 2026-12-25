@@ -63,6 +63,7 @@ import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.LibraryLayoutSetting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -95,6 +96,9 @@ internal object LibraryPlaybackRoute {
         )
     }
 }
+
+/** Longer than the Library's reload interval (AppStateRefresher). */
+private const val LibraryReloadSettleMs = 2_500L
 
 /** The page open over the Library list. */
 private enum class LibraryPage { Details, Manage, Rename, Remove, Audio }
@@ -210,9 +214,15 @@ internal fun LibraryScreen(
         }
     }
 
-    // The stored languages and their downloads decide what became of each change.
-    LaunchedEffect(readyRows, audioResults) {
-        readyRows.forEach { row -> row.audioInventory?.let { audioChanges.log.reconcile(row.id, it) } }
+    // The stored languages and their downloads decide what became of each change: at once when
+    // they change, and again a little after a change is made, when a reload has had time to see it.
+    val latestRows by rememberUpdatedState(readyRows)
+    fun reconcileAudioChanges() =
+        latestRows.forEach { row -> row.audioInventory?.let { audioChanges.log.reconcile(row.id, it) } }
+    LaunchedEffect(readyRows) { reconcileAudioChanges() }
+    LaunchedEffect(audioResults) {
+        delay(LibraryReloadSettleMs)
+        reconcileAudioChanges()
     }
 
     fun saveRename(row: LibraryRowModel) {
