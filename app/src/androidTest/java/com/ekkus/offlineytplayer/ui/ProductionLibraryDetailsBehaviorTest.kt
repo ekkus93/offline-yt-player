@@ -273,6 +273,8 @@ class ProductionLibraryDetailsBehaviorTest {
         val lookups = java.util.concurrent.atomic.AtomicInteger()
         val gateway = object : AppLibraryDetailsGateway {
             override fun getDetails(itemId: String): CoreGatewayResult<CoreLibraryDetails?> {
+                // Numbered on entry: both lookups are released together and may return in either order.
+                val lookup = lookups.incrementAndGet()
                 started.countDown()
                 check(release.await(10, TimeUnit.SECONDS)) { "Details lookup was not released" }
                 returned.countDown()
@@ -284,7 +286,7 @@ class ProductionLibraryDetailsBehaviorTest {
                         canonicalUrl = null,
                         displayTitle = "Obsolete repository details",
                         durationMs = 42_000,
-                        qualityLabel = if (lookups.incrementAndGet() == 1) "Obsolete quality" else "Fresh quality",
+                        qualityLabel = if (lookup == 1) "Obsolete quality" else "Fresh quality",
                         completed = true,
                         playbackPositionMs = 0,
                         totalBytes = 1_234,
