@@ -38,7 +38,7 @@ class LifecycleStateRestorationComposeTest {
         compose.onNodeWithText("Beta fixture").assertDoesNotExist()
 
         compose.onNodeWithText("Add").performClick()
-        compose.onNodeWithText("Video URL").performTextInput("https://youtu.be/dQw4w9WgXcQ")
+        compose.onNodeWithContentDescription("Video link").performTextInput("https://youtu.be/dQw4w9WgXcQ")
         compose.onNodeWithText("Library").performClick()
         compose.onNodeWithText("Alpha fixture").assertIsDisplayed()
         compose.onNodeWithText("Beta fixture").assertDoesNotExist()
