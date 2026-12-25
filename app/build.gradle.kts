@@ -33,6 +33,21 @@ val prepareRustJniLibs by tasks.registering(Copy::class) {
     }
 }
 
+// The core's `fixture-sources` cargo feature is for instrumentation only. A release must not
+// package a library built with it; the adapter's id is in any library that has it.
+val verifyReleaseRustLibrariesHaveNoFixtureSources by tasks.registering {
+    dependsOn(prepareRustJniLibs)
+    val libraries = generatedJniLibsDir
+    doLast {
+        val marker = "oyp-fixture-dubbed-source"
+        libraries.walkTopDown().filter { it.name == "liboffline_yt_core.so" }.forEach { library ->
+            check(!library.readBytes().toString(Charsets.ISO_8859_1).contains(marker)) {
+                "$library was built with the fixture-sources feature; rebuild it without that feature"
+            }
+        }
+    }
+}
+
 val generateUniffiKotlinBindings by tasks.registering(Exec::class) {
     workingDir = rootProject.projectDir
     outputs.dir(generatedUniffiKotlinDir)
@@ -127,6 +142,10 @@ android {
 
 tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }.configureEach {
     dependsOn(prepareRustJniLibs)
+}
+
+tasks.matching { it.name == "mergeReleaseJniLibFolders" }.configureEach {
+    dependsOn(verifyReleaseRustLibrariesHaveNoFixtureSources)
 }
 
 tasks.matching { it.name.matches(Regex("compile.*Kotlin")) }.configureEach {

@@ -10,6 +10,10 @@ repository.workspace = true
 name = "offline_yt_core"
 crate-type = ["lib", "cdylib"]
 
+[features]
+# Test-only media sources for loopback fixtures. Never enable it for a release build.
+fixture-sources = []
+
 [dependencies]
 futures = "0.3"
 fs2 = "0.4"

@@ -24,6 +24,8 @@ pub mod ffi_library_rename;
 pub mod ffi_playback_position;
 pub mod ffi_source;
 pub mod ffi_startup_reconciliation;
+#[cfg(feature = "fixture-sources")]
+mod fixture_dubbed_source;
 pub mod offline_assets;
 pub mod persistence;
 pub mod playback_position;

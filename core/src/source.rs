@@ -100,6 +100,10 @@ impl SourceRegistry {
     pub fn production() -> Self {
         let mut registry = Self::new();
         registry.register(Arc::new(crate::YouTubeSource::default()));
+        // Test builds only; the default build does not compile the adapter. It claims a
+        // narrower shape of link than the direct-link source, so it goes first.
+        #[cfg(feature = "fixture-sources")]
+        registry.register(Arc::new(crate::fixture_dubbed_source::DubbedFixtureSource));
         // Direct links claim only URLs ending in a supported media extension (ADR 0007),
         // so every other URL is still rejected offline.
         registry.register(Arc::new(
@@ -282,6 +286,16 @@ mod tests {
         let registry = SourceRegistry::new();
         let error = registry.select("https://example.com/video").err().unwrap();
         assert_eq!(error.kind, ErrorKind::UnsupportedSource);
+    }
+
+    /// CI tests with all features; `cargo test -p offline-yt-core` runs this one.
+    #[cfg(not(feature = "fixture-sources"))]
+    #[test]
+    fn default_production_registry_has_no_fixture_source() {
+        let source = SourceRegistry::production()
+            .select("http://127.0.0.1:8000/video.oyp-dubbed.mp4")
+            .unwrap();
+        assert_eq!(source.id(), "direct-link");
     }
 
     #[test]

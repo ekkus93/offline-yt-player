@@ -1,0 +1,162 @@
+//! The seam through the public FFI: the production registry, the real database and the
+//! real download worker against a loopback server.
+
+use super::{FIXTURE_SOURCE_ID, manifest_url, track_file};
+use crate::{
+    Compatibility, DownloadPlan, DownloadPlanAsset, DurableDownloadWorkItem,
+    DurableDownloadWorkStore, FfiCancellationToken, FfiDownloadControlService,
+    FfiDownloadWorkerService, FfiProductionSourceService, LibraryStore, MediaKind, QualityChoice,
+    SourceIdentity, SourceRegistry,
+};
+use sha2::{Digest, Sha256};
+use std::thread;
+use tiny_http::{Response, Server};
+
+const BODY: &[u8] = b"fixture audio";
+
+fn serve() -> String {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.server_addr());
+    thread::spawn(move || {
+        for request in server.incoming_requests() {
+            let body = if request.url().ends_with(".oyp-dubbed.mp4") {
+                format!(
+                    r#"{{"title":"Dubbed","duration_ms":20000,"audio_tracks":[
+                    {{"track_id":"en.1","language":"en","name":"English","original":true,"file":"en.m4a","bytes":{size}}},
+                    {{"track_id":"de.1","language":"de","name":"German","original":false,"file":"de.webm","bytes":{size}}}]}}"#,
+                    size = BODY.len()
+                )
+                .into_bytes()
+            } else {
+                BODY.to_vec()
+            };
+            let _ = request.respond(Response::from_data(body));
+        }
+    });
+    address
+}
+
+#[test]
+fn only_a_loopback_manifest_link_is_claimed() {
+    let registry = SourceRegistry::production();
+    let claimed = registry
+        .select("http://127.0.0.1:8000/video.oyp-dubbed.mp4")
+        .unwrap();
+    assert_eq!(claimed.id(), FIXTURE_SOURCE_ID);
+    for url in [
+        "https://127.0.0.1:8000/video.oyp-dubbed.mp4",
+        "http://127.0.0.1/video.mp4",
+        "http://localhost:8000/video.oyp-dubbed.mp4",
+        "http://192.168.1.2/video.oyp-dubbed.mp4",
+        "http://127.0.0.1.example.com/video.oyp-dubbed.mp4",
+        "http://user@127.0.0.1/video.oyp-dubbed.mp4",
+        "http://127.0.0.1/video.mp4?name=.oyp-dubbed.mp4",
+    ] {
+        let selected = registry.select(url).map(|source| source.id());
+        assert_ne!(selected.ok(), Some(FIXTURE_SOURCE_ID), "{url}");
+    }
+    let youtube = registry.select("https://youtu.be/dQw4w9WgXcQ").unwrap();
+    assert_eq!(youtube.id(), "youtube");
+}
+
+#[test]
+fn a_track_link_cannot_leave_the_manifest_server() {
+    let manifest = manifest_url("http://127.0.0.1:8000/a/video.oyp-dubbed.mp4").unwrap();
+    assert_eq!(
+        track_file(&manifest, "de.webm").unwrap().url.as_str(),
+        "http://127.0.0.1:8000/a/de.webm"
+    );
+    for file in [
+        "http://127.0.0.1:8001/de.webm",
+        "https://example.com/de.webm",
+        "//example.com/de.webm",
+        "de.mp3",
+    ] {
+        assert!(track_file(&manifest, file).is_err(), "{file}");
+    }
+}
+
+#[test]
+fn a_language_added_through_the_ffi_is_downloaded_beside_the_original() {
+    let server = serve();
+    let item = format!("{server}/video.oyp-dubbed.mp4");
+    let directory = format!("items/by-job-{:x}", Sha256::digest(item.as_bytes()));
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("library.sqlite3");
+    let path = database.to_string_lossy().into_owned();
+    let library = LibraryStore::open(&database).unwrap();
+    let asset = |id: &str, kind, file: &str| DownloadPlanAsset {
+        audio_label: None,
+        asset_id: id.into(),
+        kind,
+        url: format!("{server}/{file}"),
+        relative_path: format!("{directory}/{file}"),
+        expected_bytes: Some(BODY.len() as u64),
+        expected_sha256: None,
+        mime_type: None,
+    };
+    let work = DurableDownloadWorkItem {
+        job_id: item.clone(),
+        created_at_epoch_ms: 1_000,
+        plan: DownloadPlan {
+            source: SourceIdentity::new("fixture", "dubbed"),
+            title: "Dubbed".into(),
+            duration_ms: Some(20_000),
+            quality: QualityChoice {
+                choice_id: "fixture".into(),
+                label: "720p".into(),
+                estimated_bytes: None,
+                video_height: Some(720),
+                audio_only: false,
+                compatibility: Compatibility::Preferred,
+            },
+            assets: vec![
+                asset("video", MediaKind::Video, "video.mp4"),
+                asset("audio", MediaKind::Audio, "audio.m4a"),
+            ],
+        },
+    };
+    let queue = DurableDownloadWorkStore::open(&database).unwrap();
+    assert!(queue.enqueue_if_absent(&work).unwrap());
+    let worker = FfiDownloadWorkerService::open(path.clone()).unwrap();
+    assert!(worker.execute_job(item.clone(), 10_000, 1).completed);
+
+    let analysis =
+        FfiProductionSourceService::new().analyze(item.clone(), FfiCancellationToken::new());
+    let tracks: Vec<_> = analysis
+        .media
+        .unwrap()
+        .audio_tracks
+        .into_iter()
+        .map(|track| (track.track_id, track.is_original))
+        .collect();
+    assert_eq!(tracks, [("en.1".into(), true), ("de.1".into(), false)]);
+
+    let added = FfiDownloadControlService::open(path)
+        .unwrap()
+        .add_audio_language(item.clone(), "de.1".into());
+    assert!(added.error.is_none(), "{:?}", added.error);
+    let job = added.job_id.unwrap();
+    assert_eq!(job, format!("audio:de:de.1@{item}"));
+    let result = worker.execute_job(job, 20_000, 1);
+    assert!(result.completed && result.error.is_none(), "{result:?}");
+
+    let stored = library.get(&item).unwrap().unwrap();
+    let german = stored
+        .assets
+        .iter()
+        .find(|asset| asset.asset_id == "audio:de:de.1")
+        .unwrap();
+    assert_eq!(german.relative_path, format!("{directory}/audio/de.1.webm"));
+    assert_eq!(
+        std::fs::read(dir.path().join(&german.relative_path)).unwrap(),
+        BODY
+    );
+}
+
+/// The Gradle release guard looks for this adapter's id; keep the two spellings together.
+#[test]
+fn release_packaging_guards_against_this_adapter() {
+    let gradle = include_str!("../../../app/build.gradle.kts");
+    assert!(gradle.contains(&format!("\"{FIXTURE_SOURCE_ID}\"")));
+}
