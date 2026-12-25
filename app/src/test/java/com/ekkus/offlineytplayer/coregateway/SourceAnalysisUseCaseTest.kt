@@ -89,6 +89,20 @@ class SourceAnalysisUseCaseTest {
     }
 
     @Test
+    fun anUnavailableVideoReadsAsTheDesignWordsIt() {
+        val state = analyzeErrorWithMessage("SourceChanged", PROVIDER_NOT_PLAYABLE_CORE_MESSAGE)
+        assertEquals(
+            "This video is unavailable. It may be private or removed. Try another link.",
+            (state as SourceAnalysisState.Failed).error.message,
+        )
+        val other = analyzeErrorWithMessage("UNKNOWN_FAILURE", PROVIDER_NOT_PLAYABLE_CORE_MESSAGE)
+        assertEquals(
+            "Source analysis failed. Check the link and try again.",
+            (other as SourceAnalysisState.Failed).error.message,
+        )
+    }
+
+    @Test
     fun aSignInRequirementIsAFinalFailureWithItsOwnMessage() {
         val state = analyzeErrorWithMessage("SourceChanged", "  $PROVIDER_SIGN_IN_CORE_MESSAGE  ")
         assertTrue(state is SourceAnalysisState.Failed)

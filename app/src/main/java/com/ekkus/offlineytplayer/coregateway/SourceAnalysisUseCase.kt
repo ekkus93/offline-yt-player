@@ -133,7 +133,7 @@ internal const val PROVIDER_NOT_PLAYABLE_CORE_MESSAGE = "YouTube did not make th
 internal const val PROVIDER_SIGN_IN_CORE_MESSAGE = "YouTube requires sign-in for this request"
 
 internal const val PROVIDER_NOT_PLAYABLE_MESSAGE =
-    "YouTube says this video isn't available to the app. It may be removed, private or restricted. Analyzing again won't help."
+    "This video is unavailable. It may be private or removed. Try another link."
 internal const val PROVIDER_SIGN_IN_MESSAGE =
     "YouTube requires you to sign in for this video, which the app can't do. Analyzing again won't help."
 
