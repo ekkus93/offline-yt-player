@@ -630,6 +630,10 @@ class ProductionComposeGoldenTest {
             "settings_hub_dark" to setOf("f7566f0d3ab0d2c4ef786c201d3a0d1469127b78e654d7ed3fa45944ad716216"),
             "player_fullscreen" to setOf("4ca7362a4730e89f92c04b8874d75b186b38dd51d4af2d128695dd5a5445b6b4"),
             "player_fullscreen_hidden" to setOf("95690d70db37deb20d39b15cc3e4f284368603c738e6c1003d7b18f02c40a27f"),
+            "add_audio_summary" to setOf("f418420980f762a18a306bd5a568d408083d5c5e257d43c7ec08dc7f7fff1778"),
+            "add_audio_languages_short" to setOf("4e013d086f5a9092158e8d4773f5f2c1fa2b7c87220d7d730c2166baf74aa235"),
+            "add_audio_languages_long" to setOf("0276e76aaa7a6a23872cc926fd95ee0a8745eb4e0504805acb93e0370a4dcadf"),
+            "player_audio_languages" to setOf("0bfddf62acd0930f44a28022ac520b893b56a0a619502b3d83afa20c15d3f49d"),
         )
     }
 }
