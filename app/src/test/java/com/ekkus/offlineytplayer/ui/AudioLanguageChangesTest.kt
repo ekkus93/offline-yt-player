@@ -127,6 +127,15 @@ class AudioLanguageChangesTest {
     }
 
     @Test
+    fun aRemovalWarnsOfOtherLanguagesNotSavedButNotOfTheOneBeingRemoved() = runBlocking {
+        val changes = changes()
+        changes.add("item", listOf(german, french), emptyList(), gateway).await()
+
+        assertEquals(" German is not saved yet.", libraryAudioUnsavedNote(changes.log.of("item"), listOf("fr.1")))
+        assertEquals("", libraryAudioUnsavedNote(changes.log.of("item"), listOf("fr.1", "de.1")))
+    }
+
+    @Test
     fun aRefusedScheduleIsKeptApartFromAFailureWhileTheDownloadIsStillQueued() = runBlocking {
         gateway.addAudioLanguageResult = CoreGatewayResult(null, CoreGatewayError("scheduler_rejected", "rejected", true))
         val changes = changes()

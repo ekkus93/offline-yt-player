@@ -245,6 +245,18 @@ internal fun libraryAudioReplacementNote(adding: List<String>, keeping: List<Str
         "${keeping.joinToString(", ")} $stays on this phone until you remove $them."
 }
 
+/**
+ * Warns beside a removal that a language asked for is not on this phone yet. The tracks being
+ * removed do not count, even when their own repair failed.
+ */
+internal fun libraryAudioUnsavedNote(changes: List<AudioChange>, removing: List<String>): String {
+    val unsaved = changes.filter {
+        it.kind != AudioChangeKind.Remove && it.phase != AudioChangePhase.Done && it.trackId !in removing
+    }.map { it.name }
+    if (unsaved.isEmpty()) return ""
+    return " ${unsaved.joinToString(", ")} ${if (unsaved.size == 1) "is" else "are"} not saved yet."
+}
+
 /** "2 languages, 78 MB of audio" for the checked rows; the size only when every one states it. */
 internal fun libraryAudioTotal(rows: List<LibraryAudioRow>, checked: Set<AudioTrackKey>): String {
     val chosen = rows.filter { it.original || it.key in checked }
@@ -486,14 +498,11 @@ internal fun LibraryAudioPage(
                 .padding(start = ScreenMargin, end = ScreenMargin, top = 14.dp, bottom = 20.dp),
         ) {
             if (removing.isNotEmpty()) {
-                val unsaved = mine.filter { it.kind != AudioChangeKind.Remove && it.phase != AudioChangePhase.Done }
-                    .map { it.name }
+                // Taller than the draft's summary: every track to be deleted has to be readable.
                 AudioFooterText(
-                    libraryAudioRemovalQuestion(removing) + if (unsaved.isEmpty()) {
-                        ""
-                    } else {
-                        " ${unsaved.joinToString(", ")} ${if (unsaved.size == 1) "is" else "are"} not saved yet."
-                    },
+                    libraryAudioRemovalQuestion(removing) +
+                        libraryAudioUnsavedNote(mine, removing.mapNotNull { it.key.trackId }),
+                    maxLines = 8,
                 )
                 LibraryButtonPair(
                     stacked = isLargeText(),
@@ -526,14 +535,14 @@ internal fun LibraryAudioPage(
 }
 
 @Composable
-private fun AudioFooterText(text: String) {
+private fun AudioFooterText(text: String, maxLines: Int = 4) {
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        maxLines = 4,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
