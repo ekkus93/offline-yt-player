@@ -152,8 +152,8 @@ class ProductionComposeGoldenTest {
     @Test
     fun golden_download_setup_options() {
         setResolvedAddContent()
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Quality choices").assertIsDisplayed()
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.onNodeWithText("No subtitles").assertIsDisplayed()
         compose.waitForIdle()
         assertGolden("download_setup")
     }

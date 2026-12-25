@@ -25,9 +25,9 @@ class GoldenSourcePreflightTest(unittest.TestCase):
 
     def test_missing_compose_idle_barrier_fails_closed(self):
         modified = self.source.replace(
-            '        compose.onNodeWithText("Quality choices").assertIsDisplayed()\n'
+            '        compose.onNodeWithText("No subtitles").assertIsDisplayed()\n'
             '        compose.waitForIdle()\n',
-            '        compose.onNodeWithText("Quality choices").assertIsDisplayed()\n',
+            '        compose.onNodeWithText("No subtitles").assertIsDisplayed()\n',
             1,
         )
         with self.assertRaisesRegex(ValueError, "idle barrier"):

@@ -18,7 +18,7 @@ REVIEWED_HASHES = (
     "ffe290ef9f0e8b5c30cfc7500caecbfc12c6ee368f5b968d35735e0f517e3283",
 )
 DOWNLOAD_SETUP_BLOCK = re.compile(r'"download_setup"\s+to\s+setOf\((?P<values>[^)]*)\)')
-DOWNLOAD_SETUP_READY = '        compose.onNodeWithText("Quality choices").assertIsDisplayed()\n'
+DOWNLOAD_SETUP_READY = '        compose.onNodeWithText("No subtitles").assertIsDisplayed()\n'
 DOWNLOAD_SETUP_SETTLED = '        compose.waitForIdle()\n'
 
 
