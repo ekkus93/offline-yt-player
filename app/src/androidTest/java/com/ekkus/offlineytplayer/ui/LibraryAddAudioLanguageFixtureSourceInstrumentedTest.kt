@@ -67,7 +67,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
 
             awaitCompleted(languageJob)
             // The open page takes the new language from the Library.
-            awaitText("English, German")
+            awaitSummary("English, German")
             assertEquals(1, server.requests.count { it == GermanFixture })
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
             assertArrayEquals(asset(GermanFixture), File(itemDirectory(item), "audio/de.1.webm").readBytes())
@@ -181,7 +181,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             release.countDown()
 
             awaitCompleted(languageJob)
-            awaitText("English, German, French")
+            awaitSummary("English, German, French")
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/fr.1.m4a", "video.mp4")
             compose.onNodeWithText("Audio languages").performClick()
             compose.waitUntil(15_000) { exists(hasText("French is still on this phone.", substring = true)) }
@@ -190,7 +190,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/fr.1.m4a", "video.mp4")
             compose.onNodeWithText("Confirm removal").performClick()
 
-            awaitText("English, German")
+            awaitSummary("English, German")
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
             assertEquals(listOf("audio", "audio:de:de.1", "video"), assetIds(manifestUrl))
             play()

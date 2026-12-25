@@ -32,8 +32,17 @@ internal object AddPresentation {
     }
 
     /** The names of the languages that would be downloaded, original first. */
-    fun audioValue(choice: AudioLanguageChoice): String =
-        choice.tracks.filter(choice::isChecked).joinToString(", ", transform = choice::name)
+    fun audioNames(choice: AudioLanguageChoice): List<String> =
+        choice.tracks.filter(choice::isChecked).map(choice::name)
+
+    fun audioValue(choice: AudioLanguageChoice): String = audioNames(choice).joinToString(", ")
+
+    /**
+     * What an Audio languages row shows when the whole list does not fit on its line: the first
+     * name (the original's) and how many more, for example "Korean + 2 more".
+     */
+    fun audioShortValue(names: List<String>): String =
+        if (names.size < 2) names.firstOrNull().orEmpty() else "${names.first()} + ${names.size - 1} more"
 
     /** A language's name in itself, or null when that adds nothing to [shownName]. */
     fun nativeLanguageName(code: String, shownName: String): String? {

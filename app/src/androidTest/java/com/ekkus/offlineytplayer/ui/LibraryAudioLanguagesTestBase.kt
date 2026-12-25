@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -99,7 +100,7 @@ abstract class LibraryAudioLanguagesTestBase {
     protected fun openAudioLanguages(summary: String) {
         compose.waitUntil(20_000) { exists(hasText(Title)) }
         compose.libraryAction("Details")
-        awaitText(summary)
+        awaitSummary(summary)
         compose.onNodeWithText("Audio languages").performClick()
         compose.waitUntil(10_000) { exists(isToggleable() and hasText("English")) }
     }
@@ -110,6 +111,10 @@ abstract class LibraryAudioLanguagesTestBase {
         compose.waitUntil(10_000) { exists(isToggleable() and hasText(language)) }
 
     protected fun awaitText(text: String) = compose.waitUntil(15_000) { exists(hasText(text)) }
+
+    /** The Audio languages row reads out every name, also when it has room to show only a count. */
+    protected fun awaitSummary(names: String) =
+        compose.waitUntil(15_000) { exists(hasContentDescription("Audio languages, $names")) }
 
     /** False, not a failure, while a just-launched activity has not composed yet. */
     protected fun exists(matcher: SemanticsMatcher): Boolean =

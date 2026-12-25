@@ -68,4 +68,11 @@ class AddPresentationTest {
         assertNull(AddPresentation.glowArgb(intArrayOf()))
         assertNull(AddPresentation.glowArgb(intArrayOf(0xFF000000.toInt())))
     }
+
+    @Test
+    fun aShortenedAudioRowNamesTheOriginalAndCountsTheRest() {
+        assertEquals("Korean + 2 more", AddPresentation.audioShortValue(listOf("Korean", "Spanish", "French")))
+        assertEquals("Korean + 1 more", AddPresentation.audioShortValue(listOf("Korean", "Spanish")))
+        assertEquals("Korean", AddPresentation.audioShortValue(listOf("Korean")))
+    }
 }

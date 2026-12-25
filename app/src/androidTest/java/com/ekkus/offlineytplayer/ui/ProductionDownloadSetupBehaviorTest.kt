@@ -231,7 +231,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.onNodeWithText("1 language, 2.0 MB of audio").assertIsDisplayed()
         compose.onNodeWithText("Spanish").performClick()
         compose.onNodeWithText("Use these languages").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Portuguese, Spanish").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Audio languages, Portuguese, Spanish").assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(5_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {
@@ -280,7 +280,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.onNodeWithText("Spanish (track es.5)").assertIsOff()
         compose.onNodeWithText("2 languages, size unavailable").assertIsDisplayed()
         compose.onNodeWithText("Use these languages").performClick()
-        compose.onNodeWithText("Portuguese, Spanish (track es.3)").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Audio languages, Portuguese, Spanish (track es.3)").assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(5_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {

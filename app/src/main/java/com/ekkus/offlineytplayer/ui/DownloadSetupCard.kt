@@ -174,7 +174,12 @@ internal fun AddSetupContent(
 
         val choice = setup.audioLanguageChoice()
         val rows = listOfNotNull(
-            AddRow("Audio languages", AddPresentation.audioValue(choice), onLanguages).takeIf { choice.visible },
+            AddRow(
+                "Audio languages",
+                AddPresentation.audioValue(choice),
+                onLanguages,
+                shortValue = AddPresentation.audioShortValue(AddPresentation.audioNames(choice)),
+            ).takeIf { choice.visible },
             AddRow("Subtitles", AddPresentation.subtitleValue(setup), onSubtitles)
                 .takeIf { setup.subtitleOptions.isNotEmpty() },
         )

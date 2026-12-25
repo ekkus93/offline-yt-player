@@ -117,7 +117,15 @@ internal fun LibraryDetailsPage(
                     val languages = row.audioPath != null && LibraryPlaybackRoute.assetFor(row) != null
                     val count = if (languages) 2 else 1
                     if (languages) {
-                        LibraryValueRow("Audio languages", libraryAudioSummary(row), joinedShape(0, count), onAudioLanguages)
+                        LibraryValueRow(
+                            "Audio languages",
+                            libraryAudioSummary(row),
+                            joinedShape(0, count),
+                            onAudioLanguages,
+                            shortValue = AddPresentation.audioShortValue(
+                                libraryLanguageNames(row).ifEmpty { listOf(libraryAudioSummary(row)) },
+                            ),
+                        )
                     }
                     LibraryValueRow("Subtitles", librarySubtitleNames(row), joinedShape(count - 1, count), null)
                 }

@@ -114,7 +114,13 @@ internal fun AddMainButton(
 }
 
 /** A row that opens a choice: its name, the current value and a chevron. */
-internal class AddRow(val label: String, val value: String, val onClick: () -> Unit)
+internal class AddRow(
+    val label: String,
+    val value: String,
+    val onClick: () -> Unit,
+    /** Shown instead of [value] when that does not fit on one line; [value] is still read out. */
+    val shortValue: String? = null,
+)
 
 /** Joined rows. With [stacked], for large text, each value sits under its label. */
 @Composable
@@ -125,7 +131,10 @@ internal fun AddRowGroup(rows: List<AddRow>, stacked: Boolean, enabled: Boolean,
             val bottom = if (index == rows.lastIndex) AddButtonCorner else AddGroupInnerCorner
             AddGlassButton(
                 onClick = row.onClick,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(
+                    if (row.shortValue == null) Modifier
+                    else Modifier.semantics { contentDescription = "${row.label}, ${row.value}" },
+                ),
                 enabled = enabled,
                 shape = RoundedCornerShape(top, top, bottom, bottom),
                 minHeight = minHeight,
@@ -134,7 +143,12 @@ internal fun AddRowGroup(rows: List<AddRow>, stacked: Boolean, enabled: Boolean,
                 val labelStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp)
                 val valueStyle = MaterialTheme.typography.bodyMedium
                 val quiet = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-                if (stacked) {
+                if (row.shortValue != null) {
+                    FittedLabelValue(
+                        row.label, labelStyle.copy(fontWeight = FontWeight.Medium),
+                        row.value, row.shortValue, valueStyle, quiet, stacked,
+                    )
+                } else if (stacked) {
                     Column(Modifier.weight(1f)) {
                         Text(row.label, style = labelStyle, fontWeight = FontWeight.Medium)
                         Text(row.value, style = valueStyle, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)

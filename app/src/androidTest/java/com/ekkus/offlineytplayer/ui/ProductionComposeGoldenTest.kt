@@ -331,7 +331,9 @@ class ProductionComposeGoldenTest {
     fun golden_add_audio_summary() {
         setAudioAddContent(shortAudioTracks)
         chooseAudioLanguages("Spanish", "French")
-        compose.onNodeWithText("Korean, Spanish, French").assertIsDisplayed()
+        // Three names do not fit the row at this width, so it counts them and reads them out.
+        compose.onNodeWithText("Korean + 2 more", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Audio languages, Korean, Spanish, French").assertIsDisplayed()
         compose.onNodeWithText("About ", substring = true).assertIsDisplayed()
         settle()
         assertGolden("add_audio_summary")

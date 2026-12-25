@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,12 +50,21 @@ internal fun joinedShape(index: Int, count: Int): Shape {
  * the label.
  */
 @Composable
-internal fun LibraryValueRow(label: String, value: String, shape: Shape, onClick: (() -> Unit)?) {
+internal fun LibraryValueRow(
+    label: String,
+    value: String,
+    shape: Shape,
+    onClick: (() -> Unit)?,
+    // Shown instead of the value when that does not fit on one line; the value is still read out.
+    shortValue: String? = null,
+) {
     val large = isLargeText()
     val labelStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val content: @Composable RowScope.() -> Unit = {
-        if (large) {
+        if (shortValue != null) {
+            FittedLabelValue(label, labelStyle, value, shortValue, MaterialTheme.typography.bodyMedium, quiet, large)
+        } else if (large) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = labelStyle)
                 if (value.isNotEmpty()) {
@@ -89,7 +99,9 @@ internal fun LibraryValueRow(label: String, value: String, shape: Shape, onClick
             shape = shape,
             minHeight = 56.dp,
             contentPadding = PaddingValues(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(
+                if (shortValue == null) Modifier else Modifier.semantics { contentDescription = "$label, $value" },
+            ),
             animatedPress = false,
             content = content,
         )

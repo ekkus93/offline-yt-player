@@ -97,7 +97,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithText("Use these languages").performClick()
             compose.onNodeWithText("Confirm removal").performClick()
 
-            awaitText("English, German")
+            awaitSummary("English, German")
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
             assertEquals(listOf("de.1"), playback(item).extraAudioTracks.map { it.trackId })
             assertEquals(listOf("audio", "audio:de:de.1", "video"), assetIds(item))
@@ -196,7 +196,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
 
             compose.onNodeWithContentDescription("Remove French audio").performClick()
             compose.onNodeWithText("Confirm removal").performClick()
-            awaitText("English, German")
+            awaitSummary("English, German")
             compose.waitUntil(15_000) { assetIds(item) == listOf("audio", "audio:de:de.1", "video") }
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
             assertEquals(emptyList<String>(), downloads().map { it.first }.filter { it.startsWith("audio:") })
@@ -388,7 +388,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithText("French is deleted from this phone.", substring = true).assertIsDisplayed()
             compose.onNodeWithText("Use these languages").performClick()
             compose.onNodeWithText("Confirm removal").performClick()
-            awaitText("English, German")
+            awaitSummary("English, German")
             assertFiles(item, "audio.m4a", "audio/library-audio-note.webm", "video.mp4")
             assertEquals(listOf("library-audio-note"), playback(item).extraAudioTracks.map { it.trackId })
             assertNull(playback(item).selectedAudioTrackId)
@@ -442,7 +442,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithText("Confirm removal").performClick()
 
             // The survivor keeps its label, though nothing else is called Spanish now.
-            awaitText("English, $second")
+            awaitSummary("English, $second")
             assertFiles(item, "audio.m4a", "audio/es.5.webm", "video.mp4")
             assertEquals(listOf("es.5"), playback(item).extraAudioTracks.map { it.trackId })
 
