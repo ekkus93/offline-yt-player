@@ -9,6 +9,7 @@ from scripts.assert_android_smoke_execution import (
     missing_required_classes,
     executed_test_methods,
     missing_required_methods,
+    method_statuses,
 )
 
 
@@ -54,6 +55,26 @@ class AndroidSmokeExecutionGuardTests(unittest.TestCase):
             self.assertEqual(
                 ["com.example.Goldens#settings"],
                 missing_required_methods(Path(tmp), {("com.example.Goldens", "library"), ("com.example.Goldens", "settings")}),
+            )
+
+    def test_a_required_method_must_pass_and_the_worst_report_of_it_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "TEST-first.xml").write_text(
+                '<testsuite><testcase classname="com.example.Av" name="play"/>'
+                '<testcase classname="com.example.Av" name="identity"><failure/></testcase></testsuite>',
+                encoding="utf-8",
+            )
+            Path(tmp, "TEST-second.xml").write_text(
+                '<testsuite><testcase classname="com.example.Av" name="play"><skipped/></testcase></testsuite>',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                {("com.example.Av", "play"): "skipped", ("com.example.Av", "identity"): "failed"},
+                method_statuses(Path(tmp)),
+            )
+            self.assertEqual(
+                ["com.example.Av#identity", "com.example.Av#play"],
+                missing_required_methods(Path(tmp), {("com.example.Av", "play"), ("com.example.Av", "identity")}),
             )
 
     def test_invalid_report_is_rejected(self):

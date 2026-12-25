@@ -7,7 +7,8 @@
 # Never pass a comma-delimited class list: the Android Gradle Plugin ran only
 # the first class of such a list and still reported success, so every other
 # class was silently skipped. Each class must also leave a fresh JUnit XML
-# report proving at least one executed, non-skipped test.
+# report proving at least one executed, non-skipped test. A class that could
+# pass that way without its main test also names the methods that must pass.
 #
 # Every class runs even after a failure so one CI run reports all failing
 # classes; the script exits non-zero if any class failed or did not execute.
@@ -51,23 +52,40 @@ do
     class_name=${base_class##*.}
     report_dir="app/build/reports/androidSmokeLogs/base-${class_name}-results"
     log="app/build/reports/androidSmokeLogs/base-${class_name}.log"
+    # Split A/V playback must be proven by name: the file identity check alone
+    # would satisfy the class gate. Its two coldStart methods skip here by design
+    # (android-cold-start.yml runs them), so they are reported but not required.
+    case "$base_class" in
+        com.ekkus.offlineytplayer.downloads.Rmd1502SplitAvOfflineInstrumentedTest)
+            method_args="--report-methods
+                --required-test $base_class#scheduledSeparateVideoAndAudioPlayOfflineThroughCanonicalSession
+                --required-test $base_class#fileIdentityRejectsDeviceProtectedLookalike" ;;
+        *) method_args="" ;;
+    esac
     echo "ANDROID_BASE_SMOKE_RUNNING $base_class"
 
     # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
-    rm -rf app/build/outputs/androidTest-results/connected
+    rm -rf app/build/outputs/androidTest-results/connected "$report_dir"
     if ! python3 scripts/run_instrumentation_class.py --class "$base_class" > "$log" 2>&1
     then
         echo "ANDROID_BASE_SMOKE_FAILED $base_class"
         tail -n 80 "$log" || true
         python3 scripts/summarize_android_test_failures.py || true
+        if [ -n "$method_args" ] && [ -d app/build/outputs/androidTest-results/connected ]; then
+            # shellcheck disable=SC2086
+            python3 scripts/assert_android_smoke_execution.py \
+                --results-dir app/build/outputs/androidTest-results/connected \
+                --required-class "$base_class" $method_args || true
+        fi
         failed="$failed $class_name"
         continue
     fi
 
     mkdir -p "$report_dir"
     cp -R app/build/outputs/androidTest-results/connected/. "$report_dir"/
+    # shellcheck disable=SC2086
     if ! python3 scripts/assert_android_smoke_execution.py \
-        --results-dir "$report_dir" --required-class "$base_class"
+        --results-dir "$report_dir" --required-class "$base_class" $method_args
     then
         echo "ANDROID_BASE_SMOKE_NOT_EXECUTED $base_class"
         failed="$failed $class_name"

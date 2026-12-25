@@ -83,6 +83,7 @@ do
         exit 1
     done
 
+    rm -rf "$report_dir"
     mkdir -p "$report_dir"
     cp -R app/build/outputs/androidTest-results/connected/. "$report_dir"/
     case "$required_class" in
