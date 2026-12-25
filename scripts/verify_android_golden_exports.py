@@ -16,6 +16,8 @@ NAMES = (
     "library_populated_dark", "add_resolved_dark", "downloads_active_dark",
     "downloads_failure_dark", "player_dark", "settings_hub_dark",
     "player_fullscreen", "player_fullscreen_hidden",
+    "add_audio_summary", "add_audio_languages_short", "add_audio_languages_long",
+    "player_audio_languages",
 )
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -28,6 +30,7 @@ def read_png_signature(path: Path) -> bool:
 def verify(directory: Path) -> int:
     failures = []
     manifest = []
+    digest_owners: dict[str, str] = {}
     for name in NAMES:
         png = directory / f"{name}.png"
         # MediaStore may append the MIME-derived .txt extension to a supplied
@@ -46,6 +49,10 @@ def verify(directory: Path) -> int:
             failures.append(f"{name}: malformed raster SHA-256 sidecar")
         else:
             manifest.append(digest_line)
+            # Two cases with one raster means a case captured the wrong screen.
+            owner = digest_owners.setdefault(digest_line.split("=", 1)[1], name)
+            if owner != name:
+                failures.append(f"{name}: same raster SHA-256 as {owner}")
     if failures:
         for failure in failures:
             print(f"ANDROID_GOLDEN_EVIDENCE_MISSING: {failure}", file=sys.stderr)

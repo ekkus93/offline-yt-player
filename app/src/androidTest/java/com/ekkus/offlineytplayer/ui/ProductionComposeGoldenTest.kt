@@ -10,6 +10,8 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.Os
+import android.system.OsConstants
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -18,8 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -27,6 +33,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.Density
@@ -36,11 +44,16 @@ import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceSubtitleChoice
+import com.ekkus.offlineytplayer.playback.AudioTrackKey
 import com.ekkus.offlineytplayer.playback.LocalAudioTrack
+import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
 import java.io.File
@@ -311,6 +324,133 @@ class ProductionComposeGoldenTest {
         assertGolden("large_font_settings")
     }
 
+    // Audio languages (ADR 0008). The subpage cases are Add's page, the one the ADR calls the
+    // Audio languages subpage. Choices are confirmed and the page reopened before the capture,
+    // so no press ripple is left on a row.
+    @Test
+    fun golden_add_audio_summary() {
+        setAudioAddContent(shortAudioTracks)
+        chooseAudioLanguages("Spanish", "French")
+        compose.onNodeWithText("Korean, Spanish, French").assertIsDisplayed()
+        compose.onNodeWithText("About ", substring = true).assertIsDisplayed()
+        settle()
+        assertGolden("add_audio_summary")
+    }
+
+    @Test
+    fun golden_add_audio_languages_short() {
+        setAudioAddContent(shortAudioTracks)
+        chooseAudioLanguages("French")
+        openAudioLanguagesPage()
+        compose.onNodeWithText("Original, always kept, ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("German").assertIsDisplayed()
+        compose.onNodeWithText("Use these languages").assertIsDisplayed()
+        settle()
+        assertGolden("add_audio_languages_short")
+    }
+
+    @Test
+    fun golden_add_audio_languages_long() {
+        setAudioAddContent(longAudioTracks)
+        chooseAudioLanguages("English (track en.4)", "French")
+        openAudioLanguagesPage()
+        // Dutch at the top: the original and two more rows are scrolled away above it.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(longAudioTracks.indexOfFirst { it.displayName == "Dutch" })
+        compose.onNodeWithText("English (track en.3)").assertIsDisplayed()
+        compose.onNodeWithText("English (track en.4)").assertIsDisplayed()
+        compose.onNodeWithText("Use these languages").assertIsDisplayed()
+        settle()
+        assertGolden("add_audio_languages_long")
+    }
+
+    // A language switch falls back to the original when the media fails to load, so missing files
+    // would undo the selection. The video and the chosen language are named pipes nobody writes
+    // to: loading never finishes and never fails, and the player stays where it is.
+    @Test
+    fun golden_player_audio_languages() {
+        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "golden-audio-languages")
+        directory.deleteRecursively()
+        check(directory.mkdirs())
+        val video = File(directory, "video.mp4")
+        val french = File(directory, "fr.m4a")
+        listOf(video, french).forEach { Os.mkfifo(it.absolutePath, OsConstants.S_IRUSR or OsConstants.S_IWUSR) }
+        try {
+            setGoldenContent {
+                PortraitPlayerScreen(
+                    asset = LocalPlaybackAsset(
+                        videoPath = video.absolutePath,
+                        audioPath = File(directory, "original.m4a").absolutePath,
+                        title = "Lisbon walking tour, Alfama at dawn",
+                        storedAudio = StoredAudioLanguages(
+                            originalLanguage = "pt", originalDisplayName = "Portuguese",
+                            extraTracks = listOf(
+                                LocalExtraAudioTrack("en.1", File(directory, "en.m4a").absolutePath, "en", "English"),
+                                LocalExtraAudioTrack("fr.1", french.absolutePath, "fr", "French"),
+                                LocalExtraAudioTrack("de.1", File(directory, "de.m4a").absolutePath, "de", "German"),
+                            ),
+                        ),
+                    ),
+                    settings = lightSettings, onUpdateSettings = {}, onBack = {},
+                    rememberedAudioLanguageId = AudioTrackKey.Extra("fr.1"),
+                    quality = "720p",
+                )
+            }
+            // The controls are enabled once the player is connected.
+            compose.waitUntil(10_000) {
+                runCatching { compose.onNodeWithContentDescription("Audio: French").assertIsEnabled() }.isSuccess
+            }
+            settle()
+            compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+            assertGolden("player_audio_languages")
+        } finally {
+            releaseNamedPipes(video, french)
+            directory.deleteRecursively()
+        }
+    }
+
+    /** Lets the blocked readers go, after removing the paths so that nothing can block on them again. */
+    private fun releaseNamedPipes(vararg pipes: File) {
+        val writers = pipes.mapNotNull {
+            // Fails when nothing is reading, and then there is nothing to release.
+            runCatching { Os.open(it.absolutePath, OsConstants.O_WRONLY or OsConstants.O_NONBLOCK, 0) }.getOrNull()
+        }
+        pipes.forEach { it.delete() }
+        writers.forEach { Os.close(it) }
+    }
+
+    private fun setAudioAddContent(tracks: List<CoreSourceAudioTrack>) {
+        setGoldenContent {
+            OfflineYTPlayerApp(initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ", sourceAnalysisGateway = GoldenSourceAnalysisGateway(audioAnalysis(tracks)), settingsSnapshot = lightSettings,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+        compose.onNodeWithText("Analyze").performClick()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText(GoldenSourceTitle).assertIsDisplayed() }.isSuccess }
+    }
+
+    private fun openAudioLanguagesPage() {
+        compose.onNodeWithText("Audio languages").performClick()
+        compose.onNodeWithText("Use these languages").assertIsDisplayed()
+    }
+
+    private fun chooseAudioLanguages(vararg names: String) {
+        openAudioLanguagesPage()
+        names.forEach { name ->
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(name))
+            compose.onNodeWithText(name).performClick()
+            compose.onNodeWithText(name).assertIsOn()
+        }
+        compose.onNodeWithText("Use these languages").performClick()
+        compose.onNodeWithText(GoldenSourceTitle).assertIsDisplayed()
+    }
+
+    private fun settle() {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
     private fun setResolvedAddContent(theme: AppearanceSetting = AppearanceSetting.Light) {
         setGoldenContent(theme = theme) {
             OfflineYTPlayerApp(initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ", sourceAnalysisGateway = GoldenSourceAnalysisGateway(), settingsSnapshot = settingsFor(theme),
@@ -371,7 +511,8 @@ class ProductionComposeGoldenTest {
         val actual = bitmapRasterSha256(bitmap)
         File(outputDirectory, "golden-raster-sha256.txt").appendText("$name=$actual\n")
         persistGoldenEvidence(output, name, actual)
-        val expected = expectedHashes.getValue(name)
+        // A case with no pinned hash yet fails like a changed one, so its PNG reaches the CI log.
+        val expected = expectedHashes[name].orEmpty()
         assertTrue("Golden '$name' changed. Review the PNG artifact before updating pinned raster SHA-256 variants. actual=$actual expected=${expected.sorted()}", actual in expected)
     }
 
@@ -470,6 +611,52 @@ private class GoldenSourceAnalysisGateway(
     override fun analyze(sourceUrl: String): CoreGatewayResult<CoreSourceAnalysis> = CoreGatewayResult(value = analysis, error = null)
     override fun close() = Unit
 }
+
+private fun audioTrack(trackId: String, language: String, name: String, megabytes: Int, original: Boolean = false) =
+    CoreSourceAudioTrack(trackId, language, name, original, megabytes * 1_000_000L)
+
+private val shortAudioTracks = listOf(
+    audioTrack("ko.1", "ko", "Korean", 18, original = true),
+    audioTrack("es.1", "es", "Spanish", 17),
+    audioTrack("fr.1", "fr", "French", 19),
+    audioTrack("de.1", "de", "German", 16),
+)
+
+// Longer than the page, with two tracks that share a name.
+private val longAudioTracks = listOf(
+    audioTrack("ko.1", "ko", "Korean", 18, original = true),
+    audioTrack("ar.1", "ar", "Arabic", 17),
+    audioTrack("bn.1", "bn", "Bengali", 16),
+    audioTrack("nl.1", "nl", "Dutch", 17),
+    audioTrack("en.3", "en", "English", 18),
+    audioTrack("en.4", "en", "English", 21),
+    audioTrack("fr.1", "fr", "French", 19),
+    audioTrack("de.1", "de", "German", 16),
+    audioTrack("hi.1", "hi", "Hindi", 17),
+    audioTrack("id.1", "id", "Indonesian", 16),
+    audioTrack("it.1", "it", "Italian", 17),
+    audioTrack("ja.1", "ja", "Japanese", 18),
+    audioTrack("pt.1", "pt", "Portuguese", 17),
+    audioTrack("es.1", "es", "Spanish", 17),
+    audioTrack("tr.1", "tr", "Turkish", 16),
+    audioTrack("vi.1", "vi", "Vietnamese", 16),
+)
+
+// The qualities keep their audio in a separate file, so extra languages can be chosen; their
+// sizes are the video alone, and the original audio is added to them.
+private fun audioAnalysis(tracks: List<CoreSourceAudioTrack>) = CoreSourceAnalysis(
+    sourceUrl = "https://youtu.be/dQw4w9WgXcQ", title = GoldenSourceTitle, durationMs = 18 * 60_000L + 4_000L,
+    thumbnailUrl = null, qualityLabel = "720p", estimatedBytes = 394_000_000,
+    qualityOptions = listOf(
+        CoreSourceQualityChoice("1080p", 762_000_000, separateAudio = true),
+        CoreSourceQualityChoice("720p", 394_000_000, separateAudio = true),
+        CoreSourceQualityChoice("480p", 202_000_000, separateAudio = true),
+    ),
+    subtitleOptions = listOf(CoreSourceSubtitleChoice("en", "en", "English", "vtt", false)),
+    audioOptions = listOf(CoreSourceAudioChoice("140", "AAC", "m4a", 128_000, 18_000_000, isDefault = true)),
+    sourceProvider = "youtube",
+    audioTracks = tracks,
+)
 
 private class RejectingSourceAnalysisGateway : AppSourceAnalysisGateway {
     override fun analyze(sourceUrl: String): CoreGatewayResult<CoreSourceAnalysis> = CoreGatewayResult(value = null, error = CoreGatewayError(kind = "invalid_fixture", message = "Invalid fixture URL", retryable = false))
