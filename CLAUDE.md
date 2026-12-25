@@ -20,7 +20,7 @@ Setup: JDK 17, Android SDK `platforms;android-37.0` + `build-tools;37.0.0`, NDK 
 
 Android smoke runs through `scripts/run_base_android_smoke.sh` and `scripts/run_required_android_smoke.sh`: they build the APKs once, then run one class per fresh install and `am instrument` process via `scripts/run_instrumentation_class.py` (mirrors `connectedDebugAndroidTest` without Gradle's per-class startup), because bulk runs hit intermittent Compose SnapshotStateObserver cross-thread failures. Do not batch them. A local emulator is available for device tests.
 For local emulator or phone runs use `ANDROID_SERIAL=<serial> sh scripts/run_local_device_smoke.sh [--landscape]` (pins rotation, retries install-only failures), and work through `docs/PRE_PHONE_EMULATOR_CHECKLIST.md` before testing on the A54.
-Before golden tests, run `python3 scripts/register_download_setup_golden_variant.py` (read-only; also disables emulator animations). A skipped smoke class counts as a failure (`scripts/assert_android_smoke_execution.py`).
+Before golden tests, run `python3 scripts/register_download_setup_golden_variant.py` (read-only; also disables emulator animations). A smoke class in which every test is skipped counts as a failure (`scripts/assert_android_smoke_execution.py`); a class with only some tests skipped passes, so do not rely on the lane to notice a single skipped test.
 
 ## Style
 

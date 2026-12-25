@@ -6,7 +6,7 @@ Written by Claude Code on 2026-12-24. It is a snapshot: run `git log` and check 
 
 - The whole app is rebuilt in the "Marquee" look with Glass buttons (`docs/UI_UX_SPEC_2026-12-23.md`, section 7), and several audio languages per video work end to end in the core and the app (`docs/adr/0008-multiple-audio-languages.md`).
 - **Nothing from 2026-12-24 is pushed.** Local `master` is far ahead of `origin/master`; run `git log origin/master..master` for the list. CI has not seen any of it.
-- **The golden screenshots are not pinned.** Every screenshot in `ProductionComposeGoldenTest` changed, so that class fails until the owner reviews new screenshots and the hashes are updated. CI will fail on the golden lane until then.
+- **The golden screenshots are pinned** from two identical runs on the local `ci29` emulator, reviewed by the owner on 2026-12-24. CI's emulator has rendered slightly differently before: if its golden lane fails, show the owner CI's screenshots before adding a second hash.
 
 ## What was built on 2026-12-24
 
@@ -24,11 +24,13 @@ Written by Claude Code on 2026-12-24. It is a snapshot: run `git log` and check 
 - JVM unit tests (575), lint (0 errors) and the Python governance tests pass on the combined code.
 - Every instrumented class except the goldens, one class per fresh install, passed on the A54 (Android 17), the API 29 emulator and the API 36 emulator before the final cleanup commits. See the session's last messages or rerun for the state after them.
 - The Rust suite was last run by the agent that wrote the core changes (468 tests), not since.
+- Added late on 2026-12-24: device tests for Diagnostics, audio languages on a real Library video and Settings at 1.3x text (in the base smoke list); a fix for the Diagnostics list jumping when a second video is opened; the `fixture-sources` core feature for testing a successful "add a language" (see ADR 0008; not in CI).
+- The Player's first frame was about one second slower than before the rebuild on the API 36 emulator's software renderer, all of it in drawing. On the A54 (debug build, 8 to 16 fresh-process samples per side) the gap is small: about 490 ms against 440 ms on a normal first open, and about 900 ms against 760 ms on the first open after an install. No single drawing effect accounts for much of it, so nothing was changed. A release build was not measured.
 - Not verified: anything in CI, TalkBack, the real system font size setting, a real download with several languages, live YouTube.
 
 ## What still needs to be done
 
-1. **Goldens.** Boot the `ci29` AVD fresh (API 29 `default` image, 320x640 at 160 dpi; one golden run per boot), run `ProductionComposeGoldenTest`, give the owner the screenshots, and pin the hashes only after the owner approves. The `download_setup` variant now opens the Subtitles page of Add.
+1. **Goldens:** done locally (see above); watch CI's golden lane after the push.
 2. **Push**, with the owner's go-ahead, then watch all CI workflows.
 3. **Owner checks by hand on the A54:** the behavior changes listed in the spec's section 7, the pause when switching audio language, and the hardware sign-offs that were already open.
 4. **Open decisions:** see the spec's section 8 and ADR 0008's open points (audio export, the long-dub ending, a note in ADR 0005 for the 2.0x scrolling rule).
