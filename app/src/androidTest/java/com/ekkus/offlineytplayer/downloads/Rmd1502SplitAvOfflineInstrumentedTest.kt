@@ -137,7 +137,7 @@ class Rmd1502SplitAvOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -273,7 +273,7 @@ class Rmd1502SplitAvOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()

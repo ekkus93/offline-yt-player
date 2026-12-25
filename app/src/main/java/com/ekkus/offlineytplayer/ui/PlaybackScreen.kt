@@ -7,14 +7,12 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -74,9 +72,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
@@ -109,6 +111,10 @@ internal fun PortraitPlayerScreen(
     // choice the viewer makes goes out.
     rememberedAudioLanguageId: String? = null,
     onAudioLanguageSelected: (itemId: String, entryId: String) -> Unit = { _, _ -> },
+    // What the Library knows about the video and the media does not: its thumbnail, which gives
+    // the screen its glow, and the quality that was downloaded.
+    artworkPath: String? = null,
+    quality: String? = null,
     onBack: () -> Unit,
 ) {
     val validated = remember(asset) { LocalPlaybackPolicy.validate(asset) }
@@ -277,9 +283,9 @@ internal fun PortraitPlayerScreen(
     }
 
     val largeText = isLargeText()
-    val sizeLabel = remember(validated) {
-        PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(validated))
-    }
+    val largestText = isLargestText()
+    val mediaBytes = remember(validated) { PlayerSeekPolicy.mediaBytesOnDevice(validated) }
+    val glow = rememberPlayerGlow(artworkPath)
     var seekDragValue by remember(asset) { mutableStateOf<Float?>(null) }
     val seekable = PlayerSeekPolicy.isSeekable(displayedDurationMs)
     val shownPositionMs = seekDragValue?.let { PlayerSeekPolicy.seekTargetMs(it, displayedDurationMs) } ?: displayedPositionMs
@@ -354,189 +360,174 @@ internal fun PortraitPlayerScreen(
         // colour and system-bar insets. Without them the window background showed through
         // (dark grey in both themes), the title was black on it and Back sat under the
         // status bar (emulator, 2026-12-15).
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val videoMaxHeight = maxHeight * 0.30f
-        Column(Modifier.fillMaxSize().padding(top = 4.dp, bottom = 12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.size(MidnightTransit.MinimumTouchTarget)) {
-                    Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = "Back")
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_offline_pin),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                            Text(
-                                if (controller == null) "Connecting…" else "Playing offline",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                // Balances the Back button so the pill stays centred.
-                Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
+        BoxWithConstraints(Modifier.fillMaxSize().playerGlow(glow, isDarkGround()).safeDrawingPadding()) {
+        // The video keeps the full width at every text size; on a short screen it loses height.
+        val videoHeight = (maxWidth - 32.dp) / PlayerLayoutPolicy.VideoAspectRatio
+        val side = when { largestText -> 16.dp; largeText -> 20.dp; else -> 24.dp }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(
+                    start = if (largeText) 12.dp else 16.dp,
+                    end = if (largeText) 12.dp else 16.dp,
+                    top = when { largestText -> 6.dp; largeText -> 8.dp; else -> 12.dp },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerRoundButton(painterResource(R.drawable.ic_arrow_back), "Back", onBack)
+                // The approved largest-text layout drops the state to make room.
+                if (largestText) Spacer(Modifier.weight(1f)) else PlayerState(controller != null, Modifier.weight(1f))
+                PlayerRoundButton(painterResource(R.drawable.ic_fullscreen), "Fullscreen", { controlsVisible = true; fullscreen = true })
             }
-            // Large text: the choices take three rows, so the video is measured last and fits the rest.
-            val videoSlot = if (largeText) Modifier.weight(1f, fill = false) else Modifier
-            Box(videoSlot.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+            // Everything above the choices. The video is measured last and takes what the rest leaves.
+            Column(Modifier.weight(1f).fillMaxWidth()) {
                 Box(
                     Modifier
-                        .heightIn(max = videoMaxHeight)
-                        .aspectRatio(PlayerLayoutPolicy.VideoAspectRatio)
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = when { largestText -> 4.dp; largeText -> 8.dp; else -> 14.dp })
+                        .height(videoHeight)
+                        .dropShadow(
+                            RoundedCornerShape(VideoRadius),
+                            DropShadow(radius = 48.dp, color = glow.copy(alpha = if (isDarkGround()) 0.55f else 0.4f), offset = DpOffset(0.dp, 16.dp)),
+                        )
                         .clip(RoundedCornerShape(VideoRadius))
                         .background(videoArtBrush()),
                 ) {
                     videoSurface(controller, Modifier.fillMaxSize())
-                    IconButton(
-                        onClick = { controlsVisible = true; fullscreen = true },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(MidnightTransit.MinimumTouchTarget),
-                    ) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_fullscreen), contentDescription = "Fullscreen", tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                    if (subtitleSelected) {
-                        Surface(
-                            Modifier.align(Alignment.BottomStart).padding(10.dp),
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color.Black.copy(alpha = 0.6f),
-                        ) {
-                            Text(
-                                "CC · ${subtitleLabels[selectedSubtitleIndex]}",
-                                Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                            )
-                        }
-                    }
                 }
-            }
-            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    displayedTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = if (largeText) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // The approved large-text layout drops this line to make room.
-                sizeLabel?.takeUnless { largeText }?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                if (localSubtitleUnavailable) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = side, end = side, top = when { largestText -> 6.dp; largeText -> 14.dp; else -> 28.dp }),
+                ) {
+                    val titleStyle = MaterialTheme.typography.headlineMedium
                     Text(
-                        "Some local subtitles are missing or invalid. Re-download subtitles.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 2,
+                        displayedTitle,
+                        style = when {
+                            largestText -> titleStyle.copy(fontSize = 26.sp, lineHeight = 30.sp)
+                            largeText -> titleStyle.copy(fontSize = 24.sp, lineHeight = 27.sp)
+                            else -> titleStyle.copy(fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp)
+                        },
+                        maxLines = if (largestText) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // The approved large-text layout drops this line to make room.
+                    playerDetailLine(quality, mediaBytes)?.takeUnless { largeText }?.let {
+                        Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    playbackError?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    if (localSubtitleUnavailable) {
+                        Text(
+                            "Some local subtitles are missing or invalid. Re-download subtitles.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().padding(start = side, end = side, top = when { largestText -> 0.dp; largeText -> 10.dp; else -> 26.dp }),
+                ) {
+                    val seekColor = if (isDarkGround()) Color.White else MaterialTheme.colorScheme.primary
+                    Box(Modifier.occupyHeight(24.dp)) {
+                        PlayerSeekSlider(
+                            value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
+                            rangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
+                            enabled = controller != null && seekable,
+                            spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
+                            colors = SliderDefaults.colors(
+                                thumbColor = seekColor,
+                                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                                disabledInactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                                disabledThumbColor = MaterialTheme.colorScheme.outline,
+                            ),
+                            thumbWidth = 6.dp,
+                            trackHeight = 4.dp,
+                            onValueChange = { seekDragValue = it },
+                            onValueChangeFinished = onSeekFinished,
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = if (largeText) 0.dp else 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            PlayerSeekPolicy.formatClock(shownPositionMs),
+                            modifier = Modifier.semantics { contentDescription = "Position ${PlayerSeekPolicy.formatClock(shownPositionMs)}" },
+                            style = timeStyle,
+                            maxLines = 1,
+                        )
+                        Text(
+                            playerLengthLabel(displayedDurationMs),
+                            style = timeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                val transportTop = Modifier.padding(top = when { largestText -> 2.dp; largeText -> 8.dp; else -> 26.dp })
+                val seekBack = { controller?.seekBack(); Unit }
+                val playPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() }; Unit }
+                val seekForward = { controller?.seekForward(); Unit }
+                if (largeText) {
+                    ProgramCompactTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controller != null)
+                } else {
+                    ProgramTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controller != null)
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                PlayerSeekSlider(
-                    value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
-                    rangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
-                    enabled = controller != null && seekable,
-                    spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
-                    colors = SliderDefaults.colors(
-                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        disabledThumbColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    onValueChange = { seekDragValue = it },
-                    onValueChangeFinished = onSeekFinished,
-                )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        PlayerSeekPolicy.formatClock(shownPositionMs),
-                        modifier = Modifier.semantics { contentDescription = "Position ${PlayerSeekPolicy.formatClock(shownPositionMs)}" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    Text(
-                        PlayerSeekPolicy.remainingLabel(shownPositionMs, displayedDurationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-            ProgramTransportRow(
-                isPlaying = isPlaying,
-                onSeekBack = { controller?.seekBack() },
-                onPlayPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() } },
-                onSeekForward = { controller?.seekForward() },
-                modifier = Modifier.padding(top = 8.dp),
-                enabled = controller != null,
-            )
-            // At large text the video takes whatever height is left, so nothing needs a spacer.
-            if (!largeText) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(8.dp))
-            ProgramChoiceGroup(
-                stacked = largeText,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                choices = listOf(
-                    ProgramChoice(
-                        label = "Speed",
-                        value = speedText,
-                        description = "Speed $speedText",
-                        enabled = controller != null,
-                        weight = 0.8f,
-                        onClick = { val speed = DisplayFormat.nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
-                    ),
-                    ProgramChoice(
-                        label = "Subtitles",
-                        value = when { subtitleLabels.isEmpty() -> "None"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
-                        description = subtitleLabel,
-                        enabled = controller != null && subtitleLabels.isNotEmpty(),
-                        onClick = {
-                            selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
-                            controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
-                        },
-                    ),
-                    ProgramChoice(
-                        label = "Audio",
-                        value = audioLabels.getOrNull(shownAudioIndex) ?: "Default",
-                        description = audioLabel,
-                        enabled = controller != null && audioLabels.size > 1,
-                        weight = 1.2f,
-                        onClick = {
-                            if (hasLanguages) {
-                                controller?.let { active ->
-                                    val next = AudioLanguagePolicy.nextSelection(languages, audioLanguageId)
-                                    val change = AudioLanguagePolicy.switchTo(validated, audioLanguageId, next, active.currentPosition, active.playWhenReady)
-                                    if (change is AudioSwitch.Reload) {
-                                        audioLanguageId = change.selectedId
-                                        active.reload(change)
-                                        LocalPlaybackPolicy.persistableItemId(validated)?.let { onAudioLanguageSelected(it, change.selectedId) }
-                                    }
+            val choices = listOf(
+                ProgramChoice(
+                    label = "Speed",
+                    value = speedText,
+                    description = "Speed $speedText",
+                    enabled = controller != null,
+                    weight = 0.8f,
+                    onClick = { val speed = DisplayFormat.nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
+                ),
+                ProgramChoice(
+                    label = "Subtitles",
+                    value = when { subtitleLabels.isEmpty() -> "None"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
+                    description = subtitleLabel,
+                    enabled = controller != null && subtitleLabels.isNotEmpty(),
+                    onClick = {
+                        selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
+                        controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
+                    },
+                ),
+                ProgramChoice(
+                    label = "Audio",
+                    value = audioLabels.getOrNull(shownAudioIndex) ?: "Default",
+                    description = audioLabel,
+                    enabled = controller != null && audioLabels.size > 1,
+                    weight = 1.2f,
+                    onClick = {
+                        if (hasLanguages) {
+                            controller?.let { active ->
+                                val next = AudioLanguagePolicy.nextSelection(languages, audioLanguageId)
+                                val change = AudioLanguagePolicy.switchTo(validated, audioLanguageId, next, active.currentPosition, active.playWhenReady)
+                                if (change is AudioSwitch.Reload) {
+                                    audioLanguageId = change.selectedId
+                                    active.reload(change)
+                                    LocalPlaybackPolicy.persistableItemId(validated)?.let { onAudioLanguageSelected(it, change.selectedId) }
                                 }
-                            } else {
-                                val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
-                                selectedAudioIndex = next
-                                if (audioFromAsset) controller?.applyAudioSelection(validated, next)
-                                else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
                             }
-                        },
-                    ),
+                        } else {
+                            val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
+                            selectedAudioIndex = next
+                            if (audioFromAsset) controller?.applyAudioSelection(validated, next)
+                            else detectedAudio.getOrNull(next)?.let { controller?.selectAudioGroup(it.group) }
+                        }
+                    },
                 ),
             )
+            val choicesPlace = Modifier.padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = when { largestText -> 6.dp; largeText -> 10.dp; else -> 24.dp },
+            )
+            if (largeText) {
+                ProgramChevronChoiceList(choices, choicesPlace)
+            } else {
+                ProgramChoiceGroup(choices = choices, stacked = false, modifier = choicesPlace)
+            }
         }
         }
     }
@@ -578,6 +569,8 @@ private fun PlayerSeekSlider(
     enabled: Boolean,
     spokenProgress: String,
     colors: SliderColors,
+    thumbWidth: Dp = 4.dp,
+    trackHeight: Dp = 6.dp,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
 ) {
@@ -596,13 +589,13 @@ private fun PlayerSeekSlider(
                 interactionSource = seekInteraction,
                 colors = colors,
                 enabled = enabled,
-                thumbSize = DpSize(4.dp, 22.dp),
+                thumbSize = DpSize(thumbWidth, 22.dp),
             )
         },
         track = { state ->
             SliderDefaults.Track(
                 sliderState = state,
-                modifier = Modifier.height(6.dp),
+                modifier = Modifier.height(trackHeight),
                 colors = colors,
                 enabled = enabled,
                 thumbTrackGapSize = 0.dp,
@@ -742,7 +735,7 @@ internal const val FullscreenVideoTag = "player-fullscreen-video"
 
 private val SideTransportSize = 56.dp
 private val FullscreenPlayButtonSize = 72.dp
-private val VideoRadius = 24.dp
+private val VideoRadius = 14.dp
 
 internal fun subtitleControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Subtitles"; selectedIndex in labels.indices -> "Subtitles: ${labels[selectedIndex]}"; else -> "Subtitles: Off" }
 internal fun audioControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Audio"; selectedIndex in labels.indices -> "Audio: ${labels[selectedIndex]}"; else -> "Audio" }

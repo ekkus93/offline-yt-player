@@ -285,7 +285,7 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(30_000) {
-                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()

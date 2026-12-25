@@ -340,10 +340,10 @@ class PlayerAudioLanguageInstrumentedTest {
     @Test
     fun theSizeOnDeviceCountsTheOriginalWhicheverLanguageIsPlaying() {
         val asset = asset()
-        val expected = requireNotNull(PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(asset)))
+        val expected = requireNotNull(playerDetailLine(null, PlayerSeekPolicy.mediaBytesOnDevice(asset)))
         // The player is handed this asset while German plays; a label taken from it would differ.
         val reloaded = AudioLanguagePolicy.assetPlaying(asset, "de")
-        assertNotEquals(expected, PlayerSeekPolicy.sizeOnDeviceLabel(PlayerSeekPolicy.mediaBytesOnDevice(reloaded)))
+        assertNotEquals(expected, playerDetailLine(null, PlayerSeekPolicy.mediaBytesOnDevice(reloaded)))
         show(asset)
         awaitLanguage(Original)
 

@@ -249,6 +249,58 @@ internal fun ProgramTransportRow(
     }
 }
 
+private val CompactSideSize = 56.dp
+private val CompactPlaySize = 64.dp
+
+/** [ProgramTransportRow] with the smaller buttons of the Player's large-text layouts. */
+@Composable
+internal fun ProgramCompactTransportRow(
+    isPlaying: Boolean,
+    onSeekBack: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekForward: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TransportGap, Alignment.CenterHorizontally),
+    ) {
+        CompactTransportButton(onSeekBack, R.drawable.ic_replay_10, "-10s", Tone.Tonal, CompactSideSize, SideCorner, 26.dp, enabled)
+        val playIcon = if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1
+        CompactTransportButton(onPlayPause, playIcon, "Play/Pause", Tone.Primary, CompactPlaySize, PlayCorner, 28.dp, enabled)
+        CompactTransportButton(onSeekForward, R.drawable.ic_forward_10, "+10s", Tone.Tonal, CompactSideSize, SideCorner, 26.dp, enabled)
+    }
+}
+
+@Composable
+private fun CompactTransportButton(
+    onClick: () -> Unit,
+    icon: Int,
+    contentDescription: String,
+    tone: Tone,
+    size: Dp,
+    corner: Dp,
+    iconSize: Dp,
+    enabled: Boolean,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    GlassIconButton(
+        onClick = onClick,
+        icon = painterResource(icon),
+        contentDescription = contentDescription,
+        iconSize = iconSize,
+        width = size,
+        height = size,
+        shape = RoundedCornerShape(corner),
+        style = rememberGlass(tone, pressed, enabled),
+        enabled = enabled,
+        interactionSource = interactionSource,
+    )
+}
+
 /**
  * One segment of a [ProgramChoiceGroup]. [weight] is its share of the width in the one-row form;
  * [selected] puts it on the primary surface.
@@ -316,6 +368,33 @@ internal fun ProgramChoiceGroup(
                         ChoiceValue(choice)
                     }
                 }
+            }
+        }
+    }
+}
+
+private val ChevronRowHeight = 50.dp
+
+/**
+ * The stacked form of [ProgramChoiceGroup] as the Player draws it at large text: slightly lower
+ * rows, the label and value at one size, and a chevron at the end.
+ */
+@Composable
+internal fun ProgramChevronChoiceList(choices: List<ProgramChoice>, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        choices.forEachIndexed { index, choice ->
+            val top = if (index == 0) ButtonCorner else GroupInnerCorner
+            val bottom = if (index == choices.lastIndex) ButtonCorner else GroupInnerCorner
+            ChoiceButton(
+                choice,
+                RoundedCornerShape(top, top, bottom, bottom),
+                PaddingValues(start = 14.dp, top = 2.dp, end = 10.dp, bottom = 2.dp),
+                Modifier.fillMaxWidth(),
+                minHeight = ChevronRowHeight,
+            ) { quiet ->
+                Text(choice.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), color = quiet, maxLines = 1)
+                ChoiceValue(choice, Modifier.weight(1f).padding(horizontal = 8.dp), alignEnd = true)
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(18.dp), tint = quiet)
             }
         }
     }

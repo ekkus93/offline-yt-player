@@ -590,7 +590,7 @@ class PlaybackSessionBehaviorInstrumentedTest {
                 onBack = {},
             )
         }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess }
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess }
         compose.onNodeWithContentDescription("Speed 1.0×").performClick()
         compose.runOnIdle { assertEquals(listOf(1.25f), emitted.toList()) }
     }

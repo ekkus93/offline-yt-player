@@ -196,12 +196,15 @@ internal fun OfflineYTPlayerApp(
 
         val activePlaybackAsset = playbackAsset
         if (activePlaybackAsset != null) {
+            val playing = (libraryState as? LibraryScreenState.Ready)?.rows?.firstOrNull { it.id == activePlaybackAsset.itemId }
             PortraitPlayerScreen(
                 activePlaybackAsset,
                 settingsSnapshot,
                 onUpdateSettings,
                 rememberedAudioLanguageId = AudioLanguagePolicy.openingEntry(activePlaybackAsset).id,
                 onAudioLanguageSelected = audioChoices.save,
+                artworkPath = playing?.thumbnailPath,
+                quality = playing?.quality,
             ) {
                 playbackAsset = null
             }

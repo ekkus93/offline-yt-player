@@ -175,7 +175,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess &&
+                runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess &&
                     runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
             }
 
@@ -314,7 +314,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             }
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Playing offline").assertIsDisplayed() }.isSuccess &&
+                runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess &&
                     runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
             }
 

@@ -180,7 +180,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        listOf("Back", "-10s", "Play/Pause", "+10s", "Speed 1.0×", "Subtitles", "Audio").forEach { label ->
+        listOf("Back", "Fullscreen", "-10s", "Play/Pause", "+10s", "Speed 1.0×", "Subtitles", "Audio").forEach { label ->
             assertInsideRoot(compose.onNodeWithContentDescription(label))
         }
     }
@@ -207,7 +207,7 @@ class ProductionComposeLayoutAccessibilityTest {
     private fun assertStackedPlayerChoices(fontScale: Float) {
         setQualificationContent(fontScale = fontScale) { CompactPlayer() }
 
-        listOf("Back", "-10s", "Play/Pause", "+10s").forEach { assertInsideRoot(compose.onNodeWithContentDescription(it)) }
+        listOf("Back", "Fullscreen", "-10s", "Play/Pause", "+10s").forEach { assertInsideRoot(compose.onNodeWithContentDescription(it)) }
         val rows = listOf("Speed 1.0×", "Subtitles", "Audio").map { label ->
             val node = compose.onNodeWithContentDescription(label)
             assertInsideRoot(node)
