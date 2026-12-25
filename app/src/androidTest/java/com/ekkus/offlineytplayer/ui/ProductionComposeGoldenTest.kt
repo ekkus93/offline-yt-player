@@ -278,6 +278,10 @@ class ProductionComposeGoldenTest {
                 compose.activity.window.decorView.let { it.width > it.height }
         }
         compose.waitForIdle()
+        // The window is landscape before the display has finished rotating and hiding the system
+        // bars, and Compose cannot see either: wait until the screen itself has gone quiet.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(1_000, 10_000)
+        compose.waitForIdle()
     }
 
     @Test
