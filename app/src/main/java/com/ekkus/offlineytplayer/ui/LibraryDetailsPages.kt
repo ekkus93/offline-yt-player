@@ -127,8 +127,8 @@ internal fun LibraryDetailsPage(
                 Column(bottom) { LibraryValueRow("Rename or remove", "", joinedShape(0, 1), onManage) }
             } else {
                 Row(bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LibraryGlassButton("Rename", onRename, LibraryButtonTone.Quiet, Modifier.weight(1f), icon = R.drawable.ic_edit)
-                    LibraryGlassButton("Remove", onRemove, LibraryButtonTone.Destructive, Modifier.weight(1f), icon = R.drawable.ic_delete)
+                    ProgramTextButton("Rename", onRename, GlassButtonTone.Quiet, Modifier.weight(1f), icon = R.drawable.ic_edit)
+                    ProgramTextButton("Remove", onRemove, GlassButtonTone.Destructive, Modifier.weight(1f), icon = R.drawable.ic_delete)
                 }
             }
         }
@@ -170,8 +170,8 @@ internal fun LibraryManagePage(row: LibraryRowModel, onBack: () -> Unit, onRenam
             Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LibraryGlassButton("Rename", onRename, LibraryButtonTone.Quiet, Modifier.fillMaxWidth(), icon = R.drawable.ic_edit)
-            LibraryGlassButton("Remove", onRemove, LibraryButtonTone.Destructive, Modifier.fillMaxWidth(), icon = R.drawable.ic_delete)
+            ProgramTextButton("Rename", onRename, GlassButtonTone.Quiet, Modifier.fillMaxWidth(), icon = R.drawable.ic_edit)
+            ProgramTextButton("Remove", onRemove, GlassButtonTone.Destructive, Modifier.fillMaxWidth(), icon = R.drawable.ic_delete)
         }
     }
 }
@@ -234,7 +234,7 @@ internal fun LibraryRenamePage(
                     onCancel = onCancel,
                     confirmLabel = "Save rename",
                     onConfirm = onSave,
-                    confirmTone = LibraryButtonTone.Primary,
+                    confirmTone = GlassButtonTone.Primary,
                     confirmEnabled = draft.isNotBlank(),
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -279,7 +279,7 @@ internal fun LibraryRemovePage(
             onCancel = onCancel,
             confirmLabel = "Confirm remove",
             onConfirm = onConfirm,
-            confirmTone = LibraryButtonTone.Destructive,
+            confirmTone = GlassButtonTone.Destructive,
         )
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -336,19 +336,19 @@ internal fun LibraryButtonPair(
     onCancel: () -> Unit,
     confirmLabel: String,
     onConfirm: () -> Unit,
-    confirmTone: LibraryButtonTone,
+    confirmTone: GlassButtonTone,
     modifier: Modifier = Modifier,
     confirmEnabled: Boolean = true,
 ) {
     if (stacked) {
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LibraryGlassButton(confirmLabel, onConfirm, confirmTone, Modifier.fillMaxWidth(), enabled = confirmEnabled)
-            LibraryGlassButton(cancelLabel, onCancel, LibraryButtonTone.Quiet, Modifier.fillMaxWidth())
+            ProgramTextButton(confirmLabel, onConfirm, confirmTone, Modifier.fillMaxWidth(), enabled = confirmEnabled)
+            ProgramTextButton(cancelLabel, onCancel, GlassButtonTone.Quiet, Modifier.fillMaxWidth())
         }
     } else {
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LibraryGlassButton(cancelLabel, onCancel, LibraryButtonTone.Quiet, Modifier.weight(1f))
-            LibraryGlassButton(confirmLabel, onConfirm, confirmTone, Modifier.weight(1f), enabled = confirmEnabled)
+            ProgramTextButton(cancelLabel, onCancel, GlassButtonTone.Quiet, Modifier.weight(1f))
+            ProgramTextButton(confirmLabel, onConfirm, confirmTone, Modifier.weight(1f), enabled = confirmEnabled)
         }
     }
 }

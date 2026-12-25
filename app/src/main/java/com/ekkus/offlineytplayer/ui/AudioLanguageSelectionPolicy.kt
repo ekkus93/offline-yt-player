@@ -103,10 +103,6 @@ private fun DownloadSetupState.separateOriginalAudioBytes(): Long? {
     return audioTracks.firstOrNull { it.isOriginal }?.estimatedBytes
 }
 
-/** Picks a format of the original audio; null returns to the automatic one. */
-internal fun DownloadSetupState.withAudioFormat(formatId: String?): DownloadSetupState =
-    copy(selectedAudioFormatId = formatId).withEstimatedSizeLabel()
-
 /** Rewrites the size line; call after anything that changes what would be downloaded. */
 internal fun DownloadSetupState.withEstimatedSizeLabel(): DownloadSetupState = copy(
     estimatedSizeLabel = estimatedBytesWithExtraAudio()?.let(DisplayFormat::setupBytes) ?: "Size unavailable",

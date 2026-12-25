@@ -116,12 +116,12 @@ private fun SettingsHubRow(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val tone = SettingsButtonTone.Quiet
+    val tone = GlassButtonTone.Quiet
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .settingsGlass(tone, shape, interaction)
+            .instantGlass(tone, shape, interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -147,7 +147,7 @@ private fun SettingsHubRow(
             Text(
                 section.label,
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp, fontWeight = FontWeight.Medium),
-                color = settingsGlassContent(tone),
+                color = glassContentColor(tone),
             )
             Text(
                 summary,
@@ -364,10 +364,10 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null, o
 
     val cleanupButtons: @Composable () -> Unit = {
         val clearCache: @Composable (Modifier) -> Unit = { modifier ->
-            SettingsGlassButton("Clear cache", { pendingCleanup = ManagedCleanup.Cache }, modifier, enabled = canAct)
+            ProgramNoRippleButton("Clear cache", { pendingCleanup = ManagedCleanup.Cache }, modifier, enabled = canAct)
         }
         val cleanIncomplete: @Composable (Modifier) -> Unit = { modifier ->
-            SettingsGlassButton("Clean incomplete", { pendingCleanup = ManagedCleanup.Incomplete }, modifier, enabled = canAct)
+            ProgramNoRippleButton("Clean incomplete", { pendingCleanup = ManagedCleanup.Incomplete }, modifier, enabled = canAct)
         }
         if (largest) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -412,7 +412,7 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null, o
                 if (loading) Text("Loading storage…")
                 if (!loading) summary?.let { StorageSizes(it, compact = pending != null) }
                 if (!loading && summary == null && !busy) {
-                    SettingsGlassButton(
+                    ProgramNoRippleButton(
                         "Retry storage scan",
                         { scanAttempt += 1 },
                         Modifier.fillMaxWidth().padding(bottom = 12.dp),

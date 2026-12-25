@@ -57,6 +57,10 @@ class AudioLanguagePolicyTest {
         subtitleDefault = "None",
     )
 
+    /** Picks a format of the original audio; null returns to the automatic one. */
+    private fun DownloadSetupState.withAudioFormat(formatId: String?): DownloadSetupState =
+        copy(selectedAudioFormatId = formatId).withEstimatedSizeLabel()
+
     private fun format(id: String, bytes: Long?, isDefault: Boolean = false) =
         CoreSourceAudioChoice(id, id, "m4a", 128_000, estimatedBytes = bytes, isDefault = isDefault)
 

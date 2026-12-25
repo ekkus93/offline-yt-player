@@ -360,7 +360,7 @@ internal fun PortraitPlayerScreen(
         // colour and system-bar insets. Without them the window background showed through
         // (dark grey in both themes), the title was black on it and Back sat under the
         // status bar (emulator, 2026-12-15).
-        BoxWithConstraints(Modifier.fillMaxSize().playerGlow(glow, isDarkGround()).safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().playerGlow(glow, !isLightGround()).safeDrawingPadding()) {
         // The video keeps the full width at every text size; on a short screen it loses height.
         val videoHeight = (maxWidth - 32.dp) / PlayerLayoutPolicy.VideoAspectRatio
         val side = when { largestText -> 16.dp; largeText -> 20.dp; else -> 24.dp }
@@ -388,7 +388,7 @@ internal fun PortraitPlayerScreen(
                         .height(videoHeight)
                         .dropShadow(
                             RoundedCornerShape(VideoRadius),
-                            DropShadow(radius = 48.dp, color = glow.copy(alpha = if (isDarkGround()) 0.55f else 0.4f), offset = DpOffset(0.dp, 16.dp)),
+                            DropShadow(radius = 48.dp, color = glow.copy(alpha = if (!isLightGround()) 0.55f else 0.4f), offset = DpOffset(0.dp, 16.dp)),
                         )
                         .clip(RoundedCornerShape(VideoRadius))
                         .background(videoArtBrush()),
@@ -427,7 +427,7 @@ internal fun PortraitPlayerScreen(
                 Column(
                     Modifier.fillMaxWidth().padding(start = side, end = side, top = when { largestText -> 0.dp; largeText -> 10.dp; else -> 26.dp }),
                 ) {
-                    val seekColor = if (isDarkGround()) Color.White else MaterialTheme.colorScheme.primary
+                    val seekColor = if (!isLightGround()) Color.White else MaterialTheme.colorScheme.primary
                     Box(Modifier.occupyHeight(24.dp)) {
                         PlayerSeekSlider(
                             value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),

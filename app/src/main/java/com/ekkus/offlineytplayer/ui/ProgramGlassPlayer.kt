@@ -96,16 +96,13 @@ private fun sampleGlowColor(path: String): Color? = runCatching {
     glowColorOf(pixels)
 }.getOrNull()
 
-@Composable
-internal fun isDarkGround(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
-
 /** The video's color, taken from its thumbnail; the theme's blue when there is none. */
 @Composable
 internal fun rememberPlayerGlow(artworkPath: String?): Color {
     val sampled by produceState<Color?>(null, artworkPath) {
         value = artworkPath?.let { withContext(Dispatchers.IO) { sampleGlowColor(it) } }
     }
-    return readableGlow(sampled ?: MaterialTheme.colorScheme.primary, isDarkGround())
+    return readableGlow(sampled ?: MaterialTheme.colorScheme.primary, !isLightGround())
 }
 
 /** A soft ellipse of [color] at the top, 130% of the width by 62% of the height, gone at 72%. */
@@ -136,7 +133,7 @@ internal fun Modifier.occupyHeight(height: Dp): Modifier = layout { measurable, 
 /** The round Back and Fullscreen buttons: a dark disc in the dark theme, a white one in the light. */
 @Composable
 internal fun PlayerRoundButton(icon: Painter, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    if (isDarkGround()) {
+    if (!isLightGround()) {
         ProgramScrimIconButton(icon, contentDescription, onClick, modifier)
     } else {
         FilledIconButton(

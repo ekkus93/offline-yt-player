@@ -275,10 +275,10 @@ internal fun LibraryAudioPage(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            LibraryGlassButton(
+            ProgramTextButton(
                 "Use these languages",
                 onClick = { apply() },
-                tone = LibraryButtonTone.Primary,
+                tone = GlassButtonTone.Primary,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
                 minHeight = 54.dp,

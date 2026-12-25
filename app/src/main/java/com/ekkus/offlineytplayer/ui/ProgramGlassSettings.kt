@@ -1,11 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,19 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -57,20 +52,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ekkus.offlineytplayer.R
-import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
 
 /*
- * The pieces of the Settings and Recovery screens: the page header, Glass buttons with text,
+ * The pieces of the Settings and Recovery screens: the page header,
  * single-choice groups with a check mark, the switch row, flat panels and the action area.
  */
-
-internal enum class SettingsButtonTone { Primary, Quiet, Destructive }
 
 private val SettingsCorner = 12.dp
 private val SettingsInnerCorner = 5.dp
@@ -98,99 +88,6 @@ internal fun Modifier.settingsGlow(): Modifier {
                 center = Offset.Zero,
             )
         }
-    }
-}
-
-/**
- * The Glass surface of ui/ProgramButtons.kt for a clickable of any content. [interaction] must be
- * the one given to the clickable, so a press brightens the face and shrinks it.
- */
-@Composable
-internal fun Modifier.settingsGlass(
-    tone: SettingsButtonTone,
-    shape: Shape,
-    interaction: MutableInteractionSource,
-    enabled: Boolean = true,
-): Modifier {
-    val colors = LocalGlassColors.current
-    val glass = when (tone) {
-        SettingsButtonTone.Primary -> colors.primary
-        SettingsButtonTone.Quiet -> colors.tonal
-        SettingsButtonTone.Destructive -> colors.destructive
-    }
-    val pressed by interaction.collectIsPressedAsState()
-    val down = pressed && enabled
-    val strength = if (enabled) 1f else 0.4f
-    fun Color.faded() = copy(alpha = alpha * strength)
-    val scaled = scale(if (down) 0.97f else 1f)
-    val shadowed = if (enabled) {
-        scaled.dropShadow(shape, DropShadow(radius = 14.dp, color = glass.shadow, offset = DpOffset(0.dp, 8.dp)))
-    } else {
-        scaled
-    }
-    return shadowed.drawWithCache {
-        val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-        val below = Path().apply { addPath(face, Offset(0f, 1.dp.toPx())) }
-        val highlight = Path.combine(PathOperation.Difference, face, below)
-        val fill = Brush.verticalGradient(listOf(glass.fillTop.faded(), glass.fillBottom.faded()))
-        val border = Stroke(2.dp.toPx())
-        onDrawBehind {
-            drawPath(face, fill)
-            if (down) drawPath(face, glass.pressed)
-            clipPath(face) { drawPath(face, glass.border.faded(), style = border) }
-            if (enabled) drawPath(highlight, glass.highlight)
-        }
-    }.clip(shape)
-}
-
-@Composable
-internal fun settingsGlassContent(tone: SettingsButtonTone, enabled: Boolean = true): Color {
-    val colors = LocalGlassColors.current
-    if (!enabled) return MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    return when (tone) {
-        SettingsButtonTone.Primary -> colors.primary.content
-        SettingsButtonTone.Quiet -> colors.tonal.content
-        SettingsButtonTone.Destructive -> colors.destructive.content
-    }
-}
-
-/** A Glass button with a text label and, optionally, an icon before it. */
-@Composable
-internal fun SettingsGlassButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tone: SettingsButtonTone = SettingsButtonTone.Quiet,
-    enabled: Boolean = true,
-    @DrawableRes icon: Int? = null,
-    shape: Shape = RoundedCornerShape(SettingsCorner),
-    minHeight: Int = 48,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier
-            .heightIn(min = minHeight.dp)
-            .settingsGlass(tone, shape, interaction, enabled)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val content = settingsGlassContent(tone, enabled)
-        if (icon != null) {
-            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(
-            text,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = if (tone == SettingsButtonTone.Quiet) FontWeight.Medium else FontWeight.SemiBold,
-            ),
-            color = content,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
@@ -279,17 +176,17 @@ private fun SettingsChoice(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val tone = if (selected) SettingsButtonTone.Primary else SettingsButtonTone.Quiet
+    val tone = if (selected) GlassButtonTone.Primary else GlassButtonTone.Quiet
     Row(
         modifier
             .heightIn(min = 48.dp)
-            .settingsGlass(tone, shape, interaction)
+            .instantGlass(tone, shape, interaction)
             .selectable(selected, interaction, indication = null, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = if (radio) 14.dp else 2.dp, vertical = 8.dp),
         horizontalArrangement = if (radio) Arrangement.spacedBy(12.dp) else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val content = settingsGlassContent(tone)
+        val content = glassContentColor(tone)
         if (radio) {
             RadioButton(
                 selected = selected,
@@ -372,9 +269,9 @@ internal fun SettingsSwitchRow(
 @Composable
 private fun SettingsSwitchMark(checked: Boolean) {
     val interaction = remember { MutableInteractionSource() }
-    val tone = if (checked) SettingsButtonTone.Primary else SettingsButtonTone.Quiet
+    val tone = if (checked) GlassButtonTone.Primary else GlassButtonTone.Quiet
     Box(
-        Modifier.size(52.dp, 32.dp).settingsGlass(tone, RoundedCornerShape(SettingsCorner), interaction).padding(horizontal = 4.dp),
+        Modifier.size(52.dp, 32.dp).instantGlass(tone, RoundedCornerShape(SettingsCorner), interaction).padding(horizontal = 4.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
@@ -454,10 +351,10 @@ internal fun SettingsConfirmButtons(
     cancelEnabled: Boolean = true,
 ) {
     val cancel: @Composable (Modifier) -> Unit = { modifier ->
-        SettingsGlassButton("Cancel", onCancel, modifier, enabled = cancelEnabled)
+        ProgramNoRippleButton("Cancel", onCancel, modifier, enabled = cancelEnabled)
     }
     val confirm: @Composable (Modifier) -> Unit = { modifier ->
-        SettingsGlassButton(confirmText, onConfirm, modifier, SettingsButtonTone.Destructive, confirmEnabled)
+        ProgramNoRippleButton(confirmText, onConfirm, modifier, GlassButtonTone.Destructive, confirmEnabled)
     }
     if (isLargeText()) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

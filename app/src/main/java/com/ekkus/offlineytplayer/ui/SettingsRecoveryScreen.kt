@@ -125,11 +125,11 @@ internal fun ColumnScope.ProgramRecoveryStatus(state: RecoveryUiState, diagnosti
     val canReset = RecoveryUiAction.ResetLocalData in others
     val primaryButton: @Composable () -> Unit = {
         if (primary != null) {
-            SettingsGlassButton(
+            ProgramNoRippleButton(
                 primary.label(),
                 { perform(primary) },
                 Modifier.fillMaxWidth(),
-                SettingsButtonTone.Primary,
+                GlassButtonTone.Primary,
                 minHeight = 54,
             )
         }
@@ -138,7 +138,7 @@ internal fun ColumnScope.ProgramRecoveryStatus(state: RecoveryUiState, diagnosti
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 secondary.forEachIndexed { index, action ->
-                    SettingsGlassButton(
+                    ProgramNoRippleButton(
                         action.label(),
                         { perform(action) },
                         Modifier.fillMaxWidth(),
@@ -149,11 +149,11 @@ internal fun ColumnScope.ProgramRecoveryStatus(state: RecoveryUiState, diagnosti
             }
             if (canReset) {
                 val reset = RecoveryUiAction.ResetLocalData
-                SettingsGlassButton(
+                ProgramNoRippleButton(
                     reset.label(),
                     { perform(reset) },
                     Modifier.fillMaxWidth(),
-                    SettingsButtonTone.Destructive,
+                    GlassButtonTone.Destructive,
                     icon = reset.icon().takeUnless { large },
                 )
             }
@@ -220,17 +220,17 @@ private fun RecoveryMessage(title: String, message: String) {
 @Composable
 private fun OtherOptionsRow(actions: List<RecoveryUiAction>, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val tone = SettingsButtonTone.Quiet
+    val tone = GlassButtonTone.Quiet
     Column(
         Modifier
             .padding(top = 16.dp)
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .settingsGlass(tone, RoundedCornerShape(12.dp), interaction)
+            .instantGlass(tone, RoundedCornerShape(12.dp), interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text("Other options", style = MaterialTheme.typography.titleMedium, color = settingsGlassContent(tone))
+        Text("Other options", style = MaterialTheme.typography.titleMedium, color = glassContentColor(tone))
         Text(
             otherOptionsSummary(actions),
             style = MaterialTheme.typography.bodyMedium,

@@ -100,12 +100,12 @@ private fun AboutFact(label: String, value: String) {
 @Composable
 private fun DiagnosticsRow(videoCount: Int?, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val tone = SettingsButtonTone.Quiet
+    val tone = GlassButtonTone.Quiet
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .settingsGlass(tone, RoundedCornerShape(12.dp), interaction)
+            .instantGlass(tone, RoundedCornerShape(12.dp), interaction)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +115,7 @@ private fun DiagnosticsRow(videoCount: Int?, onClick: () -> Unit) {
                 "Diagnostics",
                 modifier,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-                color = settingsGlassContent(tone),
+                color = glassContentColor(tone),
             )
         }
         val count: @Composable (Modifier) -> Unit = { modifier ->

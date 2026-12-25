@@ -9,6 +9,8 @@ class DisplayFormatTest {
         assertEquals("0 B", DisplayFormat.bytes(0))
         assertEquals("0 B", DisplayFormat.bytes(-5))
         assertEquals("999 B", DisplayFormat.bytes(999))
+        // Decimal units: 1.2 GiB is 1.3 GB.
+        assertEquals("1.3 GB", DisplayFormat.bytes(1_288_490_188L))
         assertEquals("1.0 KB", DisplayFormat.bytes(1_000))
         assertEquals("1.5 KB", DisplayFormat.bytes(1_500))
         assertEquals("1.0 MB", DisplayFormat.bytes(999_960))

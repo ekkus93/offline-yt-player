@@ -95,7 +95,7 @@ private fun AddSubpage(
 private fun Modifier.selectedPanel(selected: Boolean): Modifier {
     val shape = RoundedCornerShape(AddButtonCorner)
     if (!selected) return clip(shape)
-    val light = isLightTheme()
+    val light = isLightGround()
     val fill = if (light) MaterialTheme.colorScheme.surfaceContainerLowest
     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
     val line = if (light) MaterialTheme.colorScheme.outlineVariant

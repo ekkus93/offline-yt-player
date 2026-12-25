@@ -1,12 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,40 +24,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
 
 /**
  * The Downloads pieces of the Glass look: a row panel, the teal glow at the top of the ground,
- * and small glass buttons in the sizes the Downloads mockup uses, which ui/ProgramButtons.kt
- * does not offer. Each button is at least 48 dp to touch, whatever height its face is.
+ * and small glass buttons in the sizes the Downloads mockup uses, on the surface of
+ * ui/ProgramButtons.kt. Each button is at least 48 dp to touch, whatever height its face is.
  */
 
 /** A flat panel with a fine outline that opens something when tapped. */
@@ -102,42 +86,11 @@ internal fun Modifier.downloadsGlow(): Modifier {
     }
 }
 
-private fun Color.faded(by: Float) = copy(alpha = alpha * by)
-
-/** The glass surface of ui/ProgramButtons.kt: shadow, fill, border and top highlight. */
-private fun Modifier.downloadsGlass(shape: Shape, tone: GlassTone, press: State<Float>, enabled: Boolean): Modifier {
-    val scaled = graphicsLayer {
-        val factor = 1f - 0.03f * press.value
-        scaleX = factor
-        scaleY = factor
-    }
-    val shadowed = if (enabled) {
-        scaled.dropShadow(shape, DropShadow(radius = 11.dp, color = tone.shadow, offset = DpOffset(0.dp, 6.dp)))
-    } else {
-        scaled
-    }
-    return shadowed.drawWithCache {
-        val strength = if (enabled) 1f else 0.4f
-        val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-        val below = Path().apply { addPath(face, Offset(0f, 1.dp.toPx())) }
-        val highlight = Path.combine(PathOperation.Difference, face, below)
-        val fill = Brush.verticalGradient(listOf(tone.fillTop.faded(strength), tone.fillBottom.faded(strength)))
-        // Twice the width, clipped to the face, leaves a border just inside it.
-        val border = Stroke(2.dp.toPx())
-        onDrawBehind {
-            drawPath(face, fill)
-            drawPath(face, tone.pressed.faded(press.value))
-            clipPath(face) { drawPath(face, tone.border.faded(strength), style = border) }
-            if (enabled) drawPath(highlight, tone.highlight)
-        }
-    }
-}
-
 /** A glass face inside a touch area of at least 48 dp. [selected] non-null makes it a choice. */
 @Composable
 private fun DownloadsGlassButton(
     onClick: () -> Unit,
-    tone: GlassTone,
+    tone: GlassButtonTone,
     shape: Shape,
     faceHeight: Dp,
     padding: PaddingValues,
@@ -146,18 +99,18 @@ private fun DownloadsGlassButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val press = animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(100), label = "downloads-press")
+    val press = rememberGlassPress(interaction, enabled)
     val action = if (selected == null) {
         Modifier.clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
     } else {
         Modifier.selectable(selected, interaction, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     }
-    val color = if (enabled) tone.content else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val color = glassContentColor(tone, enabled)
+    val face = glassTone(tone)
     Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).then(action), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides color) {
             Row(
-                Modifier.downloadsGlass(shape, tone, press, enabled)
+                Modifier.glassSurface(shape, face, press, enabled, GlassShadow.Low)
                     .sizeIn(minWidth = 48.dp)
                     .heightIn(min = faceHeight)
                     .padding(padding),
@@ -172,10 +125,9 @@ private fun DownloadsGlassButton(
 /** One of the Downloads filters; the selected one takes the blue face. */
 @Composable
 internal fun DownloadsFilterButton(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val glass = LocalGlassColors.current
     DownloadsGlassButton(
         onClick = onClick,
-        tone = if (selected) glass.primary else glass.tonal,
+        tone = if (selected) GlassButtonTone.Primary else GlassButtonTone.Quiet,
         shape = RoundedCornerShape(10.dp),
         faceHeight = 36.dp,
         padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
@@ -195,7 +147,7 @@ internal fun DownloadsFilterButton(label: String, selected: Boolean, enabled: Bo
 internal fun DownloadsActionButton(icon: Painter, contentDescription: String, onClick: () -> Unit, height: Dp) {
     DownloadsGlassButton(
         onClick = onClick,
-        tone = LocalGlassColors.current.tonal,
+        tone = GlassButtonTone.Quiet,
         shape = RoundedCornerShape(10.dp),
         faceHeight = height,
         padding = PaddingValues(0.dp),
@@ -213,10 +165,9 @@ internal fun DownloadsLabelButton(
     shape: Shape,
     destructive: Boolean = false,
 ) {
-    val glass = LocalGlassColors.current
     DownloadsGlassButton(
         onClick = onClick,
-        tone = if (destructive) glass.destructive else glass.primary,
+        tone = if (destructive) GlassButtonTone.Destructive else GlassButtonTone.Primary,
         shape = shape,
         faceHeight = 40.dp,
         padding = PaddingValues(start = 12.dp, top = 4.dp, end = 16.dp, bottom = 4.dp),

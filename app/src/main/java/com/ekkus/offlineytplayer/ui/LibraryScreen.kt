@@ -517,7 +517,7 @@ private fun LibrarySearchField(
 
 @Composable
 private fun AddVideoButton(onAdd: () -> Unit, modifier: Modifier = Modifier) {
-    LibraryGlassButton("Add video", onAdd, LibraryButtonTone.Primary, modifier, minHeight = 54.dp)
+    ProgramTextButton("Add video", onAdd, GlassButtonTone.Primary, modifier, minHeight = 54.dp)
 }
 
 /**

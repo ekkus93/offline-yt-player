@@ -105,7 +105,7 @@ internal fun SettingsDiagnosticsPage(
             }
         }
         SettingsActionArea {
-            SettingsGlassButton(
+            ProgramNoRippleButton(
                 "Export diagnostics",
                 {
                     exporting = true

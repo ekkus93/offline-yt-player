@@ -60,13 +60,6 @@ internal object PlayerSeekPolicy {
 
     private fun readableLength(path: String): Long = runCatching { File(path).length() }.getOrDefault(0L)
 
-    /** "1.2 GB on this device"; null when no size is known. */
-    /** Decimal units, so the Player agrees with the Library row for the same video. */
-    fun sizeOnDeviceLabel(totalBytes: Long): String? {
-        if (totalBytes <= 0L) return null
-        return "${DisplayFormat.bytes(totalBytes)} on this device"
-    }
-
     /** Playback speed shown in the bottom panel, e.g. "1.0×" or "1.25×". */
     fun speedLabel(speed: Float): String = "$speed×"
 }

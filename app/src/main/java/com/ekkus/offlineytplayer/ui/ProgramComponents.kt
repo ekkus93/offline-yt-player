@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +32,10 @@ internal fun isLargeText(): Boolean = LargeTextPolicy.isLarge(LocalDensity.curre
 
 @Composable
 internal fun isLargestText(): Boolean = LargeTextPolicy.isLargest(LocalDensity.current.fontScale)
+
+/** Whether the theme the app is showing has a light background. */
+@Composable
+internal fun isLightGround(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
 /** A screen's name in the serif face, at the top left. */
 @Composable

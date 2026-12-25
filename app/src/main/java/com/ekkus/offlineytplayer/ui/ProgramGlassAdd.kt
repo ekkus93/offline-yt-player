@@ -1,28 +1,19 @@
 package com.ekkus.offlineytplayer.ui
 
 import androidx.annotation.DrawableRes
-import androidx.compose.runtime.State
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,28 +21,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -60,13 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ekkus.offlineytplayer.R
-import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
 
-// The Glass pieces the Add screen and its subpages need beyond ProgramButtons.kt: a text button,
+// The pieces of the Add screen and its subpages: its button sizes (on the ProgramButtons.kt surface),
 // a connected group of labeled rows, the subpage frame and the glow in a video's colors.
 
 internal val AddButtonCorner = 12.dp
@@ -75,9 +52,6 @@ internal val AddSideMargin = 24.dp
 
 /** Takes `true` while a subpage that has no bottom navigation is showing. */
 internal val LocalAddSubpageChrome = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
-
-@Composable
-internal fun isLightTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
 /**
  * A Material 3 button on a Glass surface, at least [minHeight] tall. [primary] is the blue face,
@@ -94,58 +68,16 @@ internal fun AddGlassButton(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val glass = LocalGlassColors.current
-    val tone = if (primary) glass.primary else glass.tonal
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val press = animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(100), label = "add-glass-press")
-    val contentColor = if (enabled) tone.content else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Button(
+    GlassButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = minHeight).addGlassSurface(shape, tone, press, enabled),
-        enabled = enabled,
+        tone = if (primary) GlassButtonTone.Primary else GlassButtonTone.Quiet,
         shape = shape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            contentColor = contentColor,
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = contentColor,
-        ),
-        elevation = null,
+        minHeight = minHeight,
         contentPadding = contentPadding,
-        interactionSource = interactionSource,
+        modifier = modifier,
+        enabled = enabled,
         content = content,
     )
-}
-
-private fun Color.fade(by: Float) = copy(alpha = alpha * by)
-
-/** The same surface as ProgramButtons.kt draws: glow, fill, border and a top highlight. */
-private fun Modifier.addGlassSurface(shape: Shape, tone: GlassTone, press: State<Float>, enabled: Boolean): Modifier {
-    val scaled = graphicsLayer {
-        val scale = 1f - 0.03f * press.value
-        scaleX = scale
-        scaleY = scale
-    }
-    val shadowed = if (enabled) {
-        scaled.dropShadow(shape, DropShadow(radius = 14.dp, color = tone.shadow, offset = DpOffset(0.dp, 8.dp)))
-    } else {
-        scaled
-    }
-    return shadowed.drawWithCache {
-        val strength = if (enabled) 1f else 0.4f
-        val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-        val below = Path().apply { addPath(face, Offset(0f, 1.dp.toPx())) }
-        val highlight = Path.combine(PathOperation.Difference, face, below)
-        val fill = Brush.verticalGradient(listOf(tone.fillTop.fade(strength), tone.fillBottom.fade(strength)))
-        val border = Stroke(2.dp.toPx())
-        onDrawBehind {
-            drawPath(face, fill)
-            drawPath(face, tone.pressed.fade(press.value))
-            clipPath(face) { drawPath(face, tone.border.fade(strength), style = border) }
-            if (enabled) drawPath(highlight, tone.highlight)
-        }
-    }
 }
 
 /** A button's text, centered, in the weight the Glass buttons use. */
@@ -233,7 +165,7 @@ internal fun AddRowGroup(rows: List<AddRow>, stacked: Boolean, enabled: Boolean,
 /** The round Back button at the top of a subpage. */
 @Composable
 internal fun AddBackButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val disc = if (isLightTheme()) {
+    val disc = if (isLightGround()) {
         MaterialTheme.colorScheme.surfaceContainerLowest
     } else {
         MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
@@ -251,7 +183,7 @@ internal fun AddBackButton(description: String, onClick: () -> Unit, modifier: M
 /** The fixed action area of a subpage: a line about the choice over the confirm button. */
 @Composable
 internal fun AddSubpageFooter(note: String?, confirmLabel: String, enabled: Boolean, onConfirm: () -> Unit) {
-    val ground = if (isLightTheme()) {
+    val ground = if (isLightGround()) {
         MaterialTheme.colorScheme.surfaceContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
@@ -296,7 +228,7 @@ internal fun HideNavigationWhileShown() {
 @Composable
 internal fun Modifier.videoGlow(color: Color, strength: Float): Modifier {
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    val alpha = if (isLightTheme()) strength / 2 else strength
+    val alpha = if (isLightGround()) strength / 2 else strength
     return drawBehind {
         val height = size.height + statusBar
         val radiusY = height * 0.40f

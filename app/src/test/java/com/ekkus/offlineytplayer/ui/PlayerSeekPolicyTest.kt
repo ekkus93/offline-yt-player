@@ -5,7 +5,6 @@ import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,16 +53,6 @@ class PlayerSeekPolicyTest {
         )
         assertEquals("1 hour 0 minutes 1 second of 2 hours 0 minutes 0 seconds", PlayerSeekPolicy.spokenProgress(3_601_000L, 7_200_000L))
         assertEquals("0 seconds", PlayerSeekPolicy.spokenProgress(0L, null))
-    }
-
-    @Test
-    fun sizeLabelUsesBinaryUnitsAndHidesUnknown() {
-        assertNull(PlayerSeekPolicy.sizeOnDeviceLabel(0L))
-        assertEquals("999 B on this device", PlayerSeekPolicy.sizeOnDeviceLabel(999L))
-        assertEquals("2.0 MB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(2_000_000L))
-        assertEquals("1.2 GB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(1_200_000_000L))
-        // The same file reads the same as its Library row: 1.2 GiB is 1.3 GB.
-        assertEquals("1.3 GB on this device", PlayerSeekPolicy.sizeOnDeviceLabel(1_288_490_188L))
     }
 
     @Test

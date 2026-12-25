@@ -81,7 +81,7 @@ internal fun ColumnScope.LibraryRecovery(state: RecoveryUiState, diagnostic: Str
                 onCancel = { confirmReset = false },
                 confirmLabel = "Confirm reset",
                 onConfirm = { resetLocalDatabase(context.filesDir); (context as? Activity)?.recreate() },
-                confirmTone = LibraryButtonTone.Destructive,
+                confirmTone = GlassButtonTone.Destructive,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -90,7 +90,7 @@ internal fun ColumnScope.LibraryRecovery(state: RecoveryUiState, diagnostic: Str
                 }
                 val rest = state.actions - main.toSet()
                 main.forEach { action ->
-                    LibraryGlassButton(action.label(), { run(action) }, LibraryButtonTone.Primary, Modifier.fillMaxWidth(), minHeight = 54.dp)
+                    ProgramTextButton(action.label(), { run(action) }, GlassButtonTone.Primary, Modifier.fillMaxWidth(), minHeight = 54.dp)
                 }
                 if (largest && rest.size > 1 && !others) {
                     // At the largest sizes the rest wait behind one row.
@@ -100,10 +100,10 @@ internal fun ColumnScope.LibraryRecovery(state: RecoveryUiState, diagnostic: Str
                     if (plain.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             plain.forEachIndexed { index, action ->
-                                LibraryGlassButton(
+                                ProgramTextButton(
                                     action.label(),
                                     { run(action) },
-                                    LibraryButtonTone.Quiet,
+                                    GlassButtonTone.Quiet,
                                     Modifier.fillMaxWidth(),
                                     icon = if (action == RecoveryUiAction.ExportDiagnostics) R.drawable.ic_download else R.drawable.ic_info,
                                     shape = joinedShape(index, plain.size),
@@ -112,10 +112,10 @@ internal fun ColumnScope.LibraryRecovery(state: RecoveryUiState, diagnostic: Str
                         }
                     }
                     if (RecoveryUiAction.ResetLocalData in rest) {
-                        LibraryGlassButton(
+                        ProgramTextButton(
                             RecoveryUiAction.ResetLocalData.label(),
                             { run(RecoveryUiAction.ResetLocalData) },
-                            LibraryButtonTone.Destructive,
+                            GlassButtonTone.Destructive,
                             Modifier.fillMaxWidth(),
                             icon = R.drawable.ic_delete,
                         )
@@ -125,10 +125,10 @@ internal fun ColumnScope.LibraryRecovery(state: RecoveryUiState, diagnostic: Str
         }
     }
     if (!confirmReset) {
-        LibraryGlassButton(
+        ProgramTextButton(
             "Add video",
             onAdd,
-            LibraryButtonTone.Quiet,
+            GlassButtonTone.Quiet,
             Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 12.dp),
         )
     }

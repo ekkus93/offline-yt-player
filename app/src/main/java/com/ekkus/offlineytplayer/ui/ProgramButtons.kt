@@ -1,5 +1,13 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -62,8 +69,8 @@ import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
  * highlight under the top edge. A pressed button brightens a little and shrinks to 97%, without
  * any change to the layout. There is no backdrop blur.
  *
- * Material 3 supplies the button behavior and semantics. Its containers cannot draw this surface,
- * so they are transparent here and [glassSurface] draws it.
+ * This file is the one home of that surface ([glassSurface]). Material 3 supplies the behavior and
+ * semantics of its buttons here; their containers cannot draw it, so they are transparent.
  */
 
 private val ButtonCorner = 12.dp
@@ -79,31 +86,36 @@ private const val PressedScale = 0.97f
 private const val DisabledSurfaceAlpha = 0.4f
 private const val DisabledContentAlpha = 0.38f
 
-private enum class Tone { Primary, Tonal, Destructive }
+/** The three faces: the main action or a selected choice, everything else, and removal. */
+internal enum class GlassButtonTone { Primary, Quiet, Destructive }
 
-/** What a Glass button needs to draw itself at this moment. */
-private class Glass(
-    val tone: GlassTone,
-    val press: State<Float>,
-    val content: Color,
-    val enabled: Boolean,
-)
+/** How far a button's soft shadow or glow reaches: [Low] is for the small buttons of a list row. */
+internal enum class GlassShadow(val radius: Dp, val drop: Dp) { Raised(14.dp, 8.dp), Low(11.dp, 6.dp) }
 
 @Composable
-private fun rememberGlass(toneKind: Tone, pressed: Boolean, enabled: Boolean): Glass {
+internal fun glassTone(tone: GlassButtonTone): GlassTone {
     val colors = LocalGlassColors.current
-    val tone = when (toneKind) {
-        Tone.Primary -> colors.primary
-        Tone.Tonal -> colors.tonal
-        Tone.Destructive -> colors.destructive
+    return when (tone) {
+        GlassButtonTone.Primary -> colors.primary
+        GlassButtonTone.Quiet -> colors.tonal
+        GlassButtonTone.Destructive -> colors.destructive
     }
-    val press = animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(PressMillis), label = "glass-press")
-    return Glass(
-        tone = tone,
-        press = press,
-        content = if (enabled) tone.content else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledContentAlpha),
-        enabled = enabled,
-    )
+}
+
+/** The color of the text and icons on a face. */
+@Composable
+internal fun glassContentColor(tone: GlassButtonTone, enabled: Boolean = true): Color =
+    if (enabled) glassTone(tone).content else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledContentAlpha)
+
+/**
+ * How far pressed a button is, from 0 to 1, for [glassSurface]. It eases there unless [animated]
+ * is false. A disabled button is never pressed.
+ */
+@Composable
+internal fun rememberGlassPress(interaction: InteractionSource, enabled: Boolean, animated: Boolean = true): State<Float> {
+    val pressed by interaction.collectIsPressedAsState()
+    val target = if (pressed && enabled) 1f else 0f
+    return if (animated) animateFloatAsState(target, tween(PressMillis), label = "glass-press") else rememberUpdatedState(target)
 }
 
 private fun Color.faded(by: Float) = copy(alpha = alpha * by)
@@ -112,20 +124,25 @@ private fun Color.faded(by: Float) = copy(alpha = alpha * by)
  * Draws a button's glass: soft shadow or glow, fill, border and top highlight, and scales the whole
  * button while pressed. Disabled buttons are fainter and cast nothing.
  */
-private fun Modifier.glassSurface(shape: Shape, style: Glass): Modifier {
+internal fun Modifier.glassSurface(
+    shape: Shape,
+    tone: GlassTone,
+    press: State<Float>,
+    enabled: Boolean,
+    shadow: GlassShadow = GlassShadow.Raised,
+): Modifier {
     val scaled = graphicsLayer {
-        val scale = 1f - (1f - PressedScale) * style.press.value
+        val scale = 1f - (1f - PressedScale) * press.value
         scaleX = scale
         scaleY = scale
     }
-    val shadowed = if (style.enabled) {
-        scaled.dropShadow(shape, DropShadow(radius = 14.dp, color = style.tone.shadow, offset = DpOffset(0.dp, 8.dp)))
+    val shadowed = if (enabled) {
+        scaled.dropShadow(shape, DropShadow(radius = shadow.radius, color = tone.shadow, offset = DpOffset(0.dp, shadow.drop)))
     } else {
         scaled
     }
     return shadowed.drawWithCache {
-        val tone = style.tone
-        val strength = if (style.enabled) 1f else DisabledSurfaceAlpha
+        val strength = if (enabled) 1f else DisabledSurfaceAlpha
         val face = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         val below = Path().apply { addPath(face, Offset(0f, HighlightDepth.toPx())) }
         val highlight = Path.combine(PathOperation.Difference, face, below)
@@ -134,12 +151,28 @@ private fun Modifier.glassSurface(shape: Shape, style: Glass): Modifier {
         val border = Stroke(BorderWidth.toPx() * 2)
         onDrawBehind {
             drawPath(face, fill)
-            drawPath(face, tone.pressed.faded(style.press.value))
+            drawPath(face, tone.pressed.faded(press.value))
             clipPath(face) { drawPath(face, tone.border.faded(strength), style = border) }
-            if (style.enabled) drawPath(highlight, tone.highlight)
+            if (enabled) drawPath(highlight, tone.highlight)
         }
     }
 }
+
+/** What a Glass icon button needs to draw itself at this moment. */
+private class Glass(
+    val tone: GlassTone,
+    val press: State<Float>,
+    val content: Color,
+    val enabled: Boolean,
+)
+
+@Composable
+private fun rememberGlass(tone: GlassButtonTone, interaction: InteractionSource, enabled: Boolean): Glass = Glass(
+    tone = glassTone(tone),
+    press = rememberGlassPress(interaction, enabled),
+    content = glassContentColor(tone, enabled),
+    enabled = enabled,
+)
 
 @Composable
 private fun glassIconColors(style: Glass): IconButtonColors = IconButtonDefaults.filledIconButtonColors(
@@ -166,7 +199,7 @@ private fun GlassIconButton(
 ) {
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(width, height).glassSurface(shape, style),
+        modifier = modifier.size(width, height).glassSurface(shape, style.tone, style.press, style.enabled),
         enabled = enabled,
         shape = shape,
         colors = glassIconColors(style),
@@ -186,7 +219,6 @@ internal fun ProgramPlayPauseButton(
     enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     GlassIconButton(
         onClick = onClick,
         icon = painterResource(if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
@@ -195,7 +227,7 @@ internal fun ProgramPlayPauseButton(
         width = PlaySize,
         height = PlaySize,
         shape = RoundedCornerShape(PlayCorner),
-        style = rememberGlass(Tone.Primary, pressed, enabled),
+        style = rememberGlass(GlassButtonTone.Primary, interactionSource, enabled),
         enabled = enabled,
         interactionSource = interactionSource,
         modifier = modifier,
@@ -212,7 +244,6 @@ internal fun ProgramTransportButton(
     enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     GlassIconButton(
         onClick = onClick,
         icon = icon,
@@ -221,7 +252,7 @@ internal fun ProgramTransportButton(
         width = SideSize,
         height = SideSize,
         shape = RoundedCornerShape(SideCorner),
-        style = rememberGlass(Tone.Tonal, pressed, enabled),
+        style = rememberGlass(GlassButtonTone.Quiet, interactionSource, enabled),
         enabled = enabled,
         interactionSource = interactionSource,
         modifier = modifier,
@@ -267,10 +298,10 @@ internal fun ProgramCompactTransportRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TransportGap, Alignment.CenterHorizontally),
     ) {
-        CompactTransportButton(onSeekBack, R.drawable.ic_replay_10, "-10s", Tone.Tonal, CompactSideSize, SideCorner, 26.dp, enabled)
+        CompactTransportButton(onSeekBack, R.drawable.ic_replay_10, "-10s", GlassButtonTone.Quiet, CompactSideSize, SideCorner, 26.dp, enabled)
         val playIcon = if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1
-        CompactTransportButton(onPlayPause, playIcon, "Play/Pause", Tone.Primary, CompactPlaySize, PlayCorner, 28.dp, enabled)
-        CompactTransportButton(onSeekForward, R.drawable.ic_forward_10, "+10s", Tone.Tonal, CompactSideSize, SideCorner, 26.dp, enabled)
+        CompactTransportButton(onPlayPause, playIcon, "Play/Pause", GlassButtonTone.Primary, CompactPlaySize, PlayCorner, 28.dp, enabled)
+        CompactTransportButton(onSeekForward, R.drawable.ic_forward_10, "+10s", GlassButtonTone.Quiet, CompactSideSize, SideCorner, 26.dp, enabled)
     }
 }
 
@@ -279,14 +310,13 @@ private fun CompactTransportButton(
     onClick: () -> Unit,
     icon: Int,
     contentDescription: String,
-    tone: Tone,
+    tone: GlassButtonTone,
     size: Dp,
     corner: Dp,
     iconSize: Dp,
     enabled: Boolean,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     GlassIconButton(
         onClick = onClick,
         icon = painterResource(icon),
@@ -295,7 +325,7 @@ private fun CompactTransportButton(
         width = size,
         height = size,
         shape = RoundedCornerShape(corner),
-        style = rememberGlass(tone, pressed, enabled),
+        style = rememberGlass(tone, interactionSource, enabled),
         enabled = enabled,
         interactionSource = interactionSource,
     )
@@ -409,16 +439,15 @@ private fun ChoiceButton(
     minHeight: Dp,
     content: @Composable RowScope.(Color) -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val style = rememberGlass(if (choice.selected) Tone.Primary else Tone.Tonal, pressed, choice.enabled)
-    GlassTextButton(
+    val tone = if (choice.selected) GlassButtonTone.Primary else GlassButtonTone.Quiet
+    val contentColor = glassContentColor(tone, choice.enabled)
+    GlassButton(
         onClick = choice.onClick,
+        tone = tone,
         shape = shape,
-        style = style,
+        enabled = choice.enabled,
         contentPadding = padding,
         minHeight = minHeight,
-        interactionSource = interactionSource,
         modifier = modifier.semantics {
             contentDescription = choice.description
             if (choice.selected) selected = true
@@ -426,40 +455,130 @@ private fun ChoiceButton(
     ) {
         // The label is a little quieter than the value, except on the blue face, where it
         // needs the full contrast.
-        val quiet = if (choice.enabled && !choice.selected) style.content.copy(alpha = 0.72f) else style.content
+        val quiet = if (choice.enabled && !choice.selected) contentColor.copy(alpha = 0.72f) else contentColor
         content(quiet)
     }
 }
 
-/** A Material 3 button on a glass surface, at least [minHeight] tall. */
+/**
+ * A Material 3 button on a glass surface, at least [minHeight] tall. With [animatedPress] false
+ * the face changes at once.
+ */
 @Composable
-private fun GlassTextButton(
+internal fun GlassButton(
     onClick: () -> Unit,
+    tone: GlassButtonTone,
     shape: Shape,
-    style: Glass,
-    contentPadding: PaddingValues,
     minHeight: Dp,
-    interactionSource: MutableInteractionSource,
+    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    animatedPress: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(interactionSource, enabled, animatedPress)
+    val contentColor = glassContentColor(tone, enabled)
     Button(
         onClick = onClick,
         // A minimum, not a fixed height, so large text grows the button instead of clipping.
-        modifier = modifier.heightIn(min = minHeight).glassSurface(shape, style),
-        enabled = style.enabled,
+        modifier = modifier.heightIn(min = minHeight).glassSurface(shape, glassTone(tone), press, enabled),
+        enabled = enabled,
         shape = shape,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = style.content,
+            contentColor = contentColor,
             disabledContainerColor = Color.Transparent,
-            disabledContentColor = style.content,
+            disabledContentColor = contentColor,
         ),
         elevation = null,
         contentPadding = contentPadding,
         interactionSource = interactionSource,
+        content = content,
+    )
+}
+
+/** A labeled Glass button with a ripple, with an optional icon before the text. */
+@Composable
+internal fun ProgramTextButton(
+    text: String,
+    onClick: () -> Unit,
+    tone: GlassButtonTone,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    enabled: Boolean = true,
+    minHeight: Dp = 48.dp,
+    shape: Shape = RoundedCornerShape(ButtonCorner),
+) {
+    GlassButton(
+        onClick = onClick,
+        tone = tone,
+        shape = shape,
+        minHeight = minHeight,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        modifier = modifier,
+        enabled = enabled,
+        animatedPress = false,
     ) {
-        content()
+        icon?.let {
+            Icon(painterResource(it), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp), textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The glass surface for a clickable of any content, without a ripple. [interaction] must be the
+ * one given to the clickable, so a press brightens the face and shrinks it at once.
+ */
+@Composable
+internal fun Modifier.instantGlass(
+    tone: GlassButtonTone,
+    shape: Shape,
+    interaction: MutableInteractionSource,
+    enabled: Boolean = true,
+): Modifier {
+    val press = rememberGlassPress(interaction, enabled, animated = false)
+    return glassSurface(shape, glassTone(tone), press, enabled).clip(shape)
+}
+
+/** A labeled Glass button without a ripple, with an optional icon before the text. */
+@Composable
+internal fun ProgramNoRippleButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: GlassButtonTone = GlassButtonTone.Quiet,
+    enabled: Boolean = true,
+    @DrawableRes icon: Int? = null,
+    shape: Shape = RoundedCornerShape(ButtonCorner),
+    minHeight: Int = 48,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .heightIn(min = minHeight.dp)
+            .instantGlass(tone, shape, interaction, enabled)
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val content = glassContentColor(tone, enabled)
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (tone == GlassButtonTone.Quiet) FontWeight.Medium else FontWeight.SemiBold,
+            ),
+            color = content,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -491,15 +610,13 @@ internal fun ProgramPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    GlassTextButton(
+    GlassButton(
         onClick = onClick,
+        tone = GlassButtonTone.Primary,
         shape = RoundedCornerShape(ButtonCorner),
-        style = rememberGlass(Tone.Primary, pressed, enabled),
+        enabled = enabled,
         contentPadding = ButtonDefaults.contentPaddingFor(PrimaryHeight, hasStartIcon = true),
         minHeight = PrimaryHeight,
-        interactionSource = interactionSource,
         modifier = modifier,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -524,7 +641,6 @@ internal fun ProgramSquareIconButton(
     destructive: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
     GlassIconButton(
         onClick = onClick,
         icon = icon,
@@ -533,7 +649,7 @@ internal fun ProgramSquareIconButton(
         width = PrimaryHeight,
         height = PrimaryHeight,
         shape = RoundedCornerShape(ButtonCorner),
-        style = rememberGlass(if (destructive) Tone.Destructive else Tone.Tonal, pressed, enabled),
+        style = rememberGlass(if (destructive) GlassButtonTone.Destructive else GlassButtonTone.Quiet, interactionSource, enabled),
         enabled = enabled,
         interactionSource = interactionSource,
         modifier = modifier,

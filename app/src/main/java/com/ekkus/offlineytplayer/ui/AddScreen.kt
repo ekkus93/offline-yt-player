@@ -391,7 +391,7 @@ private fun AddMessage(text: String, isError: Boolean, modifier: Modifier = Modi
 /** The link field. */
 @Composable
 private fun AddLinkField(url: String, onUrlChange: (String) -> Unit, isError: Boolean, enabled: Boolean) {
-    val light = isLightTheme()
+    val light = isLightGround()
     val shape = RoundedCornerShape(AddButtonCorner)
     val ground = if (light) {
         MaterialTheme.colorScheme.surfaceContainerLowest
