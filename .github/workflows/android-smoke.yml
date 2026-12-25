@@ -6,6 +6,12 @@ on:
     tags: ['**']
   pull_request:
     branches: [master]
+  workflow_dispatch:
+    inputs:
+      golden_png_cases:
+        description: "Changed goldens to print if the comparison fails (names or ranges like 1-10; empty prints all)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,6 +83,8 @@ jobs:
           fi
       - name: Run device-side smoke
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GOLDEN_PNG_CASES: ${{ inputs.golden_png_cases }}
         with:
           api-level: 29
           arch: x86_64
