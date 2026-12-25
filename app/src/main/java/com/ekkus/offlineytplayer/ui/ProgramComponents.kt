@@ -42,7 +42,7 @@ internal fun ProgramScreenTitle(text: String, modifier: Modifier = Modifier) {
         style = if (isLargeText()) {
             style.copy(fontSize = 26.sp, lineHeight = 30.sp)
         } else {
-            style.copy(fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = (-0.5).sp)
+            style.copy(fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.3).sp)
         },
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
