@@ -10,12 +10,14 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
@@ -138,7 +140,10 @@ class DiagnosticsPageInstrumentedTest {
             compose.onNode(hasText(label) and hasText(value)).performScrollTo().assertIsDisplayed()
         }
 
-        compose.onNodeWithText("Unreadable clip").performScrollTo().performClick()
+        // The open video can push the next row off a small screen. The list may keep that row
+        // composed but not placed, where performScrollTo() does nothing and a click misses.
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        compose.onNodeWithText("Unreadable clip").assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { exists("Details unavailable.") }
         compose.onNodeWithText("Unreadable clip").assert(isState("Expanded"))
         compose.onNodeWithText("Dubbed tutorial").assert(isState("Collapsed"))
