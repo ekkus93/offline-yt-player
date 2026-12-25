@@ -102,7 +102,7 @@ class SettingsPagesRuntimeInstrumentedTest {
     fun appearanceSettingsChooseThemeAndLibraryLayoutAndPersist() {
         showPage(SettingsSection.Appearance)
 
-        compose.onNodeWithText("System").assertIsSelected()
+        compose.onNodeWithText("Dark").assertIsSelected()
         compose.onNodeWithText("Light").performClick()
         compose.onNodeWithText("Light").assertIsSelected()
         compose.onNodeWithText("List").performClick()

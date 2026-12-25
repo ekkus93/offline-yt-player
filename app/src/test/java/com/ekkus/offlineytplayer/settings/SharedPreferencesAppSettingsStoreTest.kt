@@ -170,12 +170,12 @@ class SharedPreferencesAppSettingsStoreTest {
     fun snapshotFallsBackToDefaultForUnknownOrEmptyEnumNames() {
         prefs.seed("appearance.theme", "Sepia")
         prefs.seed("appearance.library_layout", "")
-        assertEquals(AppearanceSetting.System, store().snapshot().appearance)
+        assertEquals(AppearanceSetting.Dark, store().snapshot().appearance)
         assertEquals(LibraryLayoutSetting.Grid, store().snapshot().libraryLayout)
 
         // Enum lookup is case-sensitive.
         prefs.seed("appearance.theme", "dark")
-        assertEquals(AppearanceSetting.System, store().snapshot().appearance)
+        assertEquals(AppearanceSetting.Dark, store().snapshot().appearance)
     }
 
     @Test
@@ -199,7 +199,7 @@ class SharedPreferencesAppSettingsStoreTest {
 
         store.update { wifiOnlyDownloads = false }
 
-        assertEquals("System", prefs.rawValue("appearance.theme"))
+        assertEquals("Dark", prefs.rawValue("appearance.theme"))
         assertEquals(8, prefs.rawValue("download.max_concurrent"))
     }
 

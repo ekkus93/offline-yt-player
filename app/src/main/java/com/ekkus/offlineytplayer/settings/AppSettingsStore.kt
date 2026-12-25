@@ -69,7 +69,7 @@ object AppSettingsDefaults {
     const val SubtitleDefault = "Preferred language"
     const val RememberPlaybackPosition = true
     const val PlaybackSpeed = 1.0f
-    val Appearance = AppearanceSetting.System
+    val Appearance = AppearanceSetting.Dark
     val LibraryLayout = LibraryLayoutSetting.Grid
 }
 
