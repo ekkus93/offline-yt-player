@@ -14,8 +14,7 @@ import subprocess
 
 TARGET = Path("app/src/androidTest/java/com/ekkus/offlineytplayer/ui/ProductionComposeGoldenTest.kt")
 REVIEWED_HASHES = (
-    "2ff684f2ea2ced44e3e93a53482e1dd58f8595255b795bf22c39fd693740b50b",
-    "ffe290ef9f0e8b5c30cfc7500caecbfc12c6ee368f5b968d35735e0f517e3283",
+    "b6ff7e1e15d5e34829aae6f13a2c0e89ef1c5f44ee2ebafde521672b7e9eb59b",
 )
 DOWNLOAD_SETUP_BLOCK = re.compile(r'"download_setup"\s+to\s+setOf\((?P<values>[^)]*)\)')
 DOWNLOAD_SETUP_READY = '        compose.onNodeWithText("No subtitles").assertIsDisplayed()\n'
