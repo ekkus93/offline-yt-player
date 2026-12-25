@@ -93,6 +93,9 @@ def main() -> int:
     parser.add_argument(
         "--report-methods", action="store_true", help="Print every method of the required classes with its status"
     )
+    parser.add_argument(
+        "--forbid-skips", action="store_true", help="Fail if any method of a required class was skipped or failed"
+    )
     args = parser.parse_args()
     if not args.results_dir.is_dir():
         parser.error(f"instrumentation XML directory not found: {args.results_dir}")
@@ -115,13 +118,22 @@ def main() -> int:
     missing_methods = sorted(key for key in required_methods if statuses.get(key) != "passed")
     if args.report_methods:
         report_methods(statuses, args.required_class, required_methods)
+    not_passed = []
+    if args.forbid_skips:
+        not_passed = sorted(
+            f"{klass}#{name}"
+            for (klass, name), status in statuses.items()
+            if klass in args.required_class and status != "passed"
+        )
     for entry in sorted(present):
         print(f"ANDROID_SMOKE_EXECUTED {entry}")
-    if missing or missing_methods:
+    if missing or missing_methods or not_passed:
         for entry in missing:
             print(f"ANDROID_SMOKE_MISSING_REQUIRED {entry}")
         for klass, method in missing_methods:
             print(f"ANDROID_SMOKE_MISSING_REQUIRED_TEST {klass}#{method}")
+        for entry in not_passed:
+            print(f"ANDROID_SMOKE_NOT_PASSED {entry}")
         return 1
     print(f"ANDROID_SMOKE_REQUIRED_CLASSES_OK count={len(set(args.required_class))}")
     if required_methods:

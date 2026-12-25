@@ -1,0 +1,103 @@
+name: Android fixture source
+
+# The only lane whose Android core has the test-only `fixture-sources` feature.
+# It is a separate workflow so those libraries exist on this runner alone: every
+# other job, release included, builds its own with default features.
+
+on:
+  push:
+    branches: [master, "ralph/**"]
+    tags: ['**']
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-fixture-source-${{ github.sha }}
+  cancel-in-progress: true
+
+# Emulator jobs on Ubuntu 24.04 need KVM access or explicit software TCG fallback.
+env:
+  ANDROID_I_WANT_MY_TCG: "yes"
+
+jobs:
+  api29-fixture-source:
+    name: API 29 fixture-source audio languages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact commit
+        run: |
+          echo "GITHUB_SHA=$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
+          log-accepted-android-sdk-licenses: "false"
+      - name: Report emulator acceleration
+        run: |
+          if test -r /dev/kvm && test -w /dev/kvm; then
+            echo "KVM acceleration available"
+          else
+            echo "KVM unavailable; using the lightweight API 29 AOSP smoke image"
+          fi
+      - name: Build fixture-source Rust core for packaged ABIs
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup override set 1.98.1
+          rustup target add aarch64-linux-android x86_64-linux-android
+          sdkmanager "ndk;30.0.16248370" "platforms;android-37.0" "build-tools;37.0.0"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang
+          export CC_aarch64_linux_android=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang
+          export AR_aarch64_linux_android=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang
+          export CC_x86_64_linux_android=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang
+          export AR_x86_64_linux_android=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+          cargo build -p offline-yt-core --features fixture-sources --target aarch64-linux-android
+          cargo build -p offline-yt-core --features fixture-sources --target x86_64-linux-android
+      # Restore only: nothing built from the fixture libraries reaches a shared cache.
+      - name: Restore Gradle dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Release packaging guard rejects the fixture-source libraries
+        run: sh scripts/assert_release_guard_rejects_fixture_libraries.sh
+      - name: Enable Android emulator KVM when available
+        run: |
+          if test -e /dev/kvm; then
+            sudo chmod a+rw /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM device unavailable; emulator TCG fallback explicitly permitted"
+          fi
+      - name: Run the fixture-source class
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: default
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 1536
+          script: sh scripts/run_fixture_source_android_test.sh
+      - name: Upload fixture-source evidence
+        if: always() && github.ref_type == 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-fixture-source-evidence-${{ github.run_id }}
+          path: |
+            app/build/reports/androidFixtureSource
+            app/build/outputs/androidTest-results/connected
+          if-no-files-found: ignore
+          retention-days: 7

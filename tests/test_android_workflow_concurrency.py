@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = {
     ".github/workflows/android-smoke.yml": "android-smoke",
+    ".github/workflows/android-fixture-source.yml": "android-fixture-source",
     ".github/workflows/android-fgs-timeout.yml": "android-fgs-timeout",
     ".github/workflows/android-cold-start.yml": "android-cold-start",
     ".github/workflows/android-real-network-e2e.yml": "android-real-network-e2e",
