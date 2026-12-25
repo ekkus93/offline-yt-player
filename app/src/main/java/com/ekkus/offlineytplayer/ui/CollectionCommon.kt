@@ -137,6 +137,8 @@ internal data class DownloadRowModel(
     val etaLabel: String = "ETA unavailable",
     /** Non-null while the core holds the download in RETRY_WAIT: why it is not moving. */
     val waitingLabel: String? = null,
+    /** Waiting its turn on an allowed network: nothing is transferring yet. */
+    val queued: Boolean = false,
     /** Non-null when this is the download of one extra audio language. */
     val audioLanguage: DownloadRowAudioLanguage? = null,
     /** A thumbnail file inside the library, already checked; null shows the placeholder. */

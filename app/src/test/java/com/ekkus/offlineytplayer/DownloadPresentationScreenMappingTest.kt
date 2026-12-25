@@ -4,6 +4,8 @@ import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.ui.DownloadPresentationPolicy
+import com.ekkus.offlineytplayer.ui.DownloadScreenPolicy
 import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
 import java.util.Locale
@@ -78,6 +80,61 @@ class DownloadPresentationScreenMappingTest {
         assertEquals("Waiting for a connection", labelFor(DownloadWaitPolicy.WaitingForConnection))
         // Network allowed (or unknown): it is about to start, not retrying.
         assertNull(labelFor(DownloadWaitPolicy.WaitingToRetry))
+    }
+
+    @Test
+    fun theFiveWaitingAndMovingStatesReadDifferently() {
+        fun row(state: CoreDownloadState, bytes: Long, waitingLabel: String = DownloadWaitPolicy.WaitingToRetry) = (
+            CoreGatewayResult(value = listOf(snapshot.copy(state = state, bytesDownloaded = bytes)), error = null)
+                .toDownloadsScreenState(
+                    mapOf("job-1" to "Video"),
+                    // A speed sample left over from before the download stopped.
+                    liveMetrics = mapOf("job-1" to DownloadLiveMetrics(bytesPerSecond = 2_000, etaSeconds = 30)),
+                    waitingLabel = waitingLabel,
+                ) as DownloadsScreenState.Ready
+            ).rows.single()
+
+        val queued = row(CoreDownloadState.QUEUED, 0)
+        val starting = row(CoreDownloadState.DOWNLOADING, 0)
+        val blocked = row(CoreDownloadState.QUEUED, 0, DownloadWaitPolicy.WaitingForWifi)
+        val retrying = row(CoreDownloadState.RETRY_WAIT, 0)
+        val moving = row(CoreDownloadState.DOWNLOADING, 25)
+
+        assertEquals("Queued, 100 B", DownloadPresentationPolicy.statusLine(queued))
+        assertNull("a queued row shows no percentage", queued.percent)
+        assertEquals("0 B of 100 B, 30 s left", DownloadPresentationPolicy.statusLine(starting))
+        assertEquals("Waiting for Wi-Fi, 0 B of 100 B", DownloadPresentationPolicy.statusLine(blocked))
+        assertEquals("Waiting to retry, 0 B of 100 B", DownloadPresentationPolicy.statusLine(retrying))
+        assertEquals("25 B of 100 B, 30 s left", DownloadPresentationPolicy.statusLine(moving))
+        assertEquals(
+            "2 downloading, 1 queued, 2 waiting",
+            DownloadPresentationPolicy.summary(listOf(queued, starting, blocked, retrying, moving)),
+        )
+        val details = DownloadScreenPolicy.detail(queued)
+        assertTrue(details, details.startsWith("Queued") && "/s " !in details && "left" !in details)
+    }
+
+    @Test
+    fun aQueuedRowThatAlreadyHasBytesKeepsThem() {
+        fun line(total: Long?, bytes: Long) = (
+            CoreGatewayResult(
+                value = listOf(snapshot.copy(state = CoreDownloadState.QUEUED, bytesDownloaded = bytes, totalBytes = total)),
+                error = null,
+            ).toDownloadsScreenState(mapOf("job-1" to "Video")) as DownloadsScreenState.Ready
+            ).rows.single().let(DownloadPresentationPolicy::statusLine)
+
+        assertEquals("Queued, 25 B of 100 B", line(100, 25))
+        assertEquals("Queued, 25 B", line(null, 25))
+        assertEquals("Queued", line(null, 0))
+
+        val unsized = CoreGatewayResult(
+            value = listOf(snapshot.copy(state = CoreDownloadState.QUEUED, bytesDownloaded = 0, totalBytes = null)),
+            error = null,
+        ).toDownloadsScreenState(mapOf("job-1" to "Video")) as DownloadsScreenState.Ready
+        assertEquals(
+            "Queued · Progress unknown · Speed unavailable · ETA unavailable",
+            DownloadScreenPolicy.detail(unsized.rows.single()),
+        )
     }
 
     @Test

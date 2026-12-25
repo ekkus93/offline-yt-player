@@ -52,6 +52,7 @@ import com.ekkus.offlineytplayer.downloads.DownloadConnectivity
 import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
 import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DisplayFormat
+import com.ekkus.offlineytplayer.ui.DownloadPresentationPolicy
 import com.ekkus.offlineytplayer.ui.DownloadRowModel
 import com.ekkus.offlineytplayer.ui.DownloadUiState
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
@@ -194,6 +195,19 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
     return DownloadsScreenState.Ready(snapshots.map { snapshot ->
         val total = snapshot.totalBytes
         val percent = total?.takeIf { it > 0L }?.let { boundedDownloadPercent(snapshot.bytesDownloaded, it) }
+        val waiting = when (snapshot.state) {
+            CoreDownloadState.RETRY_WAIT -> waitingLabel
+            // A new download held back by the network setting has not started; without a
+            // label it read "1 downloading · 0 B" (A54 2026-12-15, Wi-Fi off, Wi-Fi only).
+            CoreDownloadState.QUEUED -> waitingLabel.takeIf { it != DownloadWaitPolicy.WaitingToRetry }
+            else -> null
+        }
+        // On an allowed network a queued item is only waiting its turn.
+        val queued = snapshot.state == CoreDownloadState.QUEUED && waiting == null
+        // Nothing has arrived yet, so there is no "0 B" or "0%" to report, only the size.
+        val untouched = queued && snapshot.bytesDownloaded <= 0L
+        // A download that is not moving has no current speed; never show the last sample.
+        val metrics = liveMetrics[snapshot.jobId].takeIf { !queued && waiting == null }
         DownloadRowModel(
             id = snapshot.jobId,
             audioLanguage = snapshot.audioLanguage?.let(languages::get),
@@ -202,20 +216,19 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
                 snapshot.thumbnailRelativePath?.let { safeLocalPlaybackPath(root, it) }
             },
             state = snapshot.state.toUiState(),
-            percent = percent,
+            percent = percent.takeUnless { untouched },
             // Human units, like the Library ("540 MB of 1.2 GB"); raw counters stay in Details.
-            size = if (total == null || total <= 0L) DisplayFormat.bytes(snapshot.bytesDownloaded) else "${DisplayFormat.bytes(snapshot.bytesDownloaded)} of ${DisplayFormat.bytes(total)}",
-            error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
-            speedLabel = formatDownloadSpeed(liveMetrics[snapshot.jobId]),
-            etaLabel = formatDownloadEta(liveMetrics[snapshot.jobId]),
-            waitingLabel = when (snapshot.state) {
-                CoreDownloadState.RETRY_WAIT -> waitingLabel
-                // A new download held back by the network setting has not started; without a
-                // label it read "1 downloading · 0 B" (A54 2026-12-15, Wi-Fi off, Wi-Fi only).
-                // A queued item on an allowed network is about to start, so no label.
-                CoreDownloadState.QUEUED -> waitingLabel.takeIf { it != DownloadWaitPolicy.WaitingToRetry }
-                else -> null
+            size = when {
+                untouched -> total?.takeIf { it > 0L }?.let(DisplayFormat::bytes).orEmpty()
+                total == null || total <= 0L -> DisplayFormat.bytes(snapshot.bytesDownloaded)
+                else -> "${DisplayFormat.bytes(snapshot.bytesDownloaded)} of ${DisplayFormat.bytes(total)}"
             },
+            error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
+            stateLabel = if (queued) DownloadPresentationPolicy.Queued else snapshot.state.toUiState().name,
+            speedLabel = formatDownloadSpeed(metrics),
+            etaLabel = formatDownloadEta(metrics),
+            waitingLabel = waiting,
+            queued = queued,
         )
     })
 }

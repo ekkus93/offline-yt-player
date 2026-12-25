@@ -82,10 +82,11 @@ internal object DownloadScreenPolicy {
     fun detail(row: DownloadRowModel) = listOf(
         SourceMetadataPolicy.diagnostic(row.stateLabel),
         row.percent?.coerceIn(0, 100)?.let { "$it%" } ?: "Progress unknown",
-        SourceMetadataPolicy.diagnostic(row.size),
+        // A queued download of unknown size has none to report.
+        row.size.takeIf { it.isNotEmpty() }?.let(SourceMetadataPolicy::diagnostic),
         SourceMetadataPolicy.diagnostic(row.speedLabel),
         SourceMetadataPolicy.diagnostic(row.etaLabel),
-    ).joinToString(" · ")
+    ).filterNotNull().joinToString(" · ")
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -111,15 +111,18 @@ internal object DownloadWaitPolicy {
 /** Pure presentation rules for the Downloads screen (summary line, status text, friendly errors). */
 internal object DownloadPresentationPolicy {
     private const val EtaUnavailable = "ETA unavailable"
+    const val Queued = "Queued"
 
     /** One-line queue summary, e.g. "2 downloading, 1 needs attention"; null when nothing to summarise. */
     fun summary(rows: List<DownloadRowModel>): String? {
-        val downloading = rows.count { it.state == DownloadUiState.Active && it.waitingLabel == null }
+        val downloading = rows.count { it.state == DownloadUiState.Active && it.waitingLabel == null && !it.queued }
+        val queued = rows.count { it.state == DownloadUiState.Active && it.queued }
         val waiting = rows.count { it.state == DownloadUiState.Active && it.waitingLabel != null }
         val paused = rows.count { it.state == DownloadUiState.Paused }
         val failed = rows.count { it.state == DownloadUiState.Failed }
         val parts = buildList {
             if (downloading > 0) add("$downloading downloading")
+            if (queued > 0) add("$queued queued")
             if (waiting > 0) add("$waiting waiting")
             if (paused > 0) add("$paused paused")
             if (failed > 0) add(if (failed == 1) "1 needs attention" else "$failed need attention")
@@ -141,7 +144,9 @@ internal object DownloadPresentationPolicy {
         val progressUnknown = if (row.percent == null) "Progress unknown" else null
         val language = languageName(row)
         return when (row.state) {
-            DownloadUiState.Active -> if (row.waitingLabel != null) {
+            DownloadUiState.Active -> if (row.queued) {
+                listOfNotNull(Queued, language, size.takeIf { row.size.isNotEmpty() })
+            } else if (row.waitingLabel != null) {
                 // A stalled transfer has no current ETA; never show the last sample.
                 listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), language, progressUnknown, size)
             } else listOfNotNull(language, progressUnknown, size, timeLeft(row))
