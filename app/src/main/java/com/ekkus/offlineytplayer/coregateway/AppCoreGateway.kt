@@ -95,6 +95,8 @@ data class CoreDownloadSnapshot(
     val lastError: CoreGatewayError?,
     /** Non-null when this download is one extra audio language of a video. */
     val audioLanguage: CoreAudioLanguageDownload? = null,
+    /** Artwork for the row, relative to the library root. The file may not exist. */
+    val thumbnailRelativePath: String? = null,
 )
 
 data class CoreStartupReconciliation(
@@ -315,6 +317,7 @@ private fun mapDownloadSnapshot(record: Any): CoreDownloadSnapshot = CoreDownloa
     bytesDownloaded = readNumber(record, "bytesDownloaded", "bytes_downloaded").toLong(),
     totalBytes = readNullable(record, "totalBytes", "total_bytes")?.let(::generatedNumericAsLong),
     attempt = generatedNumericAsInt(readRequired(record, "attempt")),
+    thumbnailRelativePath = readNullable(record, "thumbnailRelativePath", "thumbnail_relative_path") as String?,
     retryAtEpochMs = readNullable(record, "retryAtEpochMs", "retry_at_epoch_ms")?.let(::generatedNumericAsLong),
     lastError = readNullable(record, "lastError", "last_error")?.let { error ->
         CoreGatewayError(

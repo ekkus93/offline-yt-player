@@ -76,8 +76,9 @@ internal fun AppCoreGateway.readInitialLibraryStateSafely(
 
 internal fun AppCoreGateway.readInitialDownloadsStateSafely(
     titlesByJobId: Map<String, String>,
+    libraryRoot: File? = null,
 ): DownloadsScreenState = runCatching {
-    listDownloadQueue().toDownloadsScreenState(titlesByJobId)
+    listDownloadQueue().toDownloadsScreenState(titlesByJobId, libraryRoot = libraryRoot)
 }.getOrElse { DownloadsScreenState.Failed("Download queue data is unavailable.") }
 
 internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
@@ -176,6 +177,8 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
     liveMetrics: Map<String, DownloadLiveMetrics> = emptyMap(),
     /** Shown on rows the core holds in RETRY_WAIT; see DownloadWaitPolicy. */
     waitingLabel: String = DownloadWaitPolicy.WaitingToRetry,
+    /** Where row artwork is stored; without it rows keep their placeholder. */
+    libraryRoot: File? = null,
 ): DownloadsScreenState {
     error?.let { return DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message)) }
     val snapshots = value ?: return DownloadsScreenState.Failed("Download queue data is unavailable.")
@@ -195,6 +198,9 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
             id = snapshot.jobId,
             audioLanguage = snapshot.audioLanguage?.let(languages::get),
             title = SourceMetadataPolicy.title(checkNotNull(titlesByJobId[snapshot.jobId])),
+            thumbnailPath = libraryRoot?.let { root ->
+                snapshot.thumbnailRelativePath?.let { safeLocalPlaybackPath(root, it) }
+            },
             state = snapshot.state.toUiState(),
             percent = percent,
             // Human units, like the Library ("540 MB of 1.2 GB"); raw counters stay in Details.

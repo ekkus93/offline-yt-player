@@ -109,6 +109,9 @@ pub struct FfiDurableDownloadSnapshot {
     pub attempt: u32,
     pub retry_at_epoch_ms: Option<u64>,
     pub last_error: Option<FfiError>,
+    /// Artwork for the row, relative to the library root. The file may not exist.
+    #[uniffi(default = None)]
+    pub thumbnail_relative_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -225,7 +228,15 @@ impl FfiCoreService {
     pub fn download_queue(&self) -> FfiDownloadQueueResult {
         match self.library.load_download_snapshots() {
             Ok(jobs) => FfiDownloadQueueResult {
-                jobs: jobs.iter().map(FfiDurableDownloadSnapshot::from).collect(),
+                jobs: jobs
+                    .iter()
+                    .map(|job| {
+                        let mut row = FfiDurableDownloadSnapshot::from(job);
+                        row.thumbnail_relative_path =
+                            self.library.download_thumbnail_path(&job.job_id);
+                        row
+                    })
+                    .collect(),
                 error: None,
             },
             Err(error) => FfiDownloadQueueResult {
@@ -428,6 +439,7 @@ impl From<&DurableDownloadSnapshot> for FfiDurableDownloadSnapshot {
             attempt: value.attempt,
             retry_at_epoch_ms: value.retry_at_epoch_ms,
             last_error: value.last_error.as_ref().map(FfiError::from),
+            thumbnail_relative_path: None,
         }
     }
 }

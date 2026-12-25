@@ -139,6 +139,8 @@ internal data class DownloadRowModel(
     val waitingLabel: String? = null,
     /** Non-null when this is the download of one extra audio language. */
     val audioLanguage: DownloadRowAudioLanguage? = null,
+    /** A thumbnail file inside the library, already checked; null shows the placeholder. */
+    val thumbnailPath: String? = null,
 )
 
 internal sealed class LibraryScreenState {

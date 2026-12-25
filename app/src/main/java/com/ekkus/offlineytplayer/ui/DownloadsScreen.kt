@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -378,11 +381,31 @@ internal fun DownloadsScreenState.attentionCount(): Int =
     }
 }
 
-/** 16:9 placeholder tile tinted from the id, matching the Library thumbnail; dimmed unless actively downloading. */
+/** Test tag of a row's decoded artwork, followed by the row's id. */
+internal const val DownloadThumbnailLoadedTag = "download-thumbnail-loaded:"
+
+/** Rows are small, so their artwork is decoded far below the Library's size. */
+internal const val DownloadThumbnailTargetEdge = 160
+
+/**
+ * The video's thumbnail when the phone has one, over a 16:9 tile tinted from the id like the
+ * Library's; dimmed unless actively downloading.
+ */
 @Composable private fun DownloadThumbnail(row: DownloadRowModel, modifier: Modifier) {
-    val tint = ThumbnailTints[(row.id.hashCode() and Int.MAX_VALUE) % ThumbnailTints.size]
+    val tint = libraryTint(row.id)
     val alpha = if (row.state == DownloadUiState.Active) 1f else 0.7f
-    Box(modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = alpha)))
+    val artwork = rememberLibraryArtwork(row.thumbnailPath, DownloadThumbnailTargetEdge)
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = alpha))) {
+        artwork?.let {
+            Image(
+                it.image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().testTag(DownloadThumbnailLoadedTag + row.id),
+                contentScale = ContentScale.Crop,
+                alpha = alpha,
+            )
+        }
+    }
 }
 
 private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {

@@ -70,13 +70,13 @@ private const val ThumbnailTargetEdge = 640
  * Decode an already-validated managed thumbnail off the main thread (caller's responsibility),
  * bounded by [SetupThumbnailDecodePolicy] and downsampled to a list-sized bitmap.
  */
-internal fun decodeLibraryThumbnail(path: String): Bitmap? = runCatching {
+internal fun decodeLibraryThumbnail(path: String, targetEdge: Int = ThumbnailTargetEdge): Bitmap? = runCatching {
     val file = File(path)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (!SetupThumbnailDecodePolicy.acceptsDimensions(bounds.outWidth, bounds.outHeight)) return@runCatching null
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= ThumbnailTargetEdge && bounds.outHeight / (sample * 2) >= ThumbnailTargetEdge) {
+    while (bounds.outWidth / (sample * 2) >= targetEdge && bounds.outHeight / (sample * 2) >= targetEdge) {
         sample *= 2
     }
     BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })

@@ -36,6 +36,36 @@ impl LibraryStore {
         &self,
         job_id: &str,
     ) -> Result<Option<Vec<String>>, CoreError> {
+        Ok(self.persisted_plan(job_id)?.map(|plan| {
+            plan.assets
+                .into_iter()
+                .map(|asset| asset.relative_path)
+                .collect()
+        }))
+    }
+
+    /// Library-relative path of the artwork a queue row may show: the Library's own file
+    /// for a finished video or for one of its audio languages, otherwise the one the job's
+    /// plan stores. The file may not exist yet. `None` rather than an error, because
+    /// artwork must never hide the queue.
+    pub(crate) fn download_thumbnail_path(&self, job_id: &str) -> Option<String> {
+        let language = crate::parse_audio_language_job_id(job_id);
+        let item_id = language.as_ref().map_or(job_id, |job| job.item_id.as_str());
+        let stored = self.get(item_id).ok().flatten().and_then(|item| {
+            crate::offline_thumbnail_asset(&item).map(|asset| asset.relative_path.clone())
+        });
+        stored
+            .or_else(|| {
+                let plan = self.persisted_plan(job_id).ok().flatten()?;
+                plan.assets
+                    .into_iter()
+                    .find(|asset| asset.kind == crate::MediaKind::Thumbnail)
+                    .map(|asset| asset.relative_path)
+            })
+            .filter(|path| crate::security::validate_relative_library_path(path).is_ok())
+    }
+
+    fn persisted_plan(&self, job_id: &str) -> Result<Option<crate::DownloadPlan>, CoreError> {
         let connection = self.connection()?;
         let has_work_table: i64 = connection
             .query_row(
@@ -58,15 +88,7 @@ impl LibraryStore {
         let Some(plan_json) = plan_json else {
             return Ok(None);
         };
-        let Ok(plan) = serde_json::from_str::<crate::DownloadPlan>(&plan_json) else {
-            return Ok(None);
-        };
-        Ok(Some(
-            plan.assets
-                .into_iter()
-                .map(|asset| asset.relative_path)
-                .collect(),
-        ))
+        Ok(serde_json::from_str::<crate::DownloadPlan>(&plan_json).ok())
     }
 
     pub(crate) fn clear_retry_budget_offset(&self, job_id: &str) -> Result<(), CoreError> {

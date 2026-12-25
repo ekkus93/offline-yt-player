@@ -135,6 +135,9 @@ pub(crate) fn discard_asset_recovery_record_if_healthy(
     let Ok(Some(item)) = store.get(item_id) else {
         return;
     };
+    let mut item = item;
+    item.assets
+        .retain(|asset| asset.kind != crate::MediaKind::Thumbnail);
     let healthy = crate::validate_library_item_assets(
         library_root,
         &item,

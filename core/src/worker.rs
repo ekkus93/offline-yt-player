@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+mod artwork;
 mod settlement;
 #[cfg(test)]
 mod tests;
@@ -437,12 +438,18 @@ impl DownloadWorker {
             snapshot.total_bytes,
         );
 
+        // First, so the queue row has art while the media transfers. Not part of progress.
+        for local in self.fetch_artwork(engine, item, cancel, platform_stop)? {
+            self.library.stage_asset(&item.job_id, &local)?;
+            assets.push(local);
+        }
+
         let mut accounted_bytes: u64 = 0;
         let ordered_assets = item
             .plan
             .assets
             .iter()
-            .filter(|asset| !is_optional(asset))
+            .filter(|asset| !artwork::is_artwork(asset) && !is_optional(asset))
             .chain(item.plan.assets.iter().filter(|asset| is_optional(asset)));
         for plan_asset in ordered_assets {
             if cancel.load(Ordering::Relaxed) || platform_stop.load(Ordering::Acquire) {
@@ -861,7 +868,11 @@ fn audio_language_follow_up(
 
 fn total_expected_bytes(plan: &DownloadPlan) -> Option<u64> {
     let mut total = 0_u64;
-    for asset in &plan.assets {
+    for asset in plan
+        .assets
+        .iter()
+        .filter(|asset| !artwork::is_artwork(asset))
+    {
         total = total.checked_add(asset.expected_bytes?)?;
     }
     Some(total)

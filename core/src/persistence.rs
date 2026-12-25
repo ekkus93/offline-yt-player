@@ -454,13 +454,16 @@ impl LibraryStore {
         library_root: &Path,
         item_id: &str,
     ) -> Result<(), CoreError> {
-        let item = self.get(item_id)?.ok_or_else(|| {
+        let mut item = self.get(item_id)?.ok_or_else(|| {
             CoreError::new(
                 ErrorKind::MissingAsset,
                 "library item does not exist",
                 false,
             )
         })?;
+        // Rows fall back to a placeholder, so artwork alone never calls for recovery.
+        item.assets
+            .retain(|asset| asset.kind != crate::MediaKind::Thumbnail);
         // Reuse the same symlink-safe, stored-hash-aware validator as other
         // library inspection paths. Independent metadata() calls would follow
         // symlinks and allow same-length content corruption to pass silently.

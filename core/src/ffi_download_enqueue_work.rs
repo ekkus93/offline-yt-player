@@ -128,6 +128,11 @@ pub(crate) fn build_download_work_with_source_and_audio_tracks(
         audio_format_id,
         extra_audio_track_ids,
     ))?;
+    // Artwork for the Downloads and Library rows. A source without a usable one still
+    // downloads; the worker treats the file as optional (worker/artwork.rs).
+    if let Ok(Some(thumbnail)) = crate::thumbnail_download_asset(&media) {
+        plan.assets.push(thumbnail);
+    }
     // Provider media IDs are not durable job identities. Different source URLs may
     // resolve to the same media ID and must not overwrite one another's assets.
     let job_digest = format!("{:x}", Sha256::digest(job_id.as_bytes()));
@@ -182,6 +187,38 @@ mod tests {
             },
         )]);
         (source_url, source)
+    }
+
+    #[test]
+    fn a_source_thumbnail_is_planned_as_a_managed_file_of_the_job() {
+        let source_url = "https://fixture.invalid/watch/art".to_owned();
+        let source = DirectFixtureSource::with_entries([(
+            source_url.clone(),
+            FixtureMedia {
+                media_id: "art".into(),
+                title: "Fixture Art".into(),
+                duration_ms: 42_000,
+                media_url: "https://fixture.invalid/media/art.mp4".into(),
+                thumbnail_url: Some("https://fixture.invalid/media/art.jpg".into()),
+                bytes: Some(1_024),
+            },
+        )]);
+        let work =
+            build_download_work_with_source_and_options(&source_url, &source, None, None, None)
+                .unwrap();
+
+        let thumbnail = work
+            .plan
+            .assets
+            .iter()
+            .find(|asset| asset.kind == crate::MediaKind::Thumbnail)
+            .expect("thumbnail is planned");
+        assert!(thumbnail.relative_path.starts_with("items/by-job-"));
+        assert!(
+            thumbnail
+                .relative_path
+                .ends_with("/art/thumbnails/thumbnail.jpg")
+        );
     }
 
     #[test]

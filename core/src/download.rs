@@ -28,6 +28,9 @@ use library_paths::*;
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
+const MAX_ARTWORK_BYTES: u64 = 5 * 1024 * 1024;
+const ARTWORK_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const ARTWORK_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
 pub struct DownloadPolicy {
@@ -117,6 +120,47 @@ impl DownloadEngine {
             #[cfg(test)]
             test_range_chunk_bytes: None,
         })
+    }
+
+    /// The same library with bounds that suit a thumbnail: small, quick, and no partial
+    /// worth keeping.
+    pub(crate) fn for_artwork(&self) -> Result<Self, CoreError> {
+        Self::new(
+            self.root.clone(),
+            DownloadPolicy {
+                connect_timeout: ARTWORK_CONNECT_TIMEOUT,
+                request_timeout: ARTWORK_REQUEST_TIMEOUT,
+                max_asset_bytes: MAX_ARTWORK_BYTES,
+                retain_partial_on_cancel: false,
+                ..self.policy.clone()
+            },
+        )
+    }
+
+    /// The bytes of an artwork file already in place; `None` unless it is a non-empty
+    /// regular file within the artwork limit, reached through no link.
+    pub(crate) fn kept_artwork(&self, relative_path: &str) -> Option<Vec<u8>> {
+        validate_relative_library_path(relative_path).ok()?;
+        let path = self.root.join(relative_path);
+        ensure_safe_library_write_path(&self.root, &path, &partial_path(&path)).ok()?;
+        let metadata = fs::symlink_metadata(&path).ok()?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_ARTWORK_BYTES {
+            return None;
+        }
+        fs::read(path).ok()
+    }
+
+    /// Best effort removal of what a failed transfer left behind.
+    pub(crate) fn discard_partial(&self, relative_path: &str) {
+        if validate_relative_library_path(relative_path).is_err() {
+            return;
+        }
+        let path = self.root.join(relative_path);
+        let partial = partial_path(&path);
+        if ensure_safe_library_write_path(&self.root, &path, &partial).is_ok() {
+            let _ = fs::remove_file(&partial);
+            let _ = clear_resume_representation(&partial);
+        }
     }
 
     pub fn preflight_space(

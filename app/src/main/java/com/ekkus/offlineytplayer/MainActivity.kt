@@ -288,7 +288,7 @@ class MainActivity : ComponentActivity() {
                 startupFailure != null -> DownloadsScreenState.Failed(startupFailure.startupReconciliationDiagnostic())
                 initialTitles == null -> DownloadsScreenState.Failed("Download metadata is unavailable until startup reconciliation completes.")
                 initialTitles.isFailure -> DownloadsScreenState.Failed("Download presentation metadata is unavailable.")
-                else -> openedCore!!.readInitialDownloadsStateSafely(initialTitles.getOrThrow())
+                else -> openedCore!!.readInitialDownloadsStateSafely(initialTitles.getOrThrow(), libraryRoot)
             }
             if (isFinishing || isDestroyed) {
                 core.getOrNull()?.close(); controls.getOrNull()?.close(); playback.getOrNull()?.close(); details.getOrNull()?.close(); mutations.getOrNull()?.close(); sources.getOrNull()?.close()
@@ -359,6 +359,7 @@ class MainActivity : ComponentActivity() {
                                                         else DownloadNetworkPreference.AnyNetwork,
                                                         downloadConnectivity,
                                                     ),
+                                                    libraryRoot = libraryRoot,
                                                 )
                                             },
                                             onFailure = { DownloadsScreenState.Failed("Download presentation metadata is unavailable.") },

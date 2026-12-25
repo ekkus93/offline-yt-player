@@ -107,11 +107,12 @@ internal const val LibraryThumbnailLoadedTag = "library-thumbnail-loaded"
 internal class LibraryArtworkImage(val image: ImageBitmap, val color: Color)
 
 @Composable
-internal fun rememberLibraryArtwork(path: String?): LibraryArtworkImage? {
+internal fun rememberLibraryArtwork(path: String?, targetEdge: Int? = null): LibraryArtworkImage? {
     val artwork by produceState<LibraryArtworkImage?>(null, path) {
         value = path?.let {
             withContext(Dispatchers.IO) {
-                decodeLibraryThumbnail(it)?.let { bitmap ->
+                val decoded = if (targetEdge == null) decodeLibraryThumbnail(it) else decodeLibraryThumbnail(it, targetEdge)
+                decoded?.let { bitmap ->
                     val average = Bitmap.createScaledBitmap(bitmap, 1, 1, true).getPixel(0, 0)
                     LibraryArtworkImage(bitmap.asImageBitmap(), Color(average))
                 }
