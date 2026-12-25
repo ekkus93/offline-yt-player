@@ -263,6 +263,11 @@ class DownloadForegroundService : Service() {
     private val handedOffItems = mutableSetOf<String>()
     // At most one pending RETRY_WAIT relaunch; removed when the service is destroyed.
     private var pendingRetryRelaunch: Runnable? = null
+    // Start commands seen so far, so a settlement never stops the service out from under a
+    // newer one (stopWhenIdle). Written on the main thread only.
+    @Volatile private var latestStartId = 0
+    private var latestWorkStartId = 0
+    private var stopRefused = false
     @Volatile private var serviceDestroyed = false
     @Volatile private var activeQueueItemId: String? = null
     @Volatile private var activeNetworkPreference = DownloadNetworkPreference.AnyNetwork
@@ -282,6 +287,14 @@ class DownloadForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (workerOwnership.isStopped) return START_NOT_STICKY
         val queueItemId = intent?.getStringExtra(EXTRA_QUEUE_ITEM_ID)
+        latestStartId = startId
+        val bringsWork = intent?.action == ACTION_RESUME ||
+            intent?.action == ACTION_CONNECTIVITY_RETRY ||
+            intent?.action == ACTION_SCHEDULE_WORK
+        if (bringsWork) {
+            latestWorkStartId = startId
+            stopRefused = false
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 workerOwnership.stop()
@@ -313,6 +326,9 @@ class DownloadForegroundService : Service() {
         ) {
             ensureConnectivityObserver()
         }
+        // A pause or cancel that was still on its way when the queue ran out: nothing else
+        // will stop the service now. Its queued control action still runs after the stop.
+        if (stopRefused && !bringsWork) stopSelfResult(startId)
         return START_STICKY
     }
 
@@ -490,6 +506,8 @@ class DownloadForegroundService : Service() {
     @Synchronized
     private fun settleWorkerAfterExecution(queueItemId: String, claimed: Boolean) {
         if (workerOwnership.isStopped || serviceDestroyed) return
+        // Read before the queue: a command delivered from here on may be for work not seen below.
+        val startIdAtEntry = latestStartId
         // Before the displaced-item return below: a displaced item that settled in
         // RETRY_WAIT must stay eligible for the next handoff (review 2026-12-15).
         ForegroundQueueHandoffPolicy.recordSettlement(handedOffItems, queueItemId, claimed)
@@ -591,8 +609,24 @@ class DownloadForegroundService : Service() {
             return
         }
         logTransition("service stopping with state=$state")
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        mainHandler.post { stopWhenIdle(startIdAtEntry) }
+    }
+
+    /**
+     * Stop only if no start is pending. A bare stopSelf() from the worker thread brings the
+     * service down under a pending startForegroundService(): its work is dropped, and if the
+     * service had already left the foreground, Android kills the app for the startForeground()
+     * that never comes. stopSelfResult() refuses while a newer start is on its way, and the
+     * foreground state is left alone until the stop is accepted.
+     */
+    private fun stopWhenIdle(startIdAtSettlement: Int) {
+        if (serviceDestroyed || workerOwnership.isStopped || workerRunning.get()) return
+        if (latestWorkStartId > startIdAtSettlement) return
+        if (stopSelfResult(latestStartId)) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            stopRefused = true
+        }
     }
 
     // Fixed-format state transitions only: enum names and booleans, never job ids, URLs,
