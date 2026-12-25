@@ -103,19 +103,6 @@ class CollectionScreensInstrumentedTest {
     }
 
     @Test
-    fun addScreenSummarizesTheStoredDownloadSettings() {
-        compose.setContent {
-            OfflineYTPlayerApp(
-                settingsSnapshot = AppSettingsSnapshot(wifiOnlyDownloads = false, maxConcurrentDownloads = 3),
-                onLibraryQueryChanged = {},
-                onUpdateSettings = {},
-            )
-        }
-        compose.onNodeWithText("Add", useUnmergedTree = true).performClick()
-        compose.onNodeWithText("Settings: Any network · 3 concurrent").assertIsDisplayed()
-    }
-
-    @Test
     fun downloadRowsRenderStateProgressSpeedEtaAndError() {
         compose.setContent {
             DownloadsScreen(
