@@ -35,13 +35,17 @@ import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryDetailsGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryPlaybackGateway
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiSourceAnalysisGateway
 import com.ekkus.offlineytplayer.downloads.DownloadForegroundService
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
 import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,6 +54,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,10 +65,14 @@ import org.junit.runner.RunWith
  * worker and its core are the production ones, and the media comes from a server on this device.
  * The videos are downloaded from plans written into the database, as the core stores them.
  *
- * One thing is replaced. The list of languages a source offers comes from a fake analysis gateway,
- * because only a live YouTube source can name extra languages. For the same reason the page's own
- * "add" cannot succeed here: the core resolves the source again itself. The second test checks that
- * refusal, then queues the language download the core would have queued and lets the app run it.
+ * Only a YouTube source names extra languages in a release, so the first two tests replace one
+ * thing: the languages offered come from a fake analysis gateway. The core resolves the source
+ * again itself to add one, so there the page's "add" is refused; the second test checks that,
+ * then queues the language download the core would have queued and lets the app run it.
+ *
+ * The third test replaces nothing and adds a language from the page. It needs a core built with
+ * `cargo build -p offline-yt-core --features fixture-sources`, whose extra source reads the
+ * offered languages from a manifest on this device, and is skipped with any other core.
  */
 @RunWith(AndroidJUnit4::class)
 class LibraryAudioLanguagesRealLibraryInstrumentedTest {
@@ -192,6 +201,96 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest {
         }
     }
 
+    @Test
+    fun addingALanguageFromThePageDownloadsItAndItPlays() {
+        val manifestUrl = server.url(ManifestFile)
+        server.manifest = dubbedManifest()
+        assumeFixtureSource(manifestUrl)
+        // Production gateways only: the page and the core both resolve the manifest.
+        MainActivityDependencyOverrides.clearForInstrumentation()
+        // A download of a link owns the directory named after that link.
+        val item = "by-job-" + MessageDigest.getInstance("SHA-256").digest(manifestUrl.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val languageJob = "audio:de:de.1@$manifestUrl"
+        seedDownload(manifestUrl, item, listOf(video(item), original(item)), manifestUrl)
+
+        openApp().use {
+            awaitCompleted(manifestUrl)
+            openAudioLanguages("English")
+            row("English").assertIsOn().assertIsNotEnabled()
+            awaitRow("German")
+            row("German").assertIsOff().assertIsEnabled().assert(hasText(size(GermanFixture)))
+            assertFiles(item, "audio.m4a", "video.mp4")
+            assertEquals(0, server.requests.count { it == GermanFixture })
+
+            row("German").performClick()
+            row("German").assertIsOn()
+            // The file is withheld for now: the app clears the message when the Library changes.
+            val release = CountDownLatch(1)
+            server.holdGerman = release
+            compose.onNodeWithText("Use these languages").performClick()
+            awaitText("Downloading German audio. See Downloads.")
+            assertEquals(emptyList<String>(), playback(manifestUrl).extraAudioTracks.map { it.trackId })
+            release.countDown()
+
+            awaitCompleted(languageJob)
+            // The open page takes the new language from the Library.
+            awaitText("English, German")
+            assertEquals(1, server.requests.count { it == GermanFixture })
+            assertFiles(item, "audio.m4a", "audio/de.1.webm", "video.mp4")
+            assertArrayEquals(asset(GermanFixture), File(itemDirectory(item), "audio/de.1.webm").readBytes())
+            val stored = playback(manifestUrl).extraAudioTracks.single()
+            assertEquals(listOf("de.1", "de", "German"), listOf(stored.trackId, stored.language, stored.displayName))
+            assertEquals(listOf("audio", "audio:de:de.1", "video"), assetIds(manifestUrl))
+        }
+
+        openApp().use {
+            openAudioLanguages("English, German")
+            row("German").assertIsOn().assertIsEnabled().assert(hasText(size(GermanFixture)))
+
+            compose.onNodeWithContentDescription("Back to video details").performClick()
+            compose.onNodeWithText("Play").performClick()
+            awaitSampleRate(OriginalSampleRate)
+            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
+            awaitSampleRate(GermanSampleRate)
+        }
+    }
+
+    /** Skips on a core without the test-only source, which is every core not built for this. */
+    private fun assumeFixtureSource(manifestUrl: String) {
+        GeneratedUniffiSourceAnalysisGateway.open().use { gateway ->
+            val analysis = gateway.analyze(manifestUrl)
+            assertNull(analysis.error)
+            // Without the feature the manifest's name makes it an ordinary direct link.
+            assumeTrue(
+                "core built without the fixture-sources feature",
+                analysis.value?.sourceProvider != "direct-link",
+            )
+        }
+    }
+
+    private fun dubbedManifest(): ByteArray {
+        fun track(id: String, language: String, name: String, original: Boolean, fixture: String) = JSONObject()
+            .put("track_id", id)
+            .put("language", language)
+            .put("name", name)
+            .put("original", original)
+            .put("file", fixture)
+            .put("bytes", asset(fixture).size)
+        return JSONObject()
+            .put("title", Title)
+            .put("duration_ms", 20_000)
+            .put(
+                "audio_tracks",
+                JSONArray()
+                    .put(track("en.1", "en", "English", true, "lang_original_44k_20s.m4a"))
+                    .put(track("de.1", "de", "German", false, GermanFixture)),
+            )
+            .toString()
+            .toByteArray()
+    }
+
     private fun openApp(): ActivityScenario<MainActivity> = ActivityScenario.launch(MainActivity::class.java)
 
     private fun openAudioLanguages(summary: String) {
@@ -307,11 +406,16 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest {
     private fun canonicalUrl(item: String) = "https://fixture.invalid/watch/$item"
 
     /** Writes a queued download the way the core stores one. No native call may be running. */
-    private fun seedDownload(jobId: String, item: String, assets: List<JSONObject>) {
+    private fun seedDownload(
+        jobId: String,
+        item: String,
+        assets: List<JSONObject>,
+        sourceUrl: String = canonicalUrl(item),
+    ) {
         val plan = JSONObject()
             .put(
                 "source",
-                JSONObject().put("provider", "fixture").put("media_id", item).put("canonical_url", canonicalUrl(item)),
+                JSONObject().put("provider", "fixture").put("media_id", item).put("canonical_url", sourceUrl),
             )
             .put("title", Title)
             .put("duration_ms", 20_000)
@@ -383,6 +487,14 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest {
     /** Serves the packaged media fixtures on the loopback interface until closed. */
     private inner class MediaServer {
         private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        val requests = CopyOnWriteArrayList<String>()
+
+        @Volatile
+        var manifest: ByteArray? = null
+
+        /** While set and not counted down, the German file is requested but not sent. */
+        @Volatile
+        var holdGerman: CountDownLatch? = null
 
         init {
             thread(isDaemon = true) {
@@ -393,7 +505,10 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest {
                             val reader = it.getInputStream().bufferedReader()
                             val path = reader.readLine()?.split(' ')?.getOrNull(1) ?: return@use
                             while (!reader.readLine().isNullOrEmpty()) Unit
-                            val body = asset(path.removePrefix("/"))
+                            val file = path.removePrefix("/")
+                            requests += file
+                            if (file == GermanFixture) holdGerman?.await(60, TimeUnit.SECONDS)
+                            val body = if (file == ManifestFile) checkNotNull(manifest) else asset(file)
                             it.getOutputStream().apply {
                                 write(
                                     "HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
@@ -417,6 +532,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest {
         const val Title = "Dubbed fixture video"
         const val FrenchFixture = "lang_aac_32k_20s.m4a"
         const val GermanFixture = "lang_opus_20s.webm"
+        const val ManifestFile = "video.oyp-dubbed.mp4"
         const val OriginalSampleRate = 44_100
         const val GermanSampleRate = 48_000
 
