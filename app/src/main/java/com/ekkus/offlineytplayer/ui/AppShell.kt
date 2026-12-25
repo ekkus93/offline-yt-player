@@ -33,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -236,12 +237,15 @@ internal fun FixedRegionScaffold(
     showNavigation: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Scaffold(
+    // Some Add subpages use the whole screen; they ask for the navigation to step aside.
+    var subpageShown by remember { mutableStateOf(false) }
+    val setSubpageShown = remember { { shown: Boolean -> subpageShown = shown } }
+    CompositionLocalProvider(LocalAddSubpageChrome provides setSubpageShown) { Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = { if (showNavigation) ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
+        bottomBar = { if (showNavigation && !subpageShown) ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
         content = content,
-    )
+    ) }
 }
 
 @Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, downloadSchedulerStarting: Boolean, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit, onLibrarySubpage: (Boolean) -> Unit) {

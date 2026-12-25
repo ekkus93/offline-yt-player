@@ -36,6 +36,7 @@ internal data class DownloadSetupState(
     val audioEstimatedBytesByFormatId: Map<String, Long?> = emptyMap(),
     /** The format downloaded when [selectedAudioFormatId] is null. */
     val defaultAudioFormatId: String? = null,
+    val subtitleLanguagesByLabel: Map<String, String> = emptyMap(),
 ) : java.io.Serializable
 
 internal object SetupThumbnailPolicy {
@@ -88,6 +89,8 @@ internal fun downloadSetupFor(
         subtitleLabels.zip(analysis.subtitleOptions).associate { (label, option) ->
             label to option.trackId
         }
+    val subtitleLanguagesByLabel =
+        subtitleLabels.zip(analysis.subtitleOptions).associate { (label, option) -> label to option.language }
     val audioLabels =
         AddWorkflowPolicy.selectionKeys(analysis.audioOptions.map { it.label })
     val audioFormatIdsByLabel =
@@ -123,6 +126,7 @@ internal fun downloadSetupFor(
         selectedQualityChoiceId = qualityChoiceIdsByLabel[preferredQualityLabel],
         selectedSubtitleTrackId = preferredSubtitleTrackId,
         selectedAudioFormatId = null,
+        subtitleLanguagesByLabel = subtitleLanguagesByLabel,
         audioEstimatedBytesByFormatId = analysis.audioOptions.associate { it.formatId to it.estimatedBytes },
         defaultAudioFormatId = analysis.audioOptions.firstOrNull { it.isDefault }?.formatId,
         audioTracks = analysis.audioTracks.map { track ->

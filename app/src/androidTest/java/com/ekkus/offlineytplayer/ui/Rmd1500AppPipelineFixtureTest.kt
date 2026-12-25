@@ -1,11 +1,11 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
@@ -94,24 +94,23 @@ class Rmd1500AppPipelineFixtureTest {
 
         assertEquals(listOf(sharedUrl), sourceGateway.analyzedUrls)
         compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("About 42 bytes").assertIsDisplayed()
+        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
 
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Download options").assertIsDisplayed()
-        compose.onNodeWithText("Select English").performScrollTo().performClick()
-        compose.onNodeWithText("Select English audio").performScrollTo().performClick()
-        // Apply options is a fixed primary action (ADR 0005): visible without scrolling.
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.onNodeWithText("No subtitles").performClick()
+        compose.onNodeWithText("English").performClick()
+        // The confirm action is fixed (ADR 0005): visible without scrolling.
+        compose.onNodeWithText("Use English subtitles").assertIsDisplayed().performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            runCatching { compose.onNodeWithText("Apply options").assertDoesNotExist() }.isSuccess
+            runCatching { compose.onNodeWithText("Use English subtitles").assertDoesNotExist() }.isSuccess
         }
-        compose.onNodeWithText("Ready to download").assertIsDisplayed()
-        compose.onNodeWithText("About 42 bytes").assertIsDisplayed()
+        compose.onNodeWithText("Download").assertIsEnabled()
+        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
 
         // Simulate Activity saved-state recreation while keeping the selected real setup options.
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("RMD-1500 app pipeline fixture", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("About 42 bytes").assertIsDisplayed()
+        compose.onNodeWithText("About 42 bytes, on Wi-Fi only").assertIsDisplayed()
 
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { downloadControl.enqueuedJobIds.isNotEmpty() }
@@ -122,7 +121,8 @@ class Rmd1500AppPipelineFixtureTest {
             val selection = downloadControl.enqueuedSelections.single()
             assertEquals("fixture-720p", selection.qualityChoiceId)
             assertEquals("fixture-subtitle-en", selection.subtitleTrackId)
-            assertEquals("fixture-audio-en", selection.audioFormatId)
+            // The source's default format of the original audio; there is no format choice.
+            assertEquals(null, selection.audioFormatId)
         }
     }
 }

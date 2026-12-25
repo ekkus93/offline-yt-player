@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer
 
+import androidx.compose.ui.test.onNodeWithContentDescription
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
@@ -129,7 +130,7 @@ class Rmd1504ShareE2EInstrumentedTest {
             compose.waitUntil(60_000) {
                 runCatching { compose.onNodeWithText(title, substring = true).assertIsDisplayed() }.isSuccess
             }
-            compose.onNodeWithText("Ready to download").assertIsDisplayed()
+            compose.onNodeWithText("Download").assertIsEnabled()
             // Start the 30-second fixture accept window only when the UI is ready to
             // schedule the transfer. On slow software-emulated CI, bootstrap and
             // Compose analysis can consume the timeout before Download is clicked.
@@ -185,7 +186,7 @@ class Rmd1504ShareE2EInstrumentedTest {
 
             // Exercise the real app navigation stack after entering through ACTION_SEND.
             compose.onNodeWithText("Add").performClick()
-            compose.onNodeWithText("Video URL").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Video link").assertIsDisplayed()
             compose.onNodeWithText(sharedUrl).assertIsDisplayed()
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(10_000) {

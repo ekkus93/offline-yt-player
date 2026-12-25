@@ -47,9 +47,10 @@ class AppShellLogicTest {
         assertEquals(emptyList<String>(), visibleQualityChoices(emptyList(), "A"))
 
         val many = listOf("A", "B", "C", "D", "E", "F")
-        assertEquals(listOf("A", "B", "C", "D"), visibleQualityChoices(many, "B"))
-        assertEquals(listOf("A", "B", "C", "F"), visibleQualityChoices(many, "F"))
-        assertEquals(listOf("A", "B", "C", "D"), visibleQualityChoices(many, "unknown"))
+        // Three segments, leaving the fourth for "More".
+        assertEquals(listOf("A", "B", "C"), visibleQualityChoices(many, "B"))
+        assertEquals(listOf("A", "B", "F"), visibleQualityChoices(many, "F"))
+        assertEquals(listOf("A", "B", "C"), visibleQualityChoices(many, "unknown"))
     }
 
     @Test

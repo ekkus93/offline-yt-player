@@ -15,7 +15,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -171,21 +170,11 @@ class Rmd1501ProductionPipelineColdStartInstrumentedTest {
         compose.waitUntil(60_000) {
             runCatching { compose.onNodeWithText(TITLE, substring = true).assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Ready to download").assertIsDisplayed()
-        // Exercise Options -> explicit quality selection -> Apply in this same
-        // production Add-to-scheduler-to-cold-start pipeline, not only in an
-        // isolated Compose behavior test. Select away and back to the target
-        // quality so the final enqueue must carry the user's actual choice.
-        compose.onNodeWithText("Options").performClick()
-        compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Download options").assertIsDisplayed() }.isSuccess
-        }
-        compose.onNodeWithText("Select Fixture default").performScrollTo().performClick()
-        compose.onNodeWithText("Select Fixture WAV").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
-        compose.waitUntil(15_000) {
-            runCatching { compose.onNodeWithText("Ready to download").assertIsDisplayed() }.isSuccess
-        }
+        // Exercise explicit quality selection in this same production Add-to-scheduler-to-cold-start
+        // pipeline, not only in an isolated Compose behavior test. Select away and back to the
+        // target quality so the final enqueue must carry the user's actual choice.
+        compose.onNodeWithText("Fixture default").performClick()
+        compose.onNodeWithText("Fixture WAV").performClick()
         runCatching {
             compose.waitUntil(30_000) {
                 runCatching { compose.onNodeWithText("Download").assertIsEnabled() }.isSuccess

@@ -4,12 +4,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
-import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceSubtitleChoice
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
@@ -25,12 +23,8 @@ class DuplicateProviderOptionsInstrumentedTest {
 
     @Test
     fun duplicateAudioAndSubtitleLabelsEnqueueSelectedOriginalIds() {
-        // Raw duplicate labels must be disambiguated by the actual Add screen.
-        val audio = listOf(
-            CoreSourceAudioChoice("audio-a", "128 kbps", "m4a", 128_000),
-            CoreSourceAudioChoice("audio-b", "128 kbps", "m4a", 160_000),
-            CoreSourceAudioChoice("audio-c", "128 kbps (2)", "webm", 96_000),
-        )
+        // Raw duplicate labels must be disambiguated by the actual Add screen. There is no audio
+        // format choice (ADR 0008); the name stays because the smoke script lists it.
         val subtitles = listOf(
             CoreSourceSubtitleChoice("sub-a", "en", "English", "vtt", false),
             CoreSourceSubtitleChoice("sub-b", "en", "English", "vtt", false),
@@ -47,7 +41,6 @@ class DuplicateProviderOptionsInstrumentedTest {
                 CoreSourceQualityChoice("720p", 1024L, "video-720", separateAudio = true),
             ),
             subtitleOptions = subtitles,
-            audioOptions = audio,
             containerOptions = listOf("mp4"),
         )
         val source = object : AppSourceAnalysisGateway {
@@ -71,15 +64,14 @@ class DuplicateProviderOptionsInstrumentedTest {
                 compose.onNodeWithText("Duplicate provider choices").assertIsDisplayed()
             }.isSuccess
         }
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Select 128 kbps (3)").performScrollTo().performClick()
-        compose.onNodeWithText("Select English (3)").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.onNodeWithText("English (3)").performClick()
+        compose.onNodeWithText("Use English (3) subtitles").assertIsDisplayed().performClick()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(10_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {
             assertEquals(
-                DownloadSelectionOptions("video-720", "sub-b", "audio-b"),
+                DownloadSelectionOptions("video-720", "sub-b"),
                 controls.enqueuedSelections.single(),
             )
         }
@@ -121,9 +113,7 @@ class DuplicateProviderOptionsInstrumentedTest {
                 compose.onNodeWithText("Duplicate quality choices").assertIsDisplayed()
             }.isSuccess
         }
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Select 720p (3)").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("720p (3)").performClick()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(10_000) { controls.enqueuedSelections.isNotEmpty() }
         compose.runOnIdle {

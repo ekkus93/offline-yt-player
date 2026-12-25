@@ -1,181 +1,75 @@
 package com.ekkus.offlineytplayer.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ekkus.offlineytplayer.R
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
-import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
-import com.ekkus.offlineytplayer.coregateway.AppLibraryMutationGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisState
 import com.ekkus.offlineytplayer.coregateway.SourceAnalysisUseCase
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
-import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
-import com.ekkus.offlineytplayer.settings.AppSettingsMutation
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
-import com.ekkus.offlineytplayer.settings.AppearanceSetting
-import com.ekkus.offlineytplayer.settings.LibraryLayoutSetting
-import com.ekkus.offlineytplayer.settings.ManagedCleanup
-import com.ekkus.offlineytplayer.settings.ManagedStorageOperations
-import com.ekkus.offlineytplayer.settings.ManagedStorageSummary
-import com.ekkus.offlineytplayer.settings.StorageSettingsManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import androidx.annotation.DrawableRes
-import androidx.compose.material3.Icon
-import androidx.compose.ui.res.painterResource
-import com.ekkus.offlineytplayer.R
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.Role
 
-// The Add screen: link input, analysis and download (split from AppShell.kt).
+// The Add screen: link input, analysis and download (split from AppShell.kt). The pages it opens
+// are in AddSubpages.kt.
 
 /** Material 3 icon-button padding, narrowed so two icon buttons fit side by side at 320 dp. */
 internal val IconButtonPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
 
-private val TrailingIconButtonPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
+/** Under this height the analyzed video is drawn tighter, so it still fits without scrolling. */
+private val CompactBodyHeight = 440.dp
 
-private val AddFieldRadius = 16.dp
-
-private const val HowItWorksMaxFontScale = 1.15f
-
-/** Label + spacing + 44 dp step circle + label, with a little slack. */
-private val HowItWorksMinHeight = 108.dp
-
-/**
- * Empty-state guide for the Add screen: three steps, centred in the leftover height.
- * It is guidance only, so it is omitted rather than clipped when the leftover height
- * (status bar, wrapped help text, font scale) cannot hold all of it.
- */
-@Composable
-private fun AddHowItWorks(modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        if (maxHeight >= HowItWorksMinHeight) AddHowItWorksContent()
-    }
-}
-
-@Composable
-private fun AddHowItWorksContent() {
-    Column(
-        Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("How it works", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            AddHowItWorksStep(R.drawable.ic_link, "Copy a link")
-            AddHowItWorksStep(R.drawable.ic_tune, "Pick quality")
-            AddHowItWorksStep(R.drawable.ic_video_library, "Watch offline")
-        }
-    }
-}
-
-@Composable
-private fun AddHowItWorksStep(@DrawableRes icon: Int, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+/** The page the Add tab is showing. */
+private enum class AddPage { Main, Quality, Languages, Subtitles }
 
 @Composable
 internal fun AddScreen(
@@ -192,7 +86,7 @@ internal fun AddScreen(
     val sourceAnalysisUseCase = remember(sourceGateway) { sourceGateway?.let(::SourceAnalysisUseCase) }
     var url by rememberSaveable(initialSharedUrl) { mutableStateOf(initialSharedUrl.orEmpty()) }
     var setup by rememberSaveable(initialSharedUrl) { mutableStateOf<DownloadSetupState?>(null) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(AddPage.Main) }
     var analyzing by remember { mutableStateOf(false) }
     // A Download tap made before startup published the scheduler; run it once it arrives.
     // Saved, so leaving Add (or recreating the activity) does not drop the tap.
@@ -221,6 +115,7 @@ internal fun AddScreen(
         url = newUrl
         cancelSupersededAnalysis()
         setup = null
+        page = AddPage.Main
         status = null
     }
 
@@ -336,153 +231,226 @@ internal fun AddScreen(
         }
     }
 
-    if (advanced) {
-        val activeSetup = setup
-        if (activeSetup != null) {
-            AdvancedDownloadOptions(
-                padding,
-                activeSetup,
-                { appliedSetup ->
-                    setup = appliedSetup
-                    advanced = false
-                    status = "Download options applied."
-                    statusIsError = false
-                },
-            ) { advanced = false }
-            return
+    val thumbnail = rememberSetupThumbnail(setup?.thumbnailUrl)
+    val glow = rememberSetupGlow(thumbnail)
+
+    LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
+        val pending = awaitingScheduler ?: return@LaunchedEffect
+        when (AddWorkflowPolicy.schedulerAvailability(downloadControlGateway != null, downloadSchedulerStarting)) {
+            DownloadSchedulerAvailability.Starting -> Unit
+            DownloadSchedulerAvailability.Ready -> {
+                awaitingScheduler = null
+                scheduling = false
+                startDownload(downloadControlGateway!!, pending)
+            }
+            DownloadSchedulerAvailability.Unavailable -> {
+                awaitingScheduler = null
+                scheduling = false
+                status = AddWorkflowPolicy.SchedulerUnavailableMessage
+                statusIsError = true
+            }
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(padding).padding(MidnightTransit.ScreenSpacing),
-        verticalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-    ) {
-        // ADR 0005: the subtitle, settings pill and how-it-works guide only decorate an
-        // empty Add screen. Once a video is analyzed they would starve the setup card (and
-        // its fixed Download action) of height on the compact portrait profile.
-        AddScreenHeading()
-        if (sourceGateway == null && sourceGatewayStartupError != null) {
-            Text(sourceGatewayStartupError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    val activeSetup = setup
+    if (activeSetup != null && page != AddPage.Main) {
+        val apply = { applied: DownloadSetupState ->
+            setup = applied
+            page = AddPage.Main
         }
-        AddLinkField(
-            url = url,
-            onUrlChange = { replaceLink(it) },
-            errorStatus = status?.takeIf { statusIsError },
-            showSupportedLinks = setup == null,
-            enabled = !scheduling,
-        )
-        if (setup == null) {
-            AddLinkActions(
-                onPaste = { pasteFromClipboard() },
-                onAnalyze = { analyze() },
-                pasteEnabled = !scheduling,
-                analyzeEnabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
-                analyzing = analyzing,
+        val back = { page = AddPage.Main }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (page) {
+                AddPage.Quality -> AddQualityPage(activeSetup, glow, apply, back)
+                AddPage.Languages -> AddLanguagesPage(activeSetup, glow, apply, back)
+                AddPage.Subtitles -> AddSubtitlesPage(activeSetup, glow, apply, back)
+                AddPage.Main -> Unit
+            }
+        }
+        return
+    }
+
+    val large = isLargeText()
+    val largest = isLargestText()
+    Column(Modifier.fillMaxSize().padding(padding).videoGlow(glow, if (activeSetup != null) 0.36f else 0.28f)) {
+        // ADR 0005: the title and the Download action stay fixed; what is between them fits, and
+        // scrolls only when text is too large for it to.
+        Column(Modifier.padding(start = AddSideMargin, end = AddSideMargin, top = if (large) 8.dp else 14.dp)) {
+            ProgramScreenTitle("Add a video")
+            if (activeSetup == null && !large) {
+                Text(
+                    "Paste a link, pick a quality, watch offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val compact = maxHeight < CompactBodyHeight
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = AddSideMargin, end = AddSideMargin, top = if (compact) 10.dp else 16.dp, bottom = 8.dp),
+            ) {
+                if (sourceGateway == null && sourceGatewayStartupError != null && status != sourceGatewayStartupError) {
+                    AddMessage(sourceGatewayStartupError, isError = true, modifier = Modifier.padding(bottom = 10.dp))
+                }
+                AddLinkField(
+                    url = url,
+                    onUrlChange = { replaceLink(it) },
+                    isError = statusIsError && status != null && activeSetup == null,
+                    enabled = !scheduling,
+                )
+                if (activeSetup == null) {
+                    status?.let { AddMessage(it, statusIsError, Modifier.padding(top = 10.dp)) }
+                    AddLinkActions(
+                        onPaste = { pasteFromClipboard() },
+                        onAnalyze = { analyze() },
+                        pasteEnabled = !scheduling,
+                        analyzeEnabled = AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling),
+                        analyzing = analyzing,
+                        stacked = largest,
+                        modifier = Modifier.padding(top = 20.dp),
+                    )
+                    if (status == null && !large) {
+                        Text(
+                            "Supports YouTube video links and direct links to .mp4, .m4v, .webm, .m4a or .mp3 files. Playlists and channel pages are not supported.",
+                            modifier = Modifier.padding(top = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    AddSetupContent(
+                        setup = activeSetup,
+                        thumbnail = thumbnail,
+                        glow = glow,
+                        compact = compact,
+                        enabled = !scheduling,
+                        onSetupChange = { setup = it },
+                        onQuality = { page = AddPage.Quality },
+                        onLanguages = { page = AddPage.Languages },
+                        onSubtitles = { page = AddPage.Subtitles },
+                    )
+                }
+            }
+        }
+        if (activeSetup != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = AddSideMargin, end = AddSideMargin, bottom = if (large) 10.dp else 18.dp),
+            ) {
+                status?.let { AddMessage(it, statusIsError, Modifier.padding(bottom = 8.dp), centered = true) }
+                Text(
+                    AddPresentation.sizeLine(activeSetup.estimatedSizeLabel, settings.wifiOnlyDownloads),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = if (large) 8.dp else 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                AddMainButton(
+                    "Download",
+                    onClick = { requestDownload(activeSetup) },
+                    icon = R.drawable.ic_download,
+                    enabled = !scheduling && activeSetup.readyForDownload &&
+                        !activeSetup.selectedQualityChoiceId.isNullOrBlank(),
+                )
+            }
+        }
+    }
+}
+
+/** A line about what just happened; a failure carries the error color and icon. */
+@Composable
+private fun AddMessage(text: String, isError: Boolean, modifier: Modifier = Modifier, centered: Boolean = false) {
+    val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
+    ) {
+        if (isError) {
+            Icon(
+                painterResource(R.drawable.ic_error),
+                contentDescription = null,
+                modifier = Modifier.padding(top = 2.dp).size(16.dp),
+                tint = color,
             )
         }
-        if (setup == null) {
-            AddDownloadSettingsPill(settings)
-        }
-        status?.takeUnless { statusIsError }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (setup == null && LocalDensity.current.fontScale <= HowItWorksMaxFontScale) {
-            AddHowItWorks(Modifier.weight(1f))
-        }
-        LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
-            val pending = awaitingScheduler ?: return@LaunchedEffect
-            when (AddWorkflowPolicy.schedulerAvailability(downloadControlGateway != null, downloadSchedulerStarting)) {
-                DownloadSchedulerAvailability.Starting -> Unit
-                DownloadSchedulerAvailability.Ready -> {
-                    awaitingScheduler = null
-                    scheduling = false
-                    startDownload(downloadControlGateway!!, pending)
-                }
-                DownloadSchedulerAvailability.Unavailable -> {
-                    awaitingScheduler = null
-                    scheduling = false
-                    status = AddWorkflowPolicy.SchedulerUnavailableMessage
-                    statusIsError = true
-                }
-            }
-        }
-        setup?.let { setupState ->
-            DownloadSetupPreview(
-                setupState,
-                settings,
-                { setup = it },
-                { advanced = true },
-                scheduling,
-            ) { requestDownload(setupState) }
-        }
-    }
-}
-
-@Composable
-private fun AddScreenHeading() {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "Add a video",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            "Paste a link, pick a quality, watch offline.",
+            text,
+            modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = color,
+            textAlign = if (centered) TextAlign.Center else null,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** The link field. Its supporting line shows the error, else the supported-link hint until a video is analyzed. */
+/** The link field. */
 @Composable
-private fun AddLinkField(
-    url: String,
-    onUrlChange: (String) -> Unit,
-    errorStatus: String?,
-    showSupportedLinks: Boolean,
-    enabled: Boolean,
-) {
-    val supportingText: (@Composable () -> Unit)? = when {
-        errorStatus != null -> {
-            {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(painterResource(R.drawable.ic_error), contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(errorStatus)
-                }
-            }
-        }
-        showSupportedLinks -> {
-            { Text("Supports YouTube video links and direct links to .mp4, .m4v, .webm, .m4a or .mp3 files. Playlists and channel pages are not supported.") }
-        }
-        else -> null
+private fun AddLinkField(url: String, onUrlChange: (String) -> Unit, isError: Boolean, enabled: Boolean) {
+    val light = isLightTheme()
+    val shape = RoundedCornerShape(AddButtonCorner)
+    val ground = if (light) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    } else {
+        MaterialTheme.colorScheme.background.copy(alpha = 0.5f)
     }
-    OutlinedTextField(
+    val line = when {
+        isError -> MaterialTheme.colorScheme.error
+        light -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    }
+    val style = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 15.sp,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
+    BasicTextField(
         value = url,
         onValueChange = onUrlChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Video URL") },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_link), contentDescription = null) },
-        trailingIcon = if (url.isNotEmpty()) {
-            {
-                IconButton(
-                    onClick = { onUrlChange("") },
-                    enabled = enabled,
-                ) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear link")
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Video link" },
+        enabled = enabled,
+        singleLine = true,
+        textStyle = style,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+    ) { field ->
+        Row(
+            Modifier
+                .heightIn(min = 52.dp)
+                .background(ground, shape)
+                .border(if (isError) 1.5.dp else 1.dp, line, shape)
+                .padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_link),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(Modifier.weight(1f)) {
+                if (url.isEmpty()) {
+                    Text("Video link", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                field()
+            }
+            if (url.isNotEmpty()) {
+                IconButton(onClick = { onUrlChange("") }, enabled = enabled) {
+                    Icon(
+                        painterResource(R.drawable.ic_close),
+                        contentDescription = "Clear link",
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
-        } else {
-            null
-        },
-        supportingText = supportingText,
-        isError = errorStatus != null,
-        singleLine = true,
-        shape = RoundedCornerShape(AddFieldRadius),
-        enabled = enabled,
-    )
+        }
+    }
 }
 
+/** Paste and Analyze: side by side, or one above the other at the largest text sizes. */
 @Composable
 private fun AddLinkActions(
     onPaste: () -> Unit,
@@ -490,59 +458,36 @@ private fun AddLinkActions(
     pasteEnabled: Boolean,
     analyzeEnabled: Boolean,
     analyzing: Boolean,
+    stacked: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(MidnightTransit.SectionSpacing),
-    ) {
-        FilledTonalButton(
-            onClick = onPaste,
-            enabled = pasteEnabled,
-            modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            contentPadding = IconButtonPadding,
-        ) {
-            Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(18.dp))
+    val paste: @Composable (Modifier) -> Unit = { buttonModifier ->
+        AddGlassButton(onPaste, buttonModifier, enabled = pasteEnabled, contentPadding = IconButtonPadding) {
+            Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Paste")
+            AddButtonText("Paste", strong = false)
         }
-        Button(
-            onClick = onAnalyze,
-            enabled = analyzeEnabled,
-            modifier = Modifier.weight(1f).sizeIn(minHeight = MidnightTransit.MinimumTouchTarget),
-            contentPadding = TrailingIconButtonPadding,
-        ) {
+    }
+    val analyze: @Composable (Modifier) -> Unit = { buttonModifier ->
+        AddGlassButton(onAnalyze, buttonModifier, primary = true, enabled = analyzeEnabled) {
             if (analyzing) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                 Spacer(Modifier.width(8.dp))
-                Text("Analyzing…")
+                AddButtonText("Analyzing…")
             } else {
-                Text("Analyze")
-                Spacer(Modifier.width(8.dp))
-                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+                AddButtonText("Analyze")
             }
         }
     }
-}
-
-@Composable
-private fun AddDownloadSettingsPill(settings: AppSettingsSnapshot) {
-    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_wifi),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Text(
-                "Settings: ${AddWorkflowPolicy.downloadSettingsSummary(settings.wifiOnlyDownloads, settings.maxConcurrentDownloads)}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
+    if (stacked) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            paste(Modifier.fillMaxWidth())
+            analyze(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            paste(Modifier.weight(1f))
+            analyze(Modifier.weight(1.6f))
         }
     }
 }

@@ -48,7 +48,7 @@ class ShareRequestNavigationInstrumentedTest {
 
     private fun assertLibraryTabSelected() {
         compose.onNode(hasText("Library") and isSelected()).assertExists()
-        compose.onNodeWithText("Video URL").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Video link").assertDoesNotExist()
     }
 
     @Test

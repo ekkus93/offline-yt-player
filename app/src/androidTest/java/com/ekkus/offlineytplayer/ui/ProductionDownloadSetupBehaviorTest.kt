@@ -1,5 +1,11 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsEnabled
 import org.junit.Rule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.setValue
@@ -8,7 +14,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
@@ -53,20 +58,16 @@ class ProductionDownloadSetupBehaviorTest {
         compose.runOnIdle {
             assertEquals(listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), source.analyzedUrls)
         }
-        compose.onNodeWithText("Ready to download").assertIsDisplayed()
+        compose.onNodeWithText("Download").assertIsEnabled()
         compose.onNodeWithText("Fixture source").assertIsDisplayed()
-        compose.onNodeWithText("About 12.6 MB").assertIsDisplayed()
-        compose.onNodeWithText("Options").performClick()
-        // Choices scroll in the bounded options list (ADR 0005 allows long
-        // collections to scroll); Back and Apply options stay fixed.
-        compose.onNodeWithText("Quality choices").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("720p · Audio only").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Subtitle tracks").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("English").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Select English").performScrollTo().performClick()
-        compose.onNodeWithText("Select Audio only").performScrollTo().performClick()
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
-        compose.onNodeWithText("About 2.1 MB").assertIsDisplayed()
+        compose.onNodeWithText("About 12.6 MB, on Wi-Fi only").assertIsDisplayed()
+        compose.onNodeWithText("Audio only").performClick()
+        compose.onNodeWithText("About 2.1 MB, on Wi-Fi only").assertIsDisplayed()
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.onNodeWithText("No subtitles").performClick()
+        compose.onNodeWithText("English").performClick()
+        compose.onNodeWithText("Use English subtitles").assertIsDisplayed().performClick()
+        compose.onNodeWithText("About 2.1 MB, on Wi-Fi only").assertIsDisplayed()
         compose.onNodeWithText("Download").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { controls.enqueuedJobIds.isNotEmpty() }
         compose.runOnIdle {
@@ -105,13 +106,8 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("Sensitive source").assertIsDisplayed() }.isSuccess
         }
-        // Source identity details live at the bottom of the bounded, scrollable
-        // options list.
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Canonical URL: https://youtu.be/dQw4w9WgXcQ?REDACTED")
-            .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Source: fixture / https://example.test/id?REDACTED")
-            .performScrollTo().assertIsDisplayed()
+        // Source identity is no longer drawn on the Add screen; it belongs to Diagnostics.
+        compose.onNodeWithText("Canonical URL", substring = true).assertDoesNotExist()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
     }
 
@@ -164,29 +160,116 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Sensitive provider options").assertIsDisplayed() }.isSuccess
         }
-        // The quality choice renders as a segmented-button label on the setup card.
+        // The quality choice renders as a segment on the Add screen.
         compose.onNodeWithText("720p https://example.test/quality?REDACTED")
             .assertExists()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Options").performClick()
-        compose.onNodeWithText("Select 720p https://example.test/quality?REDACTED")
-            .assertExists()
-        compose.onNodeWithText("Select Audio https://example.test/audio?REDACTED")
-            .assertExists()
-        compose.onNodeWithText("Select English https://example.test/subtitle?REDACTED")
-            .assertExists()
-        compose.onNodeWithText("Container paths").assertExists()
-        compose.onNodeWithText("mp4 https://example.test/container?REDACTED")
+        compose.onNodeWithText("Subtitles").performClick()
+        compose.onNodeWithText("English https://example.test/subtitle?REDACTED")
             .assertExists()
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
-        // Apply options is a fixed primary action: reachable without scrolling.
-        compose.onNodeWithText("Apply options").assertIsDisplayed().performClick()
+        // The confirm action is fixed: reachable without scrolling.
+        compose.onNodeWithText("Use English https://example.test/subtitle?REDACTED subtitles")
+            .assertIsDisplayed().performClick()
         compose.onNodeWithText("Download").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { controls.enqueuedChoiceIds.isNotEmpty() }
         compose.runOnIdle {
             assertEquals(listOf("private-quality-id"), controls.enqueuedChoiceIds)
         }
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun audioLanguagesKeepTheOriginalAndOnlyAConfirmedChoiceIsDownloaded() {
+        val controls = FakeDownloadControlGateway()
+        val source = FakeSourceAnalysisGateway(
+            analysis = CoreSourceAnalysis(
+                sourceUrl = "https://youtu.be/dQw4w9WgXcQ",
+                title = "Dubbed fixture",
+                durationMs = 42_000L,
+                thumbnailUrl = null,
+                qualityLabel = "720p",
+                estimatedBytes = 10_000_000L,
+                qualityOptions = listOf(
+                    CoreSourceQualityChoice("720p", 10_000_000L, "video-720p", separateAudio = true),
+                ),
+                audioTracks = listOf(
+                    CoreSourceAudioTrack("pt", "pt", "Portuguese", isOriginal = true, estimatedBytes = 2_000_000L),
+                    CoreSourceAudioTrack("es", "es", "Spanish", isOriginal = false, estimatedBytes = 3_000_000L),
+                ),
+            ),
+        )
+        compose.setContent {
+            OfflineYTPlayerApp(
+                initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ",
+                sourceAnalysisGateway = source,
+                downloadControlGateway = controls,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+        compose.onNodeWithText("Analyze").performClick()
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("Dubbed fixture").assertIsDisplayed() }.isSuccess
+        }
+
+        // Back leaves the previous selection.
+        compose.onNodeWithText("Audio languages").performClick()
+        compose.onNodeWithText("Original, always kept").assertIsDisplayed()
+        compose.onNodeWithText("Portuguese").assertIsOn().assertIsNotEnabled()
+        compose.onNodeWithText("Spanish").assertIsOff().performClick()
+        compose.onNodeWithText("2 languages, 5.0 MB of audio").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to Add a video").performClick()
+        compose.onNodeWithText("Portuguese").assertIsDisplayed()
+
+        compose.onNodeWithText("Audio languages").performClick()
+        compose.onNodeWithText("1 language, 2.0 MB of audio").assertIsDisplayed()
+        compose.onNodeWithText("Spanish").performClick()
+        compose.onNodeWithText("Use these languages").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Portuguese, Spanish").assertIsDisplayed()
+        compose.onNodeWithText("Download").performClick()
+        compose.waitUntil(5_000) { controls.enqueuedSelections.isNotEmpty() }
+        compose.runOnIdle {
+            assertEquals(listOf("es"), controls.enqueuedSelections.single().extraAudioTrackIds)
+        }
+    }
+
+    @Test
+    fun qualitiesThatDoNotFitTheRowAreChosenOnTheQualityPage() {
+        val controls = FakeDownloadControlGateway()
+        val labels = listOf("2160p", "1440p", "1080p", "720p", "480p")
+        val source = FakeSourceAnalysisGateway(
+            analysis = CoreSourceAnalysis(
+                sourceUrl = "https://youtu.be/dQw4w9WgXcQ",
+                title = "Many qualities fixture",
+                durationMs = 42_000L,
+                thumbnailUrl = null,
+                qualityLabel = "2160p",
+                estimatedBytes = 10L,
+                qualityOptions = labels.map { CoreSourceQualityChoice(it, 10L, "video-$it") },
+            ),
+        )
+        compose.setContent {
+            OfflineYTPlayerApp(
+                initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ",
+                sourceAnalysisGateway = source,
+                downloadControlGateway = controls,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+        compose.onNodeWithText("Analyze").performClick()
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("Many qualities fixture").assertIsDisplayed() }.isSuccess
+        }
+        compose.onNodeWithText("480p").assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("480p").performClick()
+        compose.onNodeWithText("Use 480p").assertIsDisplayed().performClick()
+        compose.onNodeWithText("480p").assertIsSelected()
+        compose.onNodeWithText("Download").performClick()
+        compose.waitUntil(5_000) { controls.enqueuedChoiceIds.isNotEmpty() }
+        compose.runOnIdle { assertEquals(listOf("video-480p"), controls.enqueuedChoiceIds) }
     }
 
     @Test
@@ -216,7 +299,7 @@ class ProductionDownloadSetupBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching { compose.onNodeWithText("No compatible format fixture").assertIsDisplayed() }.isSuccess
         }
-        compose.onNodeWithText("Options").assertIsDisplayed()
+        compose.onNodeWithText("No compatible format").assertIsDisplayed()
         compose.onNodeWithText("Download").assertIsNotEnabled()
         compose.runOnIdle { assertEquals(emptyList<String>(), controls.enqueuedJobIds) }
     }

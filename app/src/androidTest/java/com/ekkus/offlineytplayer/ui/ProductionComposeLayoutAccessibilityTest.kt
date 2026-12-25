@@ -92,7 +92,7 @@ class ProductionComposeLayoutAccessibilityTest {
         compose.waitUntil(5_000) {
             runCatching { compose.onNodeWithText("Fixture layout source").assertIsDisplayed() }.isSuccess
         }
-        assertInsideRoot(compose.onNodeWithText("Options"))
+        assertInsideRoot(compose.onNodeWithText("720p"))
         assertInsideRoot(compose.onNodeWithText("Download"))
     }
 

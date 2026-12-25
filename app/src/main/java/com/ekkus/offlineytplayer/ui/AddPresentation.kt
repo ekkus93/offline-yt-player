@@ -1,0 +1,87 @@
+package com.ekkus.offlineytplayer.ui
+
+import java.util.Locale
+
+/** The wording of the Add screen and its subpages, kept apart from layout so it can be tested. */
+internal object AddPresentation {
+    /** "42:10" as "42 min", "1:02:03" as "1 h 2 min", under a minute as "42 sec". */
+    fun durationText(label: String): String {
+        val parts = label.split(":").map { it.toIntOrNull() ?: return label }
+        return when (parts.size) {
+            2 -> if (parts[0] > 0) "${parts[0]} min" else "${parts[1]} sec"
+            3 -> "${parts[0]} h ${parts[1]} min"
+            else -> label
+        }
+    }
+
+    /** For example "About 1.2 GB, on Wi-Fi only". */
+    fun sizeLine(estimatedSizeLabel: String, wifiOnly: Boolean): String {
+        val size = if (estimatedSizeLabel == "Size unavailable") estimatedSizeLabel else "About $estimatedSizeLabel"
+        return "$size, ${if (wifiOnly) "on Wi-Fi only" else "on any network"}"
+    }
+
+    /** The short form of a quality for a narrow segment. */
+    fun qualityShortLabel(displayLabel: String): String =
+        if (displayLabel.equals("Best compatible", ignoreCase = true)) "Best" else displayLabel
+
+    fun subtitleValue(setup: DownloadSetupState): String {
+        val selected = setup.selectedSubtitleTrackId ?: return "None"
+        return setup.subtitleTrackIdsByLabel.entries.firstOrNull { it.value == selected }
+            ?.let { AddWorkflowPolicy.displayLabel(it.key) }
+            ?: "On"
+    }
+
+    /** The names of the languages that would be downloaded, original first. */
+    fun audioValue(choice: AudioLanguageChoice): String =
+        choice.tracks.filter(choice::isChecked).joinToString(", ") { it.displayName }
+
+    /** A language's name in itself, or null when that adds nothing to [shownName]. */
+    fun nativeLanguageName(code: String, shownName: String): String? {
+        val locale = Locale.forLanguageTag(code)
+        if (locale.language.isEmpty()) return null
+        val name = locale.getDisplayName(locale)
+            .replaceFirstChar { it.titlecase(locale) }
+        return name.takeUnless {
+            it.isBlank() || it.equals(code, ignoreCase = true) || it.equals(shownName, ignoreCase = true)
+        }
+    }
+
+    /** The second line of a language row. */
+    fun audioTrackDetail(track: SetupAudioTrack): String {
+        if (track.isOriginal) return "Original, always kept"
+        val size = track.estimatedBytes?.takeIf { it >= 0 }?.let(DisplayFormat::setupBytes) ?: "Size unavailable"
+        return listOfNotNull(nativeLanguageName(track.language, track.displayName), size).joinToString(", ")
+    }
+
+    /** For example "2 languages, 78 MB of audio": the original and the chosen languages. */
+    fun audioFooter(choice: AudioLanguageChoice): String {
+        val count = if (choice.languageCount == 1) "1 language" else "${choice.languageCount} languages"
+        val sizes = choice.tracks.filter(choice::isChecked).map { it.estimatedBytes }
+        val total = if (sizes.any { it == null || it < 0 }) null else sizes.sumOf { it ?: 0L }
+        return if (total == null) "$count, size unavailable" else "$count, ${DisplayFormat.setupBytes(total)} of audio"
+    }
+
+    fun subtitleConfirmLabel(label: String?): String =
+        if (label == null) "Use no subtitles" else "Use ${AddWorkflowPolicy.displayLabel(label)} subtitles"
+
+    /**
+     * The glow color for a thumbnail: its average color, brightened so that a dark frame
+     * still shows. [pixels] are ARGB values; null when there is nothing to average.
+     */
+    fun glowArgb(pixels: IntArray): Int? {
+        if (pixels.isEmpty()) return null
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        pixels.forEach {
+            red += (it shr 16) and 0xFF
+            green += (it shr 8) and 0xFF
+            blue += it and 0xFF
+        }
+        val strongest = maxOf(red, green, blue)
+        if (strongest == 0L) return null
+        val target = 194.0 * pixels.size
+        fun channel(total: Long) = (total * target / strongest / pixels.size).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (channel(red) shl 16) or (channel(green) shl 8) or channel(blue)
+    }
+}

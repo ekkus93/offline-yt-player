@@ -63,12 +63,12 @@ class DownloadSetupSingleFlightInstrumentedTest {
             compose.onNodeWithText("Download").performClick()
             assertTrue("Enqueue never started", entered.await(10, TimeUnit.SECONDS))
             compose.onNodeWithText("Download").assertIsNotEnabled()
-            compose.onNodeWithText("Options").assertIsNotEnabled()
+            compose.onNodeWithText("720p").assertIsNotEnabled()
             // After analysis the Paste row is hidden; the field's Clear action is the remaining way to
             // change the URL, and it must be locked while the first request is pending.
             compose.onNodeWithText("Paste").assertDoesNotExist()
             compose.onNodeWithContentDescription("Clear link").assertIsNotEnabled()
-            compose.onNodeWithText("Video URL").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Video link").assertIsNotEnabled()
             compose.runOnIdle { assertEquals(1, calls.get()) }
             release.countDown()
             compose.waitUntil(10_000) {

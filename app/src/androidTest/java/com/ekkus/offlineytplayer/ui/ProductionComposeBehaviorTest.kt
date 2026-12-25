@@ -202,12 +202,12 @@ class ProductionComposeBehaviorTest {
             )
         }
 
-        compose.onNodeWithText("Video URL").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Video link").assertIsDisplayed()
         compose.onNodeWithText("https://youtu.be/dQw4w9WgXcQ").assertIsDisplayed()
         compose.onNodeWithText("Library").performClick()
         compose.onNodeWithText("Library repository is not connected yet; no empty-library claim is being made.").assertIsDisplayed()
         compose.onNodeWithText("Add").performClick()
-        compose.onNodeWithText("Video URL").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Video link").assertIsDisplayed()
     }
 
     @Test
