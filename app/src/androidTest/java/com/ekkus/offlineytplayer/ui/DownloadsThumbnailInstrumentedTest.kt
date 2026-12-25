@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -14,8 +15,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.toDownloadsScreenState
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -96,6 +100,30 @@ class DownloadsThumbnailInstrumentedTest {
     }
 
     @Test
+    fun theNativeQueueNamesThePlannedThumbnail() {
+        val database = File(root, "library.sqlite").absolutePath
+        GeneratedUniffiCoreGateway.open(database).use { gateway ->
+            GeneratedUniffiDownloadControlGateway.open(database).use { controls ->
+                assertEquals(true, controls.enqueueAsync("job-art").get(10, TimeUnit.SECONDS).value)
+                SQLiteDatabase.openDatabase(database, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS download_work_items (" +
+                            "job_id TEXT PRIMARY KEY, plan_json TEXT NOT NULL, created_at_epoch_ms INTEGER NOT NULL)",
+                    )
+                    db.execSQL(
+                        "INSERT INTO download_work_items VALUES(?, ?, 1)",
+                        arrayOf<Any>("job-art", PLAN_WITH_THUMBNAIL),
+                    )
+                }
+
+                val queued = checkNotNull(gateway.listDownloadQueueAsync().get(10, TimeUnit.SECONDS).value)
+
+                assertEquals("items/a/thumbnails/thumbnail.jpg", queued.single().thumbnailRelativePath)
+            }
+        }
+    }
+
+    @Test
     fun rowArtworkIsDecodedFarBelowItsFileSize() {
         val path = File(root, image("large.png", 1920, 1080)).absolutePath
 
@@ -103,5 +131,15 @@ class DownloadsThumbnailInstrumentedTest {
 
         assertEquals(480 to 270, decoded.width to decoded.height)
         assertNull(decodeLibraryThumbnail(File(root, "missing.png").absolutePath, DownloadThumbnailTargetEdge))
+    }
+
+    private companion object {
+        const val PLAN_WITH_THUMBNAIL =
+            """{"source":{"provider":"fixture","media_id":"a","canonical_url":null},"title":"Art",""" +
+                """"quality":{"choice_id":"720p","label":"720p","estimated_bytes":1,"video_height":720,""" +
+                """"audio_only":false,"compatibility":"Preferred"},"assets":[{"asset_id":"thumbnail",""" +
+                """"kind":"Thumbnail","url":"http://127.0.0.1/a.jpg",""" +
+                """"relative_path":"items/a/thumbnails/thumbnail.jpg","expected_bytes":null,""" +
+                """"expected_sha256":null,"mime_type":"image/jpeg"}]}"""
     }
 }
