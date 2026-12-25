@@ -99,6 +99,37 @@ impl DurableDownloadWorkStore {
     /// Atomically create an executable plan, its presentation, and its queue
     /// entry. Duplicate job IDs are no-ops, never plan/queue overwrites.
     pub fn enqueue_if_absent(&self, work: &DurableDownloadWorkItem) -> Result<bool, CoreError> {
+        self.enqueue_if(work, |_| Ok(true))
+    }
+
+    /// Queues an audio language download only if, in the same transaction, its video is
+    /// still in the Library and (for a repair) still stores `asset_id`.
+    pub(crate) fn enqueue_language_if_stored(
+        &self,
+        work: &DurableDownloadWorkItem,
+        item_id: &str,
+        asset_id: Option<&str>,
+    ) -> Result<bool, CoreError> {
+        self.enqueue_if(work, |connection| {
+            connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM library_items
+                                   WHERE item_id=?1 AND completed=1)
+                        AND (?2 IS NULL OR EXISTS(SELECT 1 FROM assets
+                                   WHERE item_id=?1 AND asset_id=?2))",
+                    params![item_id, asset_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)
+        })
+    }
+
+    /// `still_wanted` runs after the write lock is taken; `false` rolls everything back.
+    fn enqueue_if(
+        &self,
+        work: &DurableDownloadWorkItem,
+        still_wanted: impl FnOnce(&Connection) -> Result<bool, CoreError>,
+    ) -> Result<bool, CoreError> {
         if work.job_id.trim().is_empty() {
             return Err(CoreError::new(
                 ErrorKind::InvalidInput,
@@ -137,7 +168,7 @@ impl DurableDownloadWorkStore {
                 ],
             )
             .map_err(db_error)?;
-        if inserted == 0 {
+        if inserted == 0 || !still_wanted(&transaction)? {
             return Ok(false);
         }
         transaction

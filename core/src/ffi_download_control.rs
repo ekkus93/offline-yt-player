@@ -34,6 +34,21 @@ pub struct FfiAudioLanguageAddResult {
     pub error: Option<crate::ffi::FfiError>,
 }
 
+fn audio_language_result(outcome: Result<Option<String>, CoreError>) -> FfiAudioLanguageAddResult {
+    match outcome {
+        Ok(job_id) => FfiAudioLanguageAddResult {
+            updated: job_id.is_some(),
+            job_id,
+            error: None,
+        },
+        Err(error) => FfiAudioLanguageAddResult {
+            updated: false,
+            job_id: None,
+            error: Some(crate::ffi::FfiError::from(&error)),
+        },
+    }
+}
+
 #[derive(Debug, uniffi::Object)]
 pub struct FfiDownloadControlService {
     database_path: PathBuf,
@@ -148,24 +163,33 @@ impl FfiDownloadControlService {
         item_id: String,
         track_id: String,
     ) -> FfiAudioLanguageAddResult {
-        match crate::audio_language_add::add_audio_language(
+        audio_language_result(crate::audio_language_add::add_audio_language(
             &self.library,
             &self.database_path,
             &item_id,
             &track_id,
             |url| crate::SourceRegistry::production().select(url),
-        ) {
-            Ok(job_id) => FfiAudioLanguageAddResult {
-                updated: job_id.is_some(),
-                job_id,
-                error: None,
-            },
-            Err(error) => FfiAudioLanguageAddResult {
-                updated: false,
-                job_id: None,
-                error: Some(crate::ffi::FfiError::from(&error)),
-            },
-        }
+        ))
+    }
+
+    /// Fetch again a stored audio language whose file is missing or damaged (ADR 0008),
+    /// with fresh links. Also retries a failed or canceled download of a language that is
+    /// not stored. Refused while the file is healthy, cannot be checked, or has an unsafe
+    /// path. `updated: false` without an error means a concurrent change won.
+    pub fn repair_audio_language(
+        &self,
+        library_root: String,
+        item_id: String,
+        track_id: String,
+    ) -> FfiAudioLanguageAddResult {
+        audio_language_result(crate::audio_language_add::repair_audio_language(
+            &self.library,
+            &self.database_path,
+            std::path::Path::new(&library_root),
+            &item_id,
+            &track_id,
+            |url| crate::SourceRegistry::production().select(url),
+        ))
     }
 
     pub fn pause(&self, job_id: String) -> FfiDownloadControlResult {

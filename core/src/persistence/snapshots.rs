@@ -100,26 +100,7 @@ impl LibraryStore {
         if deleted == 0 {
             return Ok(false);
         }
-        for table in ["download_retry_budgets", "staged_assets"] {
-            transaction
-                .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
-                .map_err(db_error)?;
-        }
-        // Owned by DurableDownloadWorkStore, which may never have opened this database.
-        for table in ["download_work_items", "download_presentations"] {
-            let exists: bool = transaction
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                    [table],
-                    |row| row.get(0),
-                )
-                .map_err(db_error)?;
-            if exists {
-                transaction
-                    .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
-                    .map_err(db_error)?;
-            }
-        }
+        delete_job_side_records(&transaction, job_id)?;
         transaction.commit().map_err(db_error)?;
         Ok(true)
     }
@@ -321,4 +302,32 @@ impl LibraryStore {
             .map_err(db_error)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
     }
+}
+
+/// Everything kept beside a `download_jobs` row.
+pub(super) fn delete_job_side_records(
+    transaction: &Transaction<'_>,
+    job_id: &str,
+) -> Result<(), CoreError> {
+    for table in ["download_retry_budgets", "staged_assets"] {
+        transaction
+            .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
+            .map_err(db_error)?;
+    }
+    // Owned by DurableDownloadWorkStore, which may never have opened this database.
+    for table in ["download_work_items", "download_presentations"] {
+        let exists: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                [table],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if exists {
+            transaction
+                .execute(&format!("DELETE FROM {table} WHERE job_id=?1"), [job_id])
+                .map_err(db_error)?;
+        }
+    }
+    Ok(())
 }

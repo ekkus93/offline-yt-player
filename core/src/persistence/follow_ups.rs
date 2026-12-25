@@ -16,6 +16,8 @@ pub(crate) enum AttachOutcome {
     Superseded,
     /// The item was removed from the Library; nothing was written.
     ItemMissing,
+    /// A repair found the language removed from the item; nothing was written.
+    LanguageRemoved,
 }
 
 /// An existing download with the same id is left alone, with its plan and state.
@@ -81,13 +83,15 @@ fn error_json(snapshot: &DurableDownloadSnapshot) -> Result<Option<String>, Core
 
 impl LibraryStore {
     /// Completes an audio language download: adds its file to an item already in the
-    /// Library and marks the download completed, in one transaction.
+    /// Library and marks the download completed, in one transaction. A repair
+    /// (`replace_only`) adds nothing the item no longer stores.
     pub(crate) fn attach_asset_completed_if_unchanged(
         &self,
         item_id: &str,
         asset: &LocalAsset,
         previous: &DurableDownloadSnapshot,
         completed: &DurableDownloadSnapshot,
+        replace_only: bool,
     ) -> Result<AttachOutcome, CoreError> {
         if previous.job_id != completed.job_id
             || previous.state != DownloadState::Verifying
@@ -140,12 +144,15 @@ impl LibraryStore {
             // Dropping the transaction rolls the queue row back to Verifying.
             return Ok(AttachOutcome::ItemMissing);
         }
-        transaction
+        let replaced = transaction
             .execute(
                 "DELETE FROM assets WHERE item_id=?1 AND asset_id=?2",
                 params![item_id, asset.asset_id],
             )
             .map_err(db_error)?;
+        if replace_only && replaced == 0 {
+            return Ok(AttachOutcome::LanguageRemoved);
+        }
         insert_asset(&transaction, item_id, asset)?;
         transaction
             .execute(

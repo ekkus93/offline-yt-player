@@ -1,5 +1,6 @@
 //! Adding an audio language to a video that is already in the Library (ADR 0008).
 
+use crate::audio_inventory::{FfiAudioFileState, audio_file_state};
 use crate::{
     Compatibility, CoreError, DownloadPlan, DownloadState, DurableDownloadWorkItem,
     DurableDownloadWorkStore, ErrorKind, LibraryItem, LibraryStore, LocalAsset, MediaKind,
@@ -13,6 +14,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(test)]
 mod tests;
 
+/// Marks the plan of a repair. The worker attaches its file only while the item still
+/// stores the language, so a removal cannot be undone by a download already queued.
+pub(crate) const REPAIR_CHOICE_ID: &str = "audio-language-repair";
+const ADD_CHOICE_ID: &str = "audio-language";
+
 /// Queues the download of one extra language and returns its job id, or `None` when a
 /// concurrent change to the same download won and nothing was queued.
 ///
@@ -24,6 +30,61 @@ pub(crate) fn add_audio_language(
     track_id: &str,
     select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
 ) -> Result<Option<String>, CoreError> {
+    let item = completed_item(library, item_id)?;
+    let original = original_audio_beside(&item, track_id)?;
+    if stored_language(&item, track_id).is_some() {
+        return Err(refusal(
+            ErrorKind::InvalidInput,
+            "this video already has that audio language",
+        ));
+    }
+    queue_download(
+        library,
+        database_path,
+        &item,
+        original,
+        track_id,
+        None,
+        select,
+    )
+}
+
+/// Queues a fresh download of a stored language whose file is confirmed missing or
+/// damaged. A language that is not stored but has an earlier download is added again, so
+/// one call covers every retry of a language. Returns as `add_audio_language` does.
+pub(crate) fn repair_audio_language(
+    library: &LibraryStore,
+    database_path: &Path,
+    library_root: &Path,
+    item_id: &str,
+    track_id: &str,
+    select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
+) -> Result<Option<String>, CoreError> {
+    let item = completed_item(library, item_id)?;
+    let original = original_audio_beside(&item, track_id)?;
+    let stored = stored_language(&item, track_id);
+    match stored {
+        Some(asset) => require_repairable(library_root, &item, asset)?,
+        None if earlier_downloads(library, item_id, track_id)?.is_empty() => {
+            return Err(refusal(
+                ErrorKind::MissingAsset,
+                "Audio language was not found",
+            ));
+        }
+        None => {}
+    }
+    queue_download(
+        library,
+        database_path,
+        &item,
+        original,
+        track_id,
+        stored.map(|asset| (asset, library_root)),
+        select,
+    )
+}
+
+fn completed_item(library: &LibraryStore, item_id: &str) -> Result<LibraryItem, CoreError> {
     let item = library
         .get(item_id)?
         .ok_or_else(|| refusal(ErrorKind::MissingAsset, "Library item was not found"))?;
@@ -33,7 +94,55 @@ pub(crate) fn add_audio_language(
             "audio languages can only be added to a completed item",
         ));
     }
-    let original = original_audio_for_new_language(&item, track_id)?;
+    Ok(item)
+}
+
+fn stored_language<'a>(item: &'a LibraryItem, track_id: &str) -> Option<&'a LocalAsset> {
+    item.assets.iter().find(|asset| {
+        crate::local_audio_track_identity(asset)
+            .is_some_and(|identity| identity.track_id == track_id)
+    })
+}
+
+fn require_repairable(
+    library_root: &Path,
+    item: &LibraryItem,
+    asset: &LocalAsset,
+) -> Result<(), CoreError> {
+    match audio_file_state(library_root, item, asset) {
+        FfiAudioFileState::Missing | FfiAudioFileState::Damaged => Ok(()),
+        FfiAudioFileState::Present | FfiAudioFileState::NotSaved => Err(refusal(
+            ErrorKind::InvalidInput,
+            "this audio language is already saved",
+        )),
+        FfiAudioFileState::Inaccessible => Err(CoreError::new(
+            ErrorKind::Persistence,
+            "this audio file cannot be checked right now",
+            true,
+        )),
+        FfiAudioFileState::UnsafePath => Err(unsafe_path()),
+    }
+}
+
+fn unsafe_path() -> CoreError {
+    refusal(
+        ErrorKind::InvalidInput,
+        "this audio language has an unsafe file path and cannot be repaired",
+    )
+}
+
+/// Resolves the source for fresh links and queues the one audio file. `repair` names the
+/// stored file that the download replaces.
+fn queue_download(
+    library: &LibraryStore,
+    database_path: &Path,
+    item: &LibraryItem,
+    original: &LocalAsset,
+    track_id: &str,
+    repair: Option<(&LocalAsset, &Path)>,
+    select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
+) -> Result<Option<String>, CoreError> {
+    let item_id = item.item_id.as_str();
     // Refuse what is already in Downloads before spending a network request on it.
     let earlier = earlier_downloads(library, item_id, track_id)?;
 
@@ -60,15 +169,35 @@ pub(crate) fn add_audio_language(
         .to_string_lossy()
         .into_owned();
     crate::security::validate_relative_library_path(&asset.relative_path)?;
+    if let Some((stored, library_root)) = repair {
+        // The same track must fill the same record, whatever the source calls it now.
+        if crate::extra_audio_identity(asset.kind, &asset.asset_id)
+            .is_none_or(|identity| identity.track_id != track_id)
+        {
+            return Err(source_did_not_describe());
+        }
+        asset.asset_id.clone_from(&stored.asset_id);
+        if Path::new(&stored.relative_path).extension()
+            == Path::new(&asset.relative_path).extension()
+        {
+            asset.relative_path.clone_from(&stored.relative_path);
+        }
+        // Resolving takes a while: the file may have come back meanwhile.
+        require_repairable(library_root, item, stored)?;
+        let target = LocalAsset {
+            relative_path: asset.relative_path.clone(),
+            ..stored.clone()
+        };
+        if audio_file_state(library_root, item, &target) == FfiAudioFileState::UnsafePath {
+            return Err(unsafe_path());
+        }
+    }
 
     let job_id = crate::audio_language_job_id(item_id, &asset.asset_id);
     let is_its_own_job = crate::parse_audio_language_job_id(&job_id)
         .is_some_and(|job| job.item_id == item_id && job.track_id == track_id);
     if !is_its_own_job || asset.kind != MediaKind::Audio || asset.audio_label.is_none() {
-        return Err(refusal(
-            ErrorKind::SourceChanged,
-            "source did not describe the audio language",
-        ));
+        return Err(source_did_not_describe());
     }
     crate::ffi_download_worker::validate_url_job_asset_ownership(
         &job_id,
@@ -82,7 +211,12 @@ pub(crate) fn add_audio_language(
             title: item.display_title.clone(),
             duration_ms: item.duration_ms,
             quality: QualityChoice {
-                choice_id: "audio-language".into(),
+                choice_id: if repair.is_some() {
+                    REPAIR_CHOICE_ID
+                } else {
+                    ADD_CHOICE_ID
+                }
+                .into(),
                 label: item.quality_label.clone(),
                 estimated_bytes: asset.expected_bytes,
                 video_height: None,
@@ -100,12 +234,24 @@ pub(crate) fn add_audio_language(
             return Ok(None);
         }
     }
-    let queued = DurableDownloadWorkStore::open(database_path)?.enqueue_if_absent(&work)?;
+    // Checked inside the enqueue: a video or language removed meanwhile stays removed.
+    let queued = DurableDownloadWorkStore::open(database_path)?.enqueue_language_if_stored(
+        &work,
+        item_id,
+        repair.map(|(stored, _)| stored.asset_id.as_str()),
+    )?;
     Ok(queued.then_some(job_id))
 }
 
-/// The item's original audio file, after checking that `track_id` can be added beside it.
-fn original_audio_for_new_language<'a>(
+fn source_did_not_describe() -> CoreError {
+    refusal(
+        ErrorKind::SourceChanged,
+        "source did not describe the audio language",
+    )
+}
+
+/// The item's original audio file, after checking that `track_id` is not the original.
+fn original_audio_beside<'a>(
     item: &'a LibraryItem,
     track_id: &str,
 ) -> Result<&'a LocalAsset, CoreError> {
@@ -130,16 +276,6 @@ fn original_audio_for_new_language<'a>(
         return Err(refusal(
             ErrorKind::InvalidInput,
             "The original audio is already part of this video",
-        ));
-    }
-    let present = item.assets.iter().any(|asset| {
-        crate::local_audio_track_identity(asset)
-            .is_some_and(|identity| identity.track_id == track_id)
-    });
-    if present {
-        return Err(refusal(
-            ErrorKind::InvalidInput,
-            "this video already has that audio language",
         ));
     }
     Ok(original)

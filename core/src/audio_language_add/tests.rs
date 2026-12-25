@@ -17,12 +17,20 @@ use tiny_http::{Response, Server};
 const ITEM: &str = "https://fixture.invalid/watch/dubbed";
 const BODY: &[u8] = b"added audio language fixture ";
 
+mod repair;
+
+/// Every path the fixture server was asked for.
+type Requests = Arc<std::sync::Mutex<Vec<String>>>;
+
 /// Any path with `expired` in it answers 403, as an expired media link does.
-fn serve() -> String {
+fn serve() -> (String, Requests) {
     let server = Server::http("127.0.0.1:0").unwrap();
     let address = format!("http://{}", server.server_addr());
+    let requests = Requests::default();
+    let seen = Arc::clone(&requests);
     thread::spawn(move || {
         for request in server.incoming_requests() {
+            seen.lock().unwrap().push(request.url().to_owned());
             let _ = if request.url().contains("expired") {
                 request.respond(Response::empty(403))
             } else {
@@ -30,7 +38,7 @@ fn serve() -> String {
             };
         }
     });
-    address
+    (address, requests)
 }
 
 /// Offers French and German, each with whatever link prefix the test set.
@@ -134,6 +142,7 @@ struct Setup {
     library: LibraryStore,
     worker: Arc<FfiDownloadWorkerService>,
     server: String,
+    requests: Requests,
 }
 
 impl Setup {
@@ -215,7 +224,7 @@ fn planned(server: &str, asset_id: &str, kind: MediaKind, file: &str) -> Downloa
 /// An item downloaded the ordinary way: its video, and its original audio unless the
 /// audio is inside the video file.
 fn library_with(separate_audio: bool) -> Setup {
-    let server = serve();
+    let (server, requests) = serve();
     let dir = tempfile::tempdir().unwrap();
     let database = dir.path().join("library.sqlite3");
     let library = LibraryStore::open(&database).unwrap();
@@ -255,6 +264,7 @@ fn library_with(separate_audio: bool) -> Setup {
         library,
         worker,
         server,
+        requests,
     }
 }
 

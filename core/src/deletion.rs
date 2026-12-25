@@ -144,6 +144,11 @@ pub fn delete_library_item_audio_language(
     for asset in targets {
         store.delete_asset(item_id, &asset.asset_id)?;
     }
+    crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
+        store,
+        library_root,
+        item_id,
+    );
     Ok(())
 }
 
@@ -274,7 +279,7 @@ fn asset_file_paths(library_root: &Path, relative_path: &str) -> [PathBuf; 3] {
     [asset_path, partial_path, resume_path]
 }
 
-fn owned_item_directory(item_id: &str) -> Result<PathBuf, CoreError> {
+pub(crate) fn owned_item_directory(item_id: &str) -> Result<PathBuf, CoreError> {
     if crate::security::validate_http_url(item_id).is_ok() {
         // The durable URL job ID owns a hashed namespace, not the media ID.
         let digest = Sha256::digest(item_id.as_bytes());

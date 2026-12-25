@@ -124,6 +124,33 @@ fn recover_orphaned_staged_job_if_absent(
     })
 }
 
+/// Drops the "requires asset recovery" record of an item whose files are all back or whose
+/// broken record was removed. Best effort: the next startup reports it again if it is still
+/// true, and only a record that nothing has acted on is touched.
+pub(crate) fn discard_asset_recovery_record_if_healthy(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+) {
+    let Ok(Some(item)) = store.get(item_id) else {
+        return;
+    };
+    let healthy = crate::validate_library_item_assets(
+        library_root,
+        &item,
+        crate::AssetValidationDepth::Cheap,
+    )
+    .is_ok_and(|checks| {
+        checks
+            .iter()
+            .all(|check| check.health == crate::AssetHealth::Healthy)
+    });
+    if healthy {
+        let _ = store
+            .discard_download_records_if_state(&format!("repair:{item_id}"), DownloadState::Failed);
+    }
+}
+
 fn reconcile_metadata_file_mismatches(
     store: &LibraryStore,
     library_root: &Path,
@@ -133,7 +160,11 @@ fn reconcile_metadata_file_mismatches(
         if !item.completed {
             continue;
         }
-        if let Err(error) = store.validate_item_assets(library_root, &item.item_id) {
+        let checked = store.validate_item_assets(library_root, &item.item_id);
+        if checked.is_ok() {
+            discard_asset_recovery_record_if_healthy(store, library_root, &item.item_id);
+        }
+        if let Err(error) = checked {
             if matches!(
                 error.kind,
                 ErrorKind::MissingAsset | ErrorKind::CorruptAsset

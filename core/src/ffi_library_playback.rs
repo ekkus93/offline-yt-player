@@ -63,6 +63,7 @@ pub enum FfiLibraryPlaybackServiceOpenError {
 #[derive(Debug, uniffi::Object)]
 pub struct FfiLibraryPlaybackService {
     library: LibraryStore,
+    database_path: std::path::PathBuf,
 }
 
 #[uniffi::export]
@@ -70,10 +71,39 @@ impl FfiLibraryPlaybackService {
     #[uniffi::constructor]
     pub fn open(database_path: String) -> Result<Arc<Self>, FfiLibraryPlaybackServiceOpenError> {
         LibraryStore::open(&database_path)
-            .map(|library| Arc::new(Self { library }))
+            .map(|library| {
+                Arc::new(Self {
+                    library,
+                    database_path: database_path.into(),
+                })
+            })
             .map_err(|error| FfiLibraryPlaybackServiceOpenError::Persistence {
                 details: error.message,
             })
+    }
+
+    /// What every item stores of its extra audio languages and the state of each file,
+    /// including the ones `library_playback_assets` cannot offer for playback. Needs no
+    /// network. A track listed by `library_playback_assets` is only safe to play while its
+    /// state here is `Present`.
+    pub fn library_audio_inventory(
+        &self,
+        library_root: String,
+    ) -> crate::FfiLibraryAudioInventoryResult {
+        match crate::audio_inventory::library_audio_inventory(
+            &self.library,
+            &self.database_path,
+            std::path::Path::new(&library_root),
+        ) {
+            Ok(items) => crate::FfiLibraryAudioInventoryResult {
+                items,
+                error_message: None,
+            },
+            Err(error) => crate::FfiLibraryAudioInventoryResult {
+                items: Vec::new(),
+                error_message: Some(crate::security::redact_sensitive(&error.message)),
+            },
+        }
     }
 
     pub fn library_playback_assets(&self) -> FfiLibraryPlaybackAssetsResult {

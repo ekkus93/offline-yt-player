@@ -426,6 +426,25 @@ impl LibraryStore {
                 item_id,
                 &identity.track_id,
             )?;
+            // A repair queued since the removal read the queue goes with the record.
+            let job_id = crate::audio_language_job_id(item_id, asset_id);
+            let running = [
+                DownloadState::Resolving,
+                DownloadState::Downloading,
+                DownloadState::Verifying,
+            ]
+            .map(|state| serde_json::to_string(&state).map_err(json_error));
+            let [resolving, downloading, verifying] = running;
+            let dropped = transaction
+                .execute(
+                    "DELETE FROM download_jobs
+                     WHERE job_id=?1 AND state_json NOT IN (?2, ?3, ?4)",
+                    params![job_id, resolving?, downloading?, verifying?],
+                )
+                .map_err(db_error)?;
+            if dropped > 0 {
+                snapshots::delete_job_side_records(&transaction, &job_id)?;
+            }
         }
         transaction.commit().map_err(db_error)
     }

@@ -367,6 +367,7 @@ impl DownloadWorker {
         }
         // A download of one audio language for an item that is already in the Library.
         let language_job = crate::parse_audio_language_job_id(&item.job_id);
+        let is_repair = item.plan.quality.choice_id == crate::audio_language_add::REPAIR_CHOICE_ID;
         if let Some(job) = &language_job {
             let owns_its_file = matches!(
                 item.plan.assets.as_slice(),
@@ -379,12 +380,15 @@ impl DownloadWorker {
                     false,
                 ));
             }
-            if !self
+            let Some(parent) = self
                 .library
                 .get(&job.item_id)?
-                .is_some_and(|parent| parent.completed)
-            {
+                .filter(|parent| parent.completed)
+            else {
                 return Err(audio_language_item_missing());
+            };
+            if is_repair && !parent.assets.iter().any(|a| a.asset_id == job.asset_id) {
+                return Err(audio_language_removed());
             }
         }
         // In a full download an extra audio language is optional: its failure must not
@@ -633,13 +637,45 @@ impl DownloadWorker {
                 let asset = assets.first().ok_or_else(|| {
                     CoreError::new(ErrorKind::Internal, "audio language file missing", false)
                 })?;
+                // A repair may move the file; the one it replaces must not be left over.
+                let replaced = self.library.get(&job.item_id)?.and_then(|parent| {
+                    parent
+                        .assets
+                        .into_iter()
+                        .find(|a| a.asset_id == job.asset_id)
+                        .map(|a| a.relative_path)
+                        .filter(|path| *path != asset.relative_path)
+                });
                 match self.library.attach_asset_completed_if_unchanged(
                     &job.item_id,
                     asset,
                     &previous_verifying,
                     snapshot,
+                    is_repair,
                 )? {
-                    crate::AttachOutcome::Attached => true,
+                    crate::AttachOutcome::Attached => {
+                        if let Some(path) = replaced {
+                            let _ = crate::deletion::delete_language_download_files(
+                                &self.library_root,
+                                &job.item_id,
+                                &[path],
+                            );
+                        }
+                        crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
+                            &self.library,
+                            &self.library_root,
+                            &job.item_id,
+                        );
+                        true
+                    }
+                    crate::AttachOutcome::LanguageRemoved => {
+                        let _ = crate::deletion::delete_language_download_files(
+                            &self.library_root,
+                            &job.item_id,
+                            std::slice::from_ref(&asset.relative_path),
+                        );
+                        return Err(audio_language_removed());
+                    }
                     crate::AttachOutcome::Superseded => false,
                     crate::AttachOutcome::ItemMissing => {
                         // The video was removed while its language downloaded.
@@ -765,6 +801,14 @@ fn transition_snapshot(
     machine.transition(next)?;
     snapshot.state = machine.state();
     Ok(())
+}
+
+fn audio_language_removed() -> CoreError {
+    CoreError::new(
+        ErrorKind::MissingAsset,
+        "This audio language was removed from the video",
+        false,
+    )
 }
 
 fn audio_language_item_missing() -> CoreError {

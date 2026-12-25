@@ -3,6 +3,7 @@
 //! Android-specific presentation, lifecycle, notifications, and playback stay outside this crate.
 
 pub mod asset_validation;
+mod audio_inventory;
 mod audio_language_add;
 pub mod audio_tracks;
 pub mod concurrency;
@@ -62,6 +63,10 @@ mod worker_cancel_tests;
 mod youtube_source_fixture_tests;
 
 pub use asset_validation::*;
+pub use audio_inventory::{
+    FfiAudioFileState, FfiAudioInventoryTrack, FfiLibraryAudioInventory,
+    FfiLibraryAudioInventoryResult,
+};
 pub use audio_tracks::*;
 pub use concurrency::*;
 pub use deletion::*;
