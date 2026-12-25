@@ -163,7 +163,7 @@ internal fun ColumnScope.ProgramRecoveryStatus(state: RecoveryUiState, diagnosti
     if (largest && otherOptions) {
         BackHandler { otherOptions = false }
         RecoveryBody(scrolls = true) {
-            ProgramScrimIconButton(painterResource(R.drawable.ic_arrow_back), "Back", { otherOptions = false })
+            SettingsBackButton { otherOptions = false }
             SettingsMessageTitle("Other options", 24, Modifier.padding(top = 12.dp, bottom = 16.dp))
             otherButtons()
         }

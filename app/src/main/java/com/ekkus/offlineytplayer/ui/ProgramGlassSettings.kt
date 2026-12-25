@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -243,7 +245,7 @@ internal fun <T> SettingsChoiceGroup(
             val style = MaterialTheme.typography.labelLarge
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // The label, its check mark and gap, and the segment's padding.
-                val extra = with(LocalDensity.current) { 30.dp.roundToPx() }
+                val extra = with(LocalDensity.current) { 22.dp.roundToPx() }
                 val widest = options.maxOf { measurer.measure(optionLabel(it), style, maxLines = 1).size.width } + extra
                 val spacing = with(LocalDensity.current) { 4.dp.roundToPx() }
                 val columns = settingsChoiceColumns(widest, options.size, constraints.maxWidth, spacing)
@@ -286,7 +288,7 @@ private fun SettingsChoice(
             .heightIn(min = 48.dp)
             .settingsGlass(tone, shape, interaction)
             .selectable(selected, interaction, indication = null, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = if (radio) 14.dp else 4.dp, vertical = 8.dp),
+            .padding(horizontal = if (radio) 14.dp else 2.dp, vertical = 8.dp),
         horizontalArrangement = if (radio) Arrangement.spacedBy(12.dp) else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -298,8 +300,8 @@ private fun SettingsChoice(
                 colors = RadioButtonDefaults.colors(selectedColor = content, unselectedColor = content),
             )
         } else if (selected) {
-            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
+            Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = content, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(2.dp))
         }
         Text(
             text,
@@ -392,11 +394,36 @@ private fun SettingsSwitchMark(checked: Boolean) {
     }
 }
 
+/**
+ * The round Back button on a plain ground: the dark disc in the dark theme, and in the light theme
+ * the white quiet face the light mockups use away from artwork.
+ */
+@Composable
+internal fun SettingsBackButton(onBack: () -> Unit) {
+    val icon = painterResource(R.drawable.ic_arrow_back)
+    if (!isLightGround()) {
+        ProgramScrimIconButton(icon, "Back", onBack)
+        return
+    }
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.85f))
+            .border(1.dp, ink.copy(alpha = 0.12f), CircleShape)
+            .clickable(role = Role.Button, onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = "Back", tint = ink, modifier = Modifier.size(22.dp))
+    }
+}
+
 /** The round Back button and the page's name under it. */
 @Composable
 internal fun SettingsPageHeader(title: String, onBack: () -> Unit, subtitle: String? = null) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-        ProgramScrimIconButton(painterResource(R.drawable.ic_arrow_back), "Back", onBack)
+        SettingsBackButton(onBack)
         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 14.dp)) {
             ProgramScreenTitle(title)
             if (subtitle != null) {

@@ -99,7 +99,7 @@ internal fun SettingsHub(padding: PaddingValues, onOpen: (SettingsSection) -> Un
                 SettingsHubRow(
                     section,
                     settingsSectionSummary(section, short = largest),
-                    showIcon = !largest,
+                    showIcon = !isLargeText(),
                     shape = settingsJoinedShape(index, SettingsSection.entries.size),
                 ) { onOpen(section) }
             }
@@ -214,7 +214,7 @@ private fun SettingsChoicesPage(title: String, onBack: () -> Unit, content: @Com
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLargeText()) 14.dp else 22.dp),
         ) { content() }
     }
 }
@@ -369,7 +369,7 @@ internal fun StorageSettingsPage(operations: ManagedStorageOperations? = null, o
         val cleanIncomplete: @Composable (Modifier) -> Unit = { modifier ->
             SettingsGlassButton("Clean incomplete", { pendingCleanup = ManagedCleanup.Incomplete }, modifier, enabled = canAct)
         }
-        if (large) {
+        if (largest) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 clearCache(Modifier.fillMaxWidth())
                 cleanIncomplete(Modifier.fillMaxWidth())
@@ -480,7 +480,7 @@ private fun StorageSizes(summary: ManagedStorageSummary, compact: Boolean) {
         )
         rows.forEachIndexed { index, (label, bytes) ->
             if (index > 0) SettingsPanelRule()
-            StorageSizeRow(label, DisplayFormat.bytes(bytes), height = if (compact) 46 else 52)
+            StorageSizeRow(label, DisplayFormat.bytes(bytes), height = if (isLargeText()) 44 else if (compact) 46 else 52)
         }
     }
 }
