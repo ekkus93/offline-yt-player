@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -62,7 +63,10 @@ private fun loadFacts(gateway: AppLibraryDetailsGateway?, row: LibraryRowModel):
     }
 
 /** A list row and its distance from the start of the list's content when it was tapped. */
-private data class HeldRow(val id: String, val index: Int, val offset: Int)
+private class HeldRow(val id: String, val index: Int, val offset: Int) {
+    /** The list's position once the tap was laid out: its first item and the offset into it. */
+    var placed: Pair<Int, Int>? = null
+}
 
 /** The Library's videos, each opening in place to show its source and files. */
 @Composable
@@ -77,8 +81,14 @@ internal fun SettingsDiagnosticsPage(
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    // The row just tapped and where it was, until its details have loaded or the list is dragged.
+    // The row just tapped and where it was, until its details have loaded or the list is scrolled.
     var held by remember { mutableStateOf<HeldRow?>(null) }
+    fun position() = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+    LaunchedEffect(held) {
+        val row = held ?: return@LaunchedEffect
+        withFrameNanos {}
+        row.placed = position()
+    }
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) held = null }
     }
@@ -122,7 +132,9 @@ internal fun SettingsDiagnosticsPage(
                     detailsGatewayProvider = detailsGatewayProvider,
                     onLoaded = {
                         held?.takeIf { it.id == row.id }?.let {
-                            hold(it)
+                            // Accessibility services scroll without a drag, so a list that has
+                            // moved since the tap stays where it is.
+                            if (it.placed == null || it.placed == position()) hold(it)
                             held = null
                         }
                     },

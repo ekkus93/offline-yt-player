@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,6 +24,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -215,7 +219,7 @@ class DiagnosticsPageInstrumentedTest {
     @Test
     fun aRowNearTheEndReturnsToItsPlaceOnceItsDetailsHaveLoaded() {
         val gate = CountDownLatch(1)
-        openSmallDiagnostics(videos = 20, heldId = "video-18", gate = gate)
+        openSmallDiagnostics(videos = 20, gates = mapOf("video-18" to gate))
         openVideo(17)
         val top = putRowJustBelowTheListTop(18)
 
@@ -247,6 +251,171 @@ class DiagnosticsPageInstrumentedTest {
         // The closed row is now far down; bring it in before reading its state.
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         row(3).assert(isState("Collapsed"))
+    }
+
+    @Test
+    fun aTouchDragWhileLoadingIsKeptWhenTheDetailsArrive() =
+        assertScrollIsKept { dragList((-ScrollDp).dp) }
+
+    /** Accessibility services scroll through semantics, which is not a drag. */
+    @Test
+    fun aSemanticsScrollByWhileLoadingIsKeptWhenTheDetailsArrive() =
+        assertScrollIsKept { scrollListBy(ScrollDp.dp) }
+
+    @Test
+    fun aSemanticsScrollToIndexWhileLoadingIsKeptWhenTheDetailsArrive() =
+        assertScrollIsKept { compose.onNode(hasScrollToIndexAction()).performScrollToIndex(HeldVideo - 1) }
+
+    @Test
+    fun detailsArrivingDuringAFlingDoNotStopIt() {
+        val gate = openHeldVideo()
+        val tapped = rowTop(HeldVideo)
+        compose.mainClock.autoAdvance = false
+
+        compose.onNode(hasScrollToIndexAction()).performTouchInput {
+            swipe(center, center + Offset(0f, FlingDp.dp.toPx()), durationMillis = 200)
+        }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        val arrival = releaseMidScroll(gate)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertTrue("the fling had already ended", rowTop(HeldVideo) > arrival)
+        assertTrue("the list went back to the tapped row", arrival > tapped)
+        assertFactsUnderRow(HeldVideo)
+    }
+
+    @Test
+    fun detailsArrivingDuringASemanticsScrollDoNotStopIt() {
+        val gate = openHeldVideo()
+        val tapped = rowTop(HeldVideo)
+        val distance = with(compose.density) { ScrollDp.dp.toPx() }
+        compose.mainClock.autoAdvance = false
+
+        scrollListBy(ScrollDp.dp)
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        val arrival = releaseMidScroll(gate)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertTrue("the scroll had already ended", arrival > rowTop(HeldVideo))
+        assertEquals(tapped - distance, rowTop(HeldVideo), 2f)
+        assertFactsUnderRow(HeldVideo)
+    }
+
+    @Test
+    fun theLaterTapWinsWhenTheEarlierDetailsArriveFirst() = assertLaterTapWins(earlierFirst = true)
+
+    @Test
+    fun theLaterTapWinsWhenTheEarlierDetailsArriveLast() = assertLaterTapWins(earlierFirst = false)
+
+    /** Opens a video whose details are held, partway down a long list. */
+    private fun openHeldVideo(gates: Map<String, CountDownLatch> = emptyMap()): CountDownLatch {
+        val gate = CountDownLatch(1)
+        openSmallDiagnostics(videos = 20, gates = gates + ("video-$HeldVideo" to gate))
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(HeldVideo - 3)
+        row(HeldVideo).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Loading details…").assertExists()
+        return gate
+    }
+
+    private fun assertScrollIsKept(scroll: () -> Unit) {
+        val gate = openHeldVideo()
+        val tapped = viewport()
+
+        scroll()
+        compose.waitForIdle()
+        val scrolled = viewport()
+        assertTrue("the list did not scroll", tapped != scrolled)
+        compose.onNodeWithText("Loading details…").assertExists()
+        gate.countDown()
+        awaitFacts(HeldVideo)
+
+        assertViewport(scrolled)
+        row(HeldVideo).assert(isState("Expanded"))
+        assertFactsUnderRow(HeldVideo)
+    }
+
+    private fun assertLaterTapWins(earlierFirst: Boolean) {
+        val later = HeldVideo + 1
+        val laterGate = CountDownLatch(1)
+        val earlierGate = openHeldVideo(mapOf("video-$later" to laterGate))
+        scrollListBy(ScrollDp.dp)
+        compose.waitForIdle()
+        val top = rowTop(later)
+
+        row(later).performClick()
+        compose.waitForIdle()
+        assertTitleAt(later, top)
+        val order = listOf(earlierGate, laterGate).let { if (earlierFirst) it else it.reversed() }
+        order.forEach {
+            it.countDown()
+            Thread.sleep(ResponseMillis)
+            compose.waitForIdle()
+        }
+        awaitFacts(later)
+
+        assertTitleAt(later, top)
+        row(later).assert(isState("Expanded"))
+        assertFactsUnderRow(later)
+        compose.onNodeWithText("fixture / video-$HeldVideo", substring = true).assertDoesNotExist()
+    }
+
+    /** Lets the response in while the list is still moving. Returns the held row's top then. */
+    private fun releaseMidScroll(gate: CountDownLatch): Float {
+        compose.onNodeWithText("Loading details…").assertExists()
+        gate.countDown()
+        Thread.sleep(ResponseMillis)
+        var frames = 0
+        while (compose.onAllNodes(hasText("fixture / video-$HeldVideo", substring = true)).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the details did not arrive", ++frames < 10)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        return rowTop(HeldVideo)
+    }
+
+    private fun dragList(by: Dp) {
+        compose.onNode(hasScrollToIndexAction()).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, by.toPx() / 10)) }
+            // Resting before lifting leaves no velocity, so there is no fling.
+            advanceEventTime(500)
+            moveBy(Offset.Zero)
+            up()
+        }
+    }
+
+    private fun scrollListBy(distance: Dp) {
+        val pixels = with(compose.density) { distance.toPx() }
+        compose.onNode(hasScrollToIndexAction())
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
+    }
+
+    private fun rowTop(number: Int): Float = row(number).fetchSemanticsNode().positionInRoot.y
+
+    /** The first row title showing in the list and where it is. */
+    private fun viewport(): Pair<String, Float> {
+        val listTop = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.top
+        return compose.onAllNodes(hasText("Video number ", substring = true)).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced && it.positionInRoot.y + it.size.height > listTop }
+            .minBy { it.positionInRoot.y }
+            .let { node -> node.config[SemanticsProperties.Text].first().text to node.positionInRoot.y }
+    }
+
+    private fun assertViewport(expected: Pair<String, Float>) {
+        val actual = viewport()
+        assertEquals("first visible row", expected.first, actual.first)
+        assertEquals("offset of ${expected.first}", expected.second, actual.second, 2f)
+    }
+
+    private fun assertFactsUnderRow(number: Int) {
+        val title = row(number).fetchSemanticsNode()
+        val facts = compose.onNodeWithText("fixture / video-$number", substring = true).fetchSemanticsNode()
+        assertTrue("details are above their row", facts.positionInRoot.y >= title.positionInRoot.y + title.size.height)
+        val next = compose.onAllNodes(hasText("Video number ${number + 1}")).fetchSemanticsNodes()
+            .firstOrNull { it.layoutInfo.isPlaced }
+        if (next != null) assertTrue("details are below the next row", facts.positionInRoot.y < next.positionInRoot.y)
     }
 
     private fun assertNextRowStaysPut(videos: Int, open: Int) {
@@ -299,11 +468,11 @@ class DiagnosticsPageInstrumentedTest {
     }
 
     /** A 320 x 640 dp screen, whatever the device, with every video's details readable. */
-    private fun openSmallDiagnostics(videos: Int, heldId: String? = null, gate: CountDownLatch? = null) {
+    private fun openSmallDiagnostics(videos: Int, gates: Map<String, CountDownLatch> = emptyMap()) {
         val rows = (1..videos).map { LibraryRowModel("video-$it", "Video number $it", "720p") }
         val details = object : AppLibraryDetailsGateway {
             override fun getDetails(itemId: String): CoreGatewayResult<CoreLibraryDetails?> {
-                if (itemId == heldId) check(requireNotNull(gate).await(10, TimeUnit.SECONDS))
+                gates[itemId]?.let { check(it.await(30, TimeUnit.SECONDS)) }
                 return CoreGatewayResult(tutorialDetails.copy(itemId = itemId, mediaId = itemId), null)
             }
 
@@ -363,6 +532,10 @@ class DiagnosticsPageInstrumentedTest {
 
     private companion object {
         const val RowGapPx = 8f
+        const val HeldVideo = 8
+        const val ScrollDp = 80
+        const val FlingDp = 50
+        const val ResponseMillis = 200L
         const val Root = "/data/user/0/com.ekkus.offlineytplayer/files"
     }
 }
