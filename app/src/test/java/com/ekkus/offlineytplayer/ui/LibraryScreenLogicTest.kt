@@ -2,6 +2,9 @@ package com.ekkus.offlineytplayer.ui
 
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetailAsset
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetails
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
+import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.resilience.RecoveryUiAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,17 +87,56 @@ class LibraryScreenLogicTest {
         assertEquals(0, DownloadsScreenState.Failed("x").attentionCount())
     }
 
-    private fun details(durationMs: Long?, assets: Int, title: String = "Clip", quality: String = "720p") = CoreLibraryDetails(
-        itemId = "i", provider = "youtube", mediaId = "m", canonicalUrl = null, displayTitle = title,
-        durationMs = durationMs, qualityLabel = quality, completed = true, playbackPositionMs = 0, totalBytes = 42,
-        assets = List(assets) { CoreLibraryDetailAsset("a$it", "video", "p$it", 1, null, false) },
+    @Test
+    fun theFeaturedVideoIsTheOneToContinueElseTheFirstThatPlays() {
+        val unplayable = row("a", videoPath = null)
+        val fresh = row("b")
+        val partly = row("c", resume = 5_000, duration = 100_000)
+        assertNull(listOf(unplayable).featuredCandidate())
+        assertSame(fresh, listOf(unplayable, fresh).featuredCandidate())
+        assertSame(partly, listOf(unplayable, fresh, partly).featuredCandidate())
+    }
+
+    private fun details(provider: String = "youtube", assets: List<CoreLibraryDetailAsset> = emptyList()) = CoreLibraryDetails(
+        itemId = "i", provider = provider, mediaId = "m", canonicalUrl = null, displayTitle = "Clip",
+        durationMs = 42 * 60_000L, qualityLabel = "1080p", completed = true, playbackPositionMs = 0, totalBytes = 1_200_000_000,
+        assets = assets,
     )
 
     @Test
-    fun libraryDetailsSummaryHandlesUnknownNegativeDurationsAndPluralAssets() {
-        assertEquals("Clip · 720p · 1:05 · 42 bytes · 1 asset", libraryDetailsSummary(details(65_000, 1)))
-        assertEquals("Clip · 720p · 0:00 · 42 bytes · 0 assets", libraryDetailsSummary(details(-5_000, 0)))
-        assertEquals("Clip · 720p · Unknown duration · 42 bytes · 2 assets", libraryDetailsSummary(details(null, 2)))
-        assertEquals("Untitled video · Unknown quality · 0:01 · 42 bytes · 1 asset", libraryDetailsSummary(details(1_999, 1, title = " ", quality = "")))
+    fun detailsFactsLeaveOutQualityAndSourceUntilTheRepositoryAnswers() {
+        val item = row("i", duration = 42 * 60_000L)
+        assertEquals(listOf("Length" to "42 min"), libraryFacts(item, null))
+        assertEquals(
+            listOf("Length" to "42 min", "Quality" to "1080p", "Size on this phone" to "1.2 GB", "From" to "YouTube"),
+            libraryFacts(item, details()),
+        )
+    }
+
+    private val withLanguages = row("i").copy(
+        storedAudio = StoredAudioLanguages(
+            originalDisplayName = "Portuguese",
+            extraTracks = listOf(LocalExtraAudioTrack("en", "/data/en.m4a", "en", "English")),
+        ),
+    )
+
+    private val offered = listOf(
+        CoreSourceAudioTrack("pt", "pt", "Portuguese", true, null),
+        CoreSourceAudioTrack("en", "en", "English", false, 39_000_000),
+        CoreSourceAudioTrack("es", "es", "Spanish", false, 39_000_000),
+    )
+
+    @Test
+    fun audioRowsKeepTheOriginalThenStoredThenOfferedLanguages() {
+        val asset = CoreLibraryDetailAsset("audio:en:en", "audio", "en.m4a", 39_000_000, null, false)
+        val original = CoreLibraryDetailAsset("audio", "audio", "audio.m4a", 39_000_000, null, false)
+        val rows = libraryAudioRows(withLanguages, details(assets = listOf(original, asset)), offered)
+        assertEquals(listOf("Portuguese", "English", "Spanish"), rows.map { it.name })
+        assertEquals(listOf(true, true, false), rows.map { it.stored })
+        assertTrue(rows.first().original)
+        assertEquals("3 languages, 117 MB of audio", libraryAudioTotal(rows, setOf("en", "es")))
+        assertEquals("1 language, 39.0 MB of audio", libraryAudioTotal(rows, emptySet()))
+        assertNull(libraryAudioRemovalWarning(rows, setOf("en", "es")))
+        assertEquals("English is deleted from this phone.", libraryAudioRemovalWarning(rows, setOf("es")))
     }
 }

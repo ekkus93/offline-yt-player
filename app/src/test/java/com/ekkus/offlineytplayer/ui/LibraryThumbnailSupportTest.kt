@@ -58,13 +58,13 @@ class LibraryThumbnailSupportTest {
     @Test
     fun removeWarningNamesWhatIsDeleted() {
         assertEquals(
-            "\"v\" is deleted from this phone, freeing 1.2 GB. This cannot be undone.",
+            "The video is deleted from this phone, freeing 1.2 GB. This cannot be undone.",
             libraryRemoveWarning(playable()),
         )
         val full = playable(languages = twoLanguages)
             .copy(subtitleTracks = listOf(LocalSubtitleTrack("/data/s.vtt", "en", "en", "text/vtt")))
         assertEquals(
-            "\"v\" is deleted from this phone, with its 2 audio languages and its subtitles, freeing 1.2 GB. This cannot be undone.",
+            "The video, its 2 audio languages and its subtitles are deleted from this phone, freeing 1.2 GB. This cannot be undone.",
             libraryRemoveWarning(full),
         )
     }

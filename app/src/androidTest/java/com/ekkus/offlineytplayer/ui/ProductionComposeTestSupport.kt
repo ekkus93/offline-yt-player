@@ -17,10 +17,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 
 internal fun AppSettingsSnapshot.updated(mutator: AppSettingsMutation.() -> Unit): AppSettingsSnapshot =
     AppSettingsMutation(this).apply(mutator).build()
@@ -127,15 +125,19 @@ internal class RecordingLibraryMutationGateway : AppLibraryMutationGateway {
 
 }
 
-/** Library rows play on tap; the row's click action carries the "Play" label. */
+/** The Library's featured video has a button whose click action is labeled "Play". */
 internal fun hasLibraryPlayAction(): SemanticsMatcher =
-    SemanticsMatcher("Library row Play action") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Play" }
+    SemanticsMatcher("Library Play action") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Play" }
 
 internal fun SemanticsNodeInteractionsProvider.libraryPlay(index: Int = 0): SemanticsNodeInteraction =
     onAllNodes(hasLibraryPlayAction())[index]
 
-/** Opens the row's overflow menu and picks [action] ("Details", "Rename" or "Remove"). */
+/**
+ * Opens the video details of the [index]th Library item by tapping it, then presses [action]
+ * there ("Rename" or "Remove"; "Details" stops on the page).
+ */
 internal fun SemanticsNodeInteractionsProvider.libraryAction(action: String, index: Int = 0) {
-    onAllNodesWithContentDescription("More actions for", substring = true)[index].performScrollTo().performClick()
-    onNodeWithText(action).performClick()
+    onAllNodes(SemanticsMatcher("Library item") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Details" })[index]
+        .performClick()
+    if (action != "Details") onNodeWithText(action).performClick()
 }

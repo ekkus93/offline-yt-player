@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -46,7 +47,8 @@ class ProductionLibraryDetailsBehaviorTest {
         compose.waitUntil(timeoutMillis = 5_000) { details.requestedIds.isNotEmpty() }
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
-                compose.onNodeWithText("Fixture video · 720p · 0:42 · 1234 bytes · 1 asset").assertIsDisplayed()
+                compose.onNodeWithText("720p").assertIsDisplayed()
+                compose.onNodeWithText("Size on this phone").assertIsDisplayed()
             }.isSuccess
         }
         compose.runOnIdle { assertEquals(listOf("item-1"), details.requestedIds) }
@@ -111,20 +113,19 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
         compose.libraryAction("Details")
-        compose.waitUntil(5_000) {
-            runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
-        }
-        compose.libraryAction("Rename")
+        compose.waitUntil(5_000) { details.requestedIds.isNotEmpty() }
+        compose.onNodeWithText("Rename").performClick()
         compose.onNodeWithText("Save rename").performClick()
         compose.waitUntil(5_000) {
             runCatching {
                 compose.onNodeWithText("Renamed to Fixture video.").assertIsDisplayed()
-                compose.onNodeWithText("Library details").assertDoesNotExist()
             }.isSuccess
         }
         compose.runOnIdle {
             assertEquals(listOf("item-1"), mutations.renamedIds)
             assertEquals(listOf("Fixture video"), mutations.renamedTitles)
+            // The page reads the repository again, so it never shows pre-rename details.
+            assertEquals(listOf("item-1", "item-1"), details.requestedIds)
         }
     }
 
@@ -147,14 +148,12 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
         compose.libraryAction("Details")
-        compose.waitUntil(5_000) {
-            runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
-        }
-        compose.libraryAction("Remove")
+        compose.waitUntil(5_000) { details.requestedIds.isNotEmpty() }
+        compose.onNodeWithText("Remove").performClick()
         compose.onNodeWithText("Confirm remove").performClick()
         compose.waitUntil(5_000) {
             mutations.removedIds.contains("item-1") &&
-                runCatching { compose.onNodeWithText("Library details").assertDoesNotExist() }.isSuccess
+                runCatching { compose.onNodeWithText("Confirm remove").assertDoesNotExist() }.isSuccess
         }
         compose.runOnIdle {
             assertEquals(listOf("item-1"), mutations.removedIds)
@@ -199,7 +198,7 @@ class ProductionLibraryDetailsBehaviorTest {
             }.isSuccess
         }
         compose.onNodeWithText("Different private video").assertDoesNotExist()
-        compose.onNodeWithText("Library details").assertDoesNotExist()
+        compose.onNodeWithText("From").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf("item-1"), gateway.requestedIds) }
     }
 
@@ -221,7 +220,7 @@ class ProductionLibraryDetailsBehaviorTest {
                     canonicalUrl = null,
                     displayTitle = if (itemId == "item-1") "Stale gateway metadata" else "Current gateway metadata",
                     durationMs = 42_000,
-                    qualityLabel = "720p",
+                    qualityLabel = if (itemId == "item-1") "Stale quality" else "Current quality",
                     completed = true,
                     playbackPositionMs = 0,
                     totalBytes = 1_234,
@@ -251,15 +250,16 @@ class ProductionLibraryDetailsBehaviorTest {
         try {
             compose.libraryAction("Details", 0)
             assertTrue("First details call never started", firstStarted.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithContentDescription("Back to library").performClick()
             compose.libraryAction("Details", 1)
             compose.waitUntil(5_000) {
-                runCatching { compose.onNodeWithText("Current gateway metadata").assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Current quality").assertIsDisplayed() }.isSuccess
             }
             releaseFirst.countDown()
             assertTrue("First details call never returned", firstReturned.await(5, TimeUnit.SECONDS))
             compose.waitForIdle()
-            compose.onNodeWithText("Current gateway metadata").assertIsDisplayed()
-            compose.onNodeWithText("Stale gateway metadata").assertDoesNotExist()
+            compose.onNodeWithText("Current quality").assertIsDisplayed()
+            compose.onNodeWithText("Stale quality").assertDoesNotExist()
         } finally {
             releaseFirst.countDown()
         }
@@ -270,6 +270,7 @@ class ProductionLibraryDetailsBehaviorTest {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val returned = CountDownLatch(1)
+        val lookups = java.util.concurrent.atomic.AtomicInteger()
         val gateway = object : AppLibraryDetailsGateway {
             override fun getDetails(itemId: String): CoreGatewayResult<CoreLibraryDetails?> {
                 started.countDown()
@@ -283,7 +284,7 @@ class ProductionLibraryDetailsBehaviorTest {
                         canonicalUrl = null,
                         displayTitle = "Obsolete repository details",
                         durationMs = 42_000,
-                        qualityLabel = "720p",
+                        qualityLabel = if (lookups.incrementAndGet() == 1) "Obsolete quality" else "Fresh quality",
                         completed = true,
                         playbackPositionMs = 0,
                         totalBytes = 1_234,
@@ -320,15 +321,14 @@ class ProductionLibraryDetailsBehaviorTest {
             release.countDown()
             assertTrue("Old details lookup did not return", returned.await(5, TimeUnit.SECONDS))
             compose.waitForIdle()
-            compose.onNodeWithText("Obsolete repository details").assertDoesNotExist()
-            compose.onNodeWithText("Library details").assertDoesNotExist()
+            compose.onNodeWithText("Obsolete quality").assertDoesNotExist()
         } finally {
             release.countDown()
         }
     }
 
     @Test
-    fun libraryContentRefreshWithStableIdClearsExpandedDetails() {
+    fun libraryContentRefreshWithStableIdReloadsOpenDetails() {
         val gateway = RecordingLibraryDetailsGateway()
         var repository by mutableStateOf<LibraryScreenState>(
             LibraryScreenState.Ready(listOf(LibraryRowModel("item-1", "Fixture video", "720p"))),
@@ -344,16 +344,14 @@ class ProductionLibraryDetailsBehaviorTest {
             )
         }
         compose.libraryAction("Details")
-        compose.waitUntil(5_000) {
-            runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
-        }
+        compose.waitUntil(5_000) { gateway.requestedIds.isNotEmpty() }
         compose.runOnIdle {
             repository = LibraryScreenState.Ready(
                 listOf(LibraryRowModel("item-1", "Updated fixture video", "1080p")),
             )
         }
         compose.onNodeWithText("Updated fixture video").assertIsDisplayed()
-        compose.onNodeWithText("Library details").assertDoesNotExist()
+        compose.waitUntil(5_000) { gateway.requestedIds.size == 2 }
     }
 
     @Test
@@ -385,13 +383,12 @@ class ProductionLibraryDetailsBehaviorTest {
         try {
             compose.libraryAction("Details")
             assertTrue(requested.await(5, TimeUnit.SECONDS))
-            compose.libraryAction("Rename")
+            compose.onNodeWithText("Rename").performClick()
             compose.onNodeWithText("Cancel rename").assertIsDisplayed()
             compose.runOnIdle { repository = LibraryScreenState.Unavailable("Repository disconnected") }
             compose.onNodeWithText("Repository disconnected").assertIsDisplayed()
             compose.onNodeWithText("Cancel rename").assertDoesNotExist()
             compose.onNodeWithText("Save rename").assertDoesNotExist()
-            compose.onNodeWithText("Library details").assertDoesNotExist()
             compose.runOnIdle { repository = LibraryScreenState.Ready(
                 listOf(LibraryRowModel("new", "New video", "1080p")),
             ) }
@@ -400,7 +397,7 @@ class ProductionLibraryDetailsBehaviorTest {
             assertTrue(returned.await(5, TimeUnit.SECONDS))
             compose.waitForIdle()
             compose.onNodeWithText("Private stale metadata").assertDoesNotExist()
-            compose.onNodeWithText("Library details").assertDoesNotExist()
+            compose.onNodeWithText("720p").assertDoesNotExist()
             compose.onNodeWithText("Loading details for Old video…").assertDoesNotExist()
         } finally { unblock.countDown() }
     }
@@ -416,16 +413,13 @@ class ProductionLibraryDetailsBehaviorTest {
                 detailsGatewayProvider = { gateway }, onUpdateSettings = {}, onQueryChanged = {})
         }
         compose.libraryAction("Details")
-        compose.waitUntil(5_000) {
-            runCatching { compose.onNodeWithText("Library details").assertIsDisplayed() }.isSuccess
-        }
-        compose.libraryAction("Remove")
+        compose.waitUntil(5_000) { gateway.requestedIds.isNotEmpty() }
+        compose.onNodeWithText("Remove").performClick()
         compose.onNodeWithText("Confirm remove").assertIsDisplayed()
         compose.runOnIdle { repository = LibraryScreenState.Ready(
             listOf(LibraryRowModel("new", "New video", "1080p")),
         ) }
         compose.onNodeWithText("New video").assertIsDisplayed()
-        compose.onNodeWithText("Library details").assertDoesNotExist()
         compose.onNodeWithText("Confirm remove").assertDoesNotExist()
         compose.onNodeWithText("Cancel remove").assertDoesNotExist()
     }
@@ -456,7 +450,7 @@ class ProductionLibraryDetailsBehaviorTest {
             assertEquals(listOf("Fixture video"), mutations.renamedTitles)
         }
 
-        compose.libraryAction("Remove")
+        compose.onNodeWithText("Remove").performClick()
         compose.onNodeWithText("Confirm remove").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { mutations.removedIds.isNotEmpty() }
         compose.runOnIdle {

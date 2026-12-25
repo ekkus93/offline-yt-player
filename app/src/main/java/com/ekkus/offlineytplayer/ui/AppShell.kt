@@ -109,6 +109,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 
 internal enum class AppDestination(
     val label: String,
@@ -158,6 +161,8 @@ internal fun OfflineYTPlayerApp(
         val destinationStateHolder = rememberSaveableStateHolder()
         var playbackAsset by rememberSaveable(stateSaver = LocalPlaybackAssetSaver) { mutableStateOf<LocalPlaybackAsset?>(null) }
         val audioChoices = rememberAudioChoiceMemory(libraryState, audioSelectionGatewayFactory)
+        // A page about one Library video takes the whole screen, without the bottom navigation.
+        var librarySubpage by remember { mutableStateOf(false) }
         // The share already shown. Saved, so a recreated activity does not replay it.
         var handledShareRequestId by rememberSaveable { mutableStateOf(shareRequestId) }
 
@@ -200,7 +205,10 @@ internal fun OfflineYTPlayerApp(
                 playbackAsset = null
             }
         } else {
-            FixedRegionScaffold(destination.label, destination, ::navigate, downloadsAttention = downloadsState.attentionCount()) { padding ->
+            FixedRegionScaffold(
+                destination.label, destination, ::navigate, downloadsAttention = downloadsState.attentionCount(),
+                showNavigation = !(destination == AppDestination.Library && librarySubpage),
+            ) { padding ->
                 // Each share gets its own Add state: the saved state of an earlier link (or of
                 // the same link, edited) must not come back when a new share opens Add.
                 val stateKey = if (destination == AppDestination.Add) "Add#$handledShareRequestId" else destination.name
@@ -211,6 +219,7 @@ internal fun OfflineYTPlayerApp(
                         libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged,
                         settingsSnapshot, onUpdateSettings,
                         { navigate(AppDestination.Add) }, { playbackAsset = audioChoices.opening(it) },
+                        { librarySubpage = it },
                     )
                 }
             }
@@ -224,6 +233,7 @@ internal fun FixedRegionScaffold(
     destination: AppDestination,
     onDestinationSelected: (AppDestination) -> Unit,
     downloadsAttention: Int = 0,
+    showNavigation: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
@@ -242,9 +252,17 @@ internal fun FixedRegionScaffold(
                 )
             }
         },
-        bottomBar = { ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
+        bottomBar = { if (showNavigation) ProgramNavigationBar(destination, onDestinationSelected, downloadsAttention) },
         content = content,
     )
 }
 
-@Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, downloadSchedulerStarting: Boolean, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit) { Box(Modifier.fillMaxSize().padding(padding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }
+@Composable private fun DestinationContent(destination: AppDestination, padding: PaddingValues, initialSharedUrl: String?, libraryState: LibraryScreenState, downloadsState: DownloadsScreenState, downloadControlGateway: AppDownloadControlGateway?, downloadSchedulerStarting: Boolean, sourceAnalysisGateway: AppSourceAnalysisGateway?, sourceGatewayStartupError: String?, libraryDetailsGatewayProvider: () -> AppLibraryDetailsGateway?, libraryMutationGatewayProvider: () -> AppLibraryMutationGateway?, libraryRootPath: String?, onLibraryQueryChanged: (String) -> Unit, settingsSnapshot: AppSettingsSnapshot, onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit, onAdd: () -> Unit, onPlay: (LocalPlaybackAsset) -> Unit, onLibrarySubpage: (Boolean) -> Unit) {
+    // The Library draws its artwork under the status bar and handles the top inset itself.
+    val direction = LocalLayoutDirection.current
+    val contentPadding = if (destination == AppDestination.Library) {
+        PaddingValues(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction), bottom = padding.calculateBottomPadding())
+    } else {
+        padding
+    }
+    Box(Modifier.fillMaxSize().padding(contentPadding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged, downloadControlGateway, sourceAnalysisGateway, onLibrarySubpage); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings) } } }

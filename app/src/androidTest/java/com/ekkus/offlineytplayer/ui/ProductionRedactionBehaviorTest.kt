@@ -15,7 +15,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetailAsset
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetails
@@ -29,7 +28,7 @@ class ProductionRedactionBehaviorTest {
 
 
     @Test
-    fun libraryDetailsSummaryBoundsUntrustedQualityLabel() {
+    fun libraryDetailsBoundsUntrustedQualityLabel() {
         val marker = "X".repeat(400)
         val details = RecordingLibraryDetailsGateway(qualityLabel = marker)
         compose.setContent {
@@ -48,15 +47,14 @@ class ProductionRedactionBehaviorTest {
         val bounded = "X".repeat(128)
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
-                compose.onNodeWithText("Fixture video · $bounded · 0:42 · 1234 bytes · 1 asset")
-                    .assertIsDisplayed()
+                compose.onNodeWithText(bounded).assertExists()
             }.isSuccess
         }
         compose.onNodeWithText(marker, substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun libraryDetailsPanelRedactsPersistedUrlsAndAssetPaths() {
+    fun libraryDetailsShowsNoPersistedUrlsOrAssetPaths() {
         val secret = "RMD1802_PRIVATE_LIBRARY_DETAILS_TOKEN"
         val details = RecordingLibraryDetailsGateway(
             overriddenDetails = CoreLibraryDetails(
@@ -96,14 +94,10 @@ class ProductionRedactionBehaviorTest {
         }
         compose.libraryAction("Details")
         compose.waitUntil(timeoutMillis = 5_000) {
-            runCatching {
-                compose.onNodeWithText("Canonical source: https://example.test/watch?REDACTED")
-                    .assertExists()
-            }.isSuccess
+            runCatching { compose.onNodeWithText("720p").assertExists() }.isSuccess
         }
-        compose.onNodeWithText(
-            "Asset: video · https://example.test/asset?REDACTED · 1234 bytes · video/mp4 · SHA-256 recorded",
-        ).assertExists()
+        // The page for the viewer shows no source link and no file paths.
+        compose.onNodeWithText("https://example.test", substring = true).assertDoesNotExist()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
     }
 
@@ -257,7 +251,7 @@ class ProductionRedactionBehaviorTest {
     }
 
     @Test
-    fun libraryDetailsWithManyAssetsKeepsCloseActionScrollableAndReachable() {
+    fun libraryDetailsWithManyAssetsKeepsItsActionsReachable() {
         val details = RecordingLibraryDetailsGateway(
             overriddenDetails = CoreLibraryDetails(
                 itemId = "item-1",
@@ -296,14 +290,13 @@ class ProductionRedactionBehaviorTest {
         }
         compose.libraryAction("Details")
         compose.waitUntil(timeoutMillis = 5_000) {
-            runCatching { compose.onNodeWithText("Library details").assertExists() }.isSuccess
+            runCatching { compose.onNodeWithText("720p").assertExists() }.isSuccess
         }
-        // The asset list scrolls inside the bounded card body, while Close stays in the
-        // card's fixed header and is reachable without scrolling.
-        compose.onNodeWithText("Close details").assertIsDisplayed()
-        compose.onNodeWithText("Showing the first 64 of 80 recorded assets.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Close details").assertIsDisplayed()
-        compose.onNodeWithText("Close details").performClick()
-        compose.onNodeWithText("Library details").assertDoesNotExist()
+        // Asset records are diagnostics, not part of this page, and cannot push the actions off it.
+        compose.onNodeWithText("fixture-1.mp4", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Rename").assertIsDisplayed()
+        compose.onNodeWithText("Remove").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to library").performClick()
+        compose.onNodeWithText("Rename").assertDoesNotExist()
     }
 }

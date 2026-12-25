@@ -52,14 +52,16 @@ internal fun libraryMetaLine(row: LibraryRowModel, featured: Boolean): String {
 
 /** What removing [row] deletes, in plain words. */
 internal fun libraryRemoveWarning(row: LibraryRowModel): String {
+    val extras = row.storedAudio.extraTracks.size
     val parts = buildList {
-        val extras = row.storedAudio.extraTracks.size
+        add("The video")
         if (extras > 0) add("its ${extras + 1} audio languages")
         if (row.subtitleTracks.isNotEmpty()) add("its subtitles")
     }
-    val with = if (parts.isEmpty()) "" else ", with ${parts.joinToString(" and ")}"
+    val what = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+    val verb = if (parts.size == 1) "is" else "are"
     val freeing = row.totalBytes?.takeIf { it > 0L }?.let { ", freeing ${DisplayFormat.bytes(it)}" }.orEmpty()
-    return "\"${SourceMetadataPolicy.title(row.title)}\" is deleted from this phone$with$freeing. This cannot be undone."
+    return "$what $verb deleted from this phone$freeing. This cannot be undone."
 }
 
 private const val ThumbnailTargetEdge = 640
