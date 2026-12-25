@@ -22,22 +22,26 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +51,15 @@ private val DarkBarGround = Color(0xFF0C1019)
 private val DarkBarInk = Color(0xFF9AA6BA)
 private val HighlightShape = RoundedCornerShape(10.dp)
 private val PillShape = RoundedCornerShape(12.dp)
+
+/** Where the badge may sit over its icon: this far in from the right edge and down from the top. */
+private val BadgeOverIconWidth = 6.dp
+private val BadgeOverIconHeight = 8.dp
+/** Inside the current destination's pill, which has the name to its right and little room above. */
+private val PillBadgeOverhang = 4.dp
+private val PillBadgeOverIconHeight = 5.dp
+/** The number stops growing here so the badge stays small; TalkBack speaks the full count. */
+private const val BadgeMaxFontScale = 1.15f
 
 /** The soft blue rounded rectangle behind the selected destination. */
 @Composable
@@ -124,6 +137,9 @@ private fun RowScope.LabeledDestination(item: AppDestination, selected: Boolean,
 
 @Composable
 private fun CurrentDestinationPill(item: AppDestination, attention: Int, onClick: () -> Unit) {
+    // Downloads has the longest name; a narrower pill keeps the other tabs 48 dp wide on a
+    // 320 dp screen.
+    val sidePadding = if (item == AppDestination.Downloads) 6.dp else 10.dp
     Row(
         Modifier
             .padding(vertical = 6.dp)
@@ -131,10 +147,10 @@ private fun CurrentDestinationPill(item: AppDestination, attention: Int, onClick
             .background(highlightColor())
             .selectable(selected = true, role = Role.Tab, onClick = onClick)
             .heightIn(min = 52.dp)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = sidePadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DestinationIcon(item, selected = true, attention = attention, size = 24.dp)
+        DestinationIcon(item, selected = true, attention = attention, size = 24.dp, inPill = true)
         Spacer(Modifier.width(6.dp))
         Text(
             item.label,
@@ -161,7 +177,7 @@ private fun RowScope.IconDestination(item: AppDestination, attention: Int, onCli
 
 /** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
 @Composable
-private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int, size: Dp) {
+private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int, size: Dp, inPill: Boolean = false) {
     val tint: Color = if (selected) MaterialTheme.colorScheme.primary else unselectedColor()
     val icon = @Composable {
         Icon(
@@ -176,11 +192,38 @@ private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: 
         return
     }
     val description = if (attention == 1) "1 download needs attention" else "$attention downloads need attention"
-    BadgedBox(
-        badge = {
+    val badge = @Composable {
+        val density = LocalDensity.current
+        val capped = Density(density.density, density.fontScale.coerceAtMost(BadgeMaxFontScale))
+        CompositionLocalProvider(LocalDensity provides capped) {
             Badge(Modifier.clearAndSetSemantics { contentDescription = description }) {
                 Text(if (attention > 9) "9+" else "$attention")
             }
-        },
-    ) { icon() }
+        }
+    }
+    CornerBadge(
+        icon = icon,
+        badge = badge,
+        maxOverhang = if (inPill) PillBadgeOverhang else Dp.Infinity,
+        overIconHeight = if (inPill) PillBadgeOverIconHeight else BadgeOverIconHeight,
+    )
+}
+
+/**
+ * The badge on the icon's top right corner. It takes no room of its own and grows away from the
+ * icon, so a wider number never hides more of it; only when [maxOverhang] stops it on the right
+ * does it reach further left, along the top edge. (Material's BadgedBox covers over a third.)
+ */
+@Composable
+private fun CornerBadge(icon: @Composable () -> Unit, badge: @Composable () -> Unit, maxOverhang: Dp, overIconHeight: Dp) {
+    Layout(contents = listOf(icon, badge)) { (icons, badges), constraints ->
+        val anchor = icons.single().measure(constraints)
+        val marker = badges.single().measure(Constraints())
+        layout(anchor.width, anchor.height) {
+            anchor.placeRelative(0, 0)
+            var x = anchor.width - BadgeOverIconWidth.roundToPx()
+            if (maxOverhang != Dp.Infinity) x = minOf(x, anchor.width + maxOverhang.roundToPx() - marker.width)
+            marker.placeRelative(x, overIconHeight.roundToPx() - marker.height)
+        }
+    }
 }
