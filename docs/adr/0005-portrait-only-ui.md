@@ -1,6 +1,6 @@
 # ADR 0005: Portrait-only fixed-region Android UI
 
-Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback)
+Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback), and on 2026-12-24 for large text (below)
 
 ## Decision
 
@@ -13,6 +13,17 @@ If a set of controls cannot fit the supported compact portrait profile, it must 
 ## Accessibility and insets
 
 Interactive targets are at least 48 dp. System safe-drawing insets are applied by the scaffold. Text scaling is part of compact-profile qualification; large text must not make primary actions inaccessible. Controls require semantic/TalkBack labels and state may not be communicated by color alone.
+
+## Large text (amendment, 2026-12-24)
+
+At the default text size every control fits without scrolling, as decided above. Large text is the exception, approved by the owner:
+
+- **Above 1.3x text**, a screen may have one scrolling body: everything between its title and its fixed actions scrolls. The title, the primary action and the bottom navigation stay fixed. The owner approved this on 2026-12-23 with the 2.0x layouts in `docs/UI_UX_SPEC_2026-12-23.md`.
+- **At 1.3x text on the smallest supported screen (320 by 640 dp)**, the Settings list and the Settings pages Downloads, Storage and About may scroll their body in the same way. Their fixed actions stay fixed: Storage's two cleanup buttons and About's Diagnostics row. The owner approved this on 2026-12-24, in place of tightening those pages.
+- No other screen may need scrolling to reach a control at 1.3x or below.
+- Scrolling is vertical only, and a primary action is never inside the scrolling body.
+
+`SettingsLargeTextReachInstrumentedTest` checks that every last control on those pages can be reached and used at 1.3x on a 320 by 640 dp screen.
 
 ## Rationale
 
