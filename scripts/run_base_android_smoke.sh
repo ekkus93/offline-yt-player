@@ -43,7 +43,10 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.ProductionRedactionBehaviorTest \
     com.ekkus.offlineytplayer.ui.LifecycleStateRestorationComposeTest \
     com.ekkus.offlineytplayer.ui.MainActivityQueryRecreationInstrumentedTest \
-    com.ekkus.offlineytplayer.ui.Rmd1500AppPipelineFixtureTest
+    com.ekkus.offlineytplayer.ui.Rmd1500AppPipelineFixtureTest \
+    com.ekkus.offlineytplayer.ui.DiagnosticsPageInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibraryAudioLanguagesRealLibraryInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.SettingsLargeTextReachInstrumentedTest
 do
     class_name=${base_class##*.}
     report_dir="app/build/reports/androidSmokeLogs/base-${class_name}-results"

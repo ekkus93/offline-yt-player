@@ -82,21 +82,21 @@ class BaseSmokeDriverTests(unittest.TestCase):
         result, calls, kept = self.run_driver()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(driver_classes(), calls)
-        self.assertEqual(20, len(set(calls)))
+        self.assertEqual(23, len(set(calls)))
         self.assertIn("com.ekkus.offlineytplayer.playback.PlaybackSessionBehaviorInstrumentedTest", calls)
-        self.assertEqual(20, len(kept))
+        self.assertEqual(23, len(kept))
         self.assertIn("ANDROID_BASE_SMOKE_OK", result.stdout)
 
     def test_a_failing_class_does_not_stop_later_classes_but_fails_the_run(self):
         result, calls, _ = self.run_driver(failing="Rmd1501AndroidRuntimeFixtureInstrumentedTest")
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual(20, len(calls), "later classes must still run after a failure")
+        self.assertEqual(23, len(calls), "later classes must still run after a failure")
         self.assertIn("ANDROID_BASE_SMOKE_FAILURES Rmd1501AndroidRuntimeFixtureInstrumentedTest", result.stdout)
 
     def test_a_class_that_executes_no_tests_fails_the_run(self):
         result, calls, _ = self.run_driver(no_xml="ProductionRedactionBehaviorTest")
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual(20, len(calls))
+        self.assertEqual(23, len(calls))
         self.assertIn("ANDROID_BASE_SMOKE_NOT_EXECUTED com.ekkus.offlineytplayer.ui.ProductionRedactionBehaviorTest", result.stdout)
 
     def test_smoke_workflow_uses_the_driver_instead_of_a_comma_delimited_class_list(self):
