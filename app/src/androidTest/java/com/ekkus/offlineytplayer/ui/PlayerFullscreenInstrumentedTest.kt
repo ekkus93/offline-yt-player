@@ -140,8 +140,13 @@ class PlayerFullscreenInstrumentedTest {
         awaitOrientation(Configuration.ORIENTATION_LANDSCAPE)
         compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
 
-        // Playing with no input: the controls hide on their own.
-        awaitGone("Exit fullscreen", timeoutMs = FullscreenControlsPolicy.AutoHideDelayMs + 4_000L)
+        // Playing with no input: the controls hide on their own. The delay runs on the Compose
+        // test clock, which draws every frame on the way, so it is bounded on that clock; a slow
+        // device takes far longer than that in real time.
+        val shownAt = compose.mainClock.currentTime
+        awaitGone("Exit fullscreen", timeoutMs = 30_000L)
+        val hiddenAfter = compose.mainClock.currentTime - shownAt
+        assertTrue("controls hid after $hiddenAfter ms", hiddenAfter <= FullscreenControlsPolicy.AutoHideDelayMs + 4_000L)
 
         tapVideo()
         compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
@@ -154,17 +159,21 @@ class PlayerFullscreenInstrumentedTest {
         // Paused: well past the auto-hide delay, the controls are still there.
         SystemClock.sleep(FullscreenControlsPolicy.AutoHideDelayMs + 1_500L)
         compose.waitForIdle()
+        // Real time alone does not move the test clock that the auto-hide delay runs on.
+        compose.mainClock.advanceTimeBy(FullscreenControlsPolicy.AutoHideDelayMs + 1_500L)
         compose.onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed()
     }
 
     @Test
     fun leavingThePlayerOrReachingTheEndRestoresPortrait() {
-        val short = waveFixture("fullscreen-end.wav", seconds = 2)
-        compose.setContent { Player(short) }
-        awaitPlaying(short)
+        // Long enough to still be playing after the Player's first frames on a slow device.
+        val audio = waveFixture("fullscreen-end.wav", seconds = 45)
+        compose.setContent { Player(audio) }
+        awaitPlaying(audio)
         compose.onNodeWithContentDescription("Fullscreen").performClick()
         awaitOrientation(Configuration.ORIENTATION_LANDSCAPE)
-        // The two-second fixture ends: fullscreen closes with it.
+        // Playback reaches the end of the media: fullscreen closes with it.
+        instrumentation.runOnMainSync { observer.seekTo(43_000L) }
         awaitObserver(timeoutMs = 10_000L) { playbackState == Player.STATE_ENDED }
         awaitOrientation(Configuration.ORIENTATION_PORTRAIT)
         compose.onNodeWithContentDescription("Fullscreen").assertIsDisplayed()

@@ -1,10 +1,8 @@
 package com.ekkus.offlineytplayer.ui
 
-import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -41,13 +39,11 @@ import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
-import com.ekkus.offlineytplayer.playback.PlaybackSessionTeardownObserver
-import com.ekkus.offlineytplayer.playback.PlaybackSessionTeardownStep
+import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -83,14 +79,14 @@ class PlayerAudioLanguageInstrumentedTest {
     @get:Rule(order = 0)
     val freshPlaybackService = object : ExternalResource() {
         override fun before() {
-            stopService()
+            stopPlaybackServiceIfRunning()
             PlaybackSessionService.playerCreationObserver = { servicePlayer = it }
         }
 
         override fun after() {
             observer?.let { instrumentation.runOnMainSync { it.release() } }
             PlaybackSessionService.playerCreationObserver = null
-            stopService()
+            stopPlaybackServiceIfRunning()
             fixtures.forEach(File::delete)
         }
     }
@@ -624,24 +620,6 @@ class PlayerAudioLanguageInstrumentedTest {
             CoreGatewayResult(value = true, error = null)
 
         override fun close() = Unit
-    }
-
-    @Suppress("DEPRECATION") // getRunningServices still reports the caller's own services.
-    private fun stopService() {
-        val running = context.getSystemService(ActivityManager::class.java)
-            .getRunningServices(Int.MAX_VALUE)
-            .any { it.service.className == PlaybackSessionService::class.java.name }
-        if (!running) return
-        val released = CountDownLatch(1)
-        PlaybackSessionService.teardownObserver = PlaybackSessionTeardownObserver { step ->
-            if (step == PlaybackSessionTeardownStep.SESSION_RELEASED) released.countDown()
-        }
-        try {
-            context.stopService(Intent(context, PlaybackSessionService::class.java))
-            assertTrue("PlaybackSessionService did not stop", released.await(15, TimeUnit.SECONDS))
-        } finally {
-            PlaybackSessionService.teardownObserver = null
-        }
     }
 
     private companion object {

@@ -1,6 +1,5 @@
 package com.ekkus.offlineytplayer.playback
 
-import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.media.AudioManager
@@ -61,38 +60,17 @@ class PlaybackSessionBehaviorInstrumentedTest {
     // test, which then never observes a fresh service creation.
     @get:Rule(order = 0)
     val freshPlaybackService = object : ExternalResource() {
-        override fun before() = stopPlaybackServiceIfRunning()
-        override fun after() = stopPlaybackServiceIfRunning()
+        override fun before() = resetPlaybackService()
+        override fun after() = resetPlaybackService()
     }
 
     @get:Rule(order = 1)
     val compose = createComposeRule()
 
-    @Suppress("DEPRECATION") // getRunningServices still reports the caller's own services.
-    private fun playbackServiceRunning(): Boolean =
-        context.getSystemService(ActivityManager::class.java)
-            .getRunningServices(Int.MAX_VALUE)
-            .any { it.service.className == PlaybackSessionService::class.java.name }
-
-    private fun stopPlaybackServiceIfRunning() {
+    private fun resetPlaybackService() {
         PlaybackSessionService.playerCreationObserver = null
-        if (!playbackServiceRunning()) {
-            PlaybackSessionService.teardownObserver = null
-            return
-        }
-        val released = CountDownLatch(1)
-        PlaybackSessionService.teardownObserver = PlaybackSessionTeardownObserver { step ->
-            if (step == PlaybackSessionTeardownStep.SESSION_RELEASED) released.countDown()
-        }
-        try {
-            context.stopService(android.content.Intent(context, PlaybackSessionService::class.java))
-            assertTrue(
-                "PlaybackSessionService left running by a previous test did not stop",
-                released.await(15, TimeUnit.SECONDS),
-            )
-        } finally {
-            PlaybackSessionService.teardownObserver = null
-        }
+        PlaybackSessionService.teardownObserver = null
+        stopPlaybackServiceIfRunning()
     }
 
     @Test
