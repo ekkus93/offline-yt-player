@@ -237,3 +237,37 @@ fn release_packaging_guards_against_this_adapter() {
     let gradle = include_str!("../../../app/build.gradle.kts");
     assert!(gradle.contains(&format!("\"{FIXTURE_SOURCE_ID}\"")));
 }
+
+#[test]
+fn a_refused_link_fails_exactly_as_youtube_refuses_and_makes_no_request() {
+    let registry = SourceRegistry::production();
+    // Nothing listens on port 9, so a request would fail as a network error instead.
+    for (name, message) in [
+        (
+            "unavailable",
+            "YouTube did not make this media playable to this request",
+        ),
+        (
+            "offline-live",
+            "YouTube did not make this media playable to this request",
+        ),
+        ("sign-in", "YouTube requires sign-in for this request"),
+    ] {
+        let url = format!("http://127.0.0.1:9/{name}.oyp-refused.mp4");
+        let source = registry.select(&url).unwrap();
+        assert_eq!(source.id(), FIXTURE_SOURCE_ID);
+        let error = futures::executor::block_on(source.resolve(&url)).unwrap_err();
+        assert_eq!(error.kind, crate::ErrorKind::SourceChanged, "{name}");
+        assert_eq!(error.message, message, "{name}");
+        assert!(!error.retryable, "{name}");
+    }
+    for url in [
+        "http://127.0.0.1:9/other.oyp-refused.mp4",
+        "http://127.0.0.1:9/a/sign-in.oyp-refused.mp4",
+        "http://192.168.1.2/sign-in.oyp-refused.mp4",
+        "https://127.0.0.1/sign-in.oyp-refused.mp4",
+    ] {
+        let selected = registry.select(url).map(|source| source.id());
+        assert_ne!(selected.ok(), Some(FIXTURE_SOURCE_ID), "{url}");
+    }
+}

@@ -12,6 +12,9 @@ val supportedAndroidTargets = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
     "x86_64" to "x86_64-linux-android",
 )
+// Builds the "ownerCheck" variant: a second app with its own id, for looking at error states on a
+// phone that holds a real Library. Without this property the variant does not exist.
+val ownerCheckRequested = providers.gradleProperty("oypOwnerCheck").isPresent
 val generatedJniLibsDir = layout.buildDirectory.dir("generated/rustJniLibs").get().asFile
 val generatedUniffiKotlinDir = layout.buildDirectory.dir("generated/uniffiKotlin").get().asFile
 val verificationUniffiKotlinDir = layout.buildDirectory.dir("generated/uniffiKotlinVerification").get().asFile
@@ -115,6 +118,12 @@ android {
             enableAndroidTestCoverage =
                 providers.gradleProperty("oypAndroidTestCoverage").orNull == "true"
         }
+        // Android keeps each application id's data apart, so nothing this app does, and nothing
+        // scripts/owner_check.py does to it, can reach the real app's Library.
+        create("ownerCheck") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".ownercheck"
+        }
     }
 
     sourceSets.getByName("main").jniLibs.srcDir(generatedJniLibsDir)
@@ -140,7 +149,12 @@ android {
     }
 }
 
-tasks.matching { it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders" }.configureEach {
+androidComponents {
+    beforeVariants(selector().withBuildType("ownerCheck")) { it.enable = ownerCheckRequested }
+}
+
+val jniLibMergeTasks = setOf("mergeDebugJniLibFolders", "mergeReleaseJniLibFolders", "mergeOwnerCheckJniLibFolders")
+tasks.matching { it.name in jniLibMergeTasks }.configureEach {
     dependsOn(prepareRustJniLibs)
 }
 

@@ -711,6 +711,15 @@ fn extra_audio_asset(
 pub(crate) const STREAMING_ONLY_MESSAGE: &str =
     "YouTube offered only streaming formats without direct media URLs";
 
+/// What this adapter reports when YouTube answers with `status` in place of the video, for the
+/// test-only source that shows the app's wording without a request.
+#[cfg(feature = "fixture-sources")]
+pub(crate) fn playability_refusal(status: &str) -> CoreError {
+    parse_player(&serde_json::json!({"playabilityStatus": {"status": status}}))
+        .err()
+        .unwrap_or_else(|| source_changed("The fixture status was not a refusal"))
+}
+
 fn source_changed(message: &str) -> CoreError {
     CoreError::new(ErrorKind::SourceChanged, message, false)
 }

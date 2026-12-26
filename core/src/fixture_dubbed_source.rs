@@ -8,6 +8,10 @@
 //! ends like a media file because the app only analyzes links it could have accepted, so
 //! the adapter is registered ahead of the direct-link source.
 //!
+//! The same adapter also answers, with no request at all, three links that stand for videos
+//! YouTube will not serve (`<name>.oyp-refused.mp4`), so that the app's wording for them
+//! can be seen on a phone without a live request.
+//!
 //! Release packaging refuses a native library that contains [`FIXTURE_SOURCE_ID`]
 //! (`app/build.gradle.kts`).
 
@@ -29,6 +33,13 @@ use url::Url;
 /// Provider id, and the marker release packaging looks for in the native library.
 const FIXTURE_SOURCE_ID: &str = "oyp-fixture-dubbed-source";
 const MANIFEST_SUFFIX: &str = ".oyp-dubbed.mp4";
+const REFUSED_SUFFIX: &str = ".oyp-refused.mp4";
+/// Each refused link's name, and the playability status YouTube would give for it.
+const REFUSALS: [(&str, &str); 3] = [
+    ("unavailable", "ERROR"),
+    ("offline-live", "LIVE_STREAM_OFFLINE"),
+    ("sign-in", "LOGIN_REQUIRED"),
+];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -98,13 +109,25 @@ fn unavailable() -> CoreError {
 
 /// The manifest URL, only for the loopback shape this adapter claims.
 fn manifest_url(url: &str) -> Option<Url> {
+    loopback_url(url).filter(|url| url.path().ends_with(MANIFEST_SUFFIX))
+}
+
+/// The playability status a refused link stands for.
+fn refused_status(url: &str) -> Option<&'static str> {
+    let url = loopback_url(url)?;
+    let name = url.path().strip_prefix('/')?.strip_suffix(REFUSED_SUFFIX)?;
+    REFUSALS
+        .iter()
+        .find_map(|(refused, status)| (*refused == name).then_some(*status))
+}
+
+fn loopback_url(url: &str) -> Option<Url> {
     validate_http_url(url).ok()?;
     let parsed = Url::parse(url).ok()?;
     (parsed.scheme() == "http"
         && parsed.host_str() == Some("127.0.0.1")
         && parsed.username().is_empty()
-        && parsed.password().is_none()
-        && parsed.path().ends_with(MANIFEST_SUFFIX))
+        && parsed.password().is_none())
     .then_some(parsed)
 }
 
@@ -173,11 +196,14 @@ impl MediaSource for DubbedFixtureSource {
     }
 
     fn can_handle(&self, url: &str) -> bool {
-        manifest_url(url).is_some()
+        manifest_url(url).is_some() || refused_status(url).is_some()
     }
 
     fn resolve<'a>(&'a self, url: &'a str) -> SourceFuture<'a, MediaInfo> {
         Box::pin(async move {
+            if let Some(status) = refused_status(url) {
+                return Err(crate::youtube_source::playability_refusal(status));
+            }
             let (manifest_url, manifest) = Self::fetch(url)?;
             let formats = manifest
                 .audio_tracks

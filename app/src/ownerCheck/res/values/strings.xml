@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only in the ownerCheck build, so its icon cannot be taken for the real app's. -->
+    <string name="app_name">TEST COPY</string>
+</resources>
