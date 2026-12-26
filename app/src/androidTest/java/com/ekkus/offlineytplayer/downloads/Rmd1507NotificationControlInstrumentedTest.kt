@@ -111,9 +111,12 @@ class Rmd1507NotificationControlInstrumentedTest {
             waitForState(jobId, CoreDownloadState.QUEUED)
             actions.getValue("Resume").actionIntent.send()
             waitForState(jobId, CoreDownloadState.QUEUED)
+            // A queued row says only that: no progress and, with no size known, no bytes. The
+            // exact text cannot be satisfied by the paused line this redraws from.
             compose.waitUntil(15_000) {
-                runCatching { compose.onNodeWithText("Progress unknown", substring = true).assertIsDisplayed() }.isSuccess
+                runCatching { compose.onNodeWithText("Queued").assertIsDisplayed() }.isSuccess
             }
+            compose.onNodeWithText("Paused, Progress unknown", substring = true).assertDoesNotExist()
 
             // A second pause/resume sequence must preserve the same row and
             // must not strand a replaying notification PendingIntent.
