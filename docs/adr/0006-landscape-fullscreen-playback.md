@@ -1,5 +1,7 @@
 # ADR 0006: Landscape fullscreen playback
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins. Its decisions stay in force; its differences from the built app are open items there.
+
 Status: accepted (amends ADR 0005)
 
 ## Context

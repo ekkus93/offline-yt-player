@@ -126,6 +126,7 @@ Allow notifications when the app asks, so it can show download progress. To add 
 ## Documentation
 
 - [`docs/OFFLINE_YT_PLAYER_SPEC.md`](docs/OFFLINE_YT_PLAYER_SPEC.md) — product and engineering requirements
+- [`docs/UI_UX_SPEC_2026-12-23.md`](docs/UI_UX_SPEC_2026-12-23.md) — the reference for the UI (accepted 2026-12-26); it wins over older documents where they disagree
 - [`docs/ANDROID_BACKGROUND_EXECUTION.md`](docs/ANDROID_BACKGROUND_EXECUTION.md) — how downloads run in the background
 - [`docs/adr/`](docs/adr/) — architecture decisions
 - [`docs/TEST_COVERAGE_CLOSEOUT_2026-11-21.md`](docs/TEST_COVERAGE_CLOSEOUT_2026-11-21.md) — test coverage and qualification status

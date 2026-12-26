@@ -1,5 +1,7 @@
 # ADR 0008: Several audio languages per video
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins. Its decisions stay in force; open points stay open.
+
 Status: accepted (decided by the owner on 2026-12-23). Corrected the same day: the language choice is a subpage, not a sheet, so ADR 0005 is not amended. The player mechanism is confirmed by a spike before anything is built; see "Open points".
 
 ## Context

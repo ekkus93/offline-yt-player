@@ -1,5 +1,7 @@
 # Offline YT Player — Product and Engineering Specification
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 Status: Draft v1 foundation  
 Repository: `ekkus93/offline-yt-player`  
 Primary platform: Android  

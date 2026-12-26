@@ -1,5 +1,7 @@
 # ADR 0005: Portrait-only fixed-region Android UI
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins. Its decisions stay in force.
+
 Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback), and on 2026-12-24 for large text (below)
 
 ## Decision

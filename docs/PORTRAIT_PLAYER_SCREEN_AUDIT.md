@@ -1,5 +1,7 @@
 # Portrait Player Screen Audit
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 ## Scope
 
 This note covers OYP-902: the portrait-only player screen structure and deterministic layout policy.

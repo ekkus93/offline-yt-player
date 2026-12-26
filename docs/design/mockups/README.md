@@ -1,5 +1,7 @@
 # Material 3 redesign mockups
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 Static HTML mockups of the four main screens, each in dark and light theme, at a 390×844dp
 phone viewport. They were the reference for the Material 3 rebuild of Library, Add,
 Downloads and Player (December 2026). The PNG beside each page is its rendering.

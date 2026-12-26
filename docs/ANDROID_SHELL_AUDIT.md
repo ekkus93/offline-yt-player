@@ -1,5 +1,7 @@
 # Android shell audit
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 This document qualifies the current Android application shell against `docs/OFFLINE_YT_PLAYER_TODO.md` OYP-201 through OYP-204.
 
 ## Scope

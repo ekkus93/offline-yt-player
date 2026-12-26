@@ -1,5 +1,7 @@
 # Portrait-only UI policy
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 Offline YT Player supports Android portrait windows only for v1.
 
 - `MainActivity` is locked to `portrait` in the manifest. It handles orientation and screen-size changes itself so Player fullscreen can rotate without rebuilding the Activity.

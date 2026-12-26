@@ -1,5 +1,7 @@
 # Midnight Transit Theme Audit
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 ## Scope
 
 OYP-1701 qualifies the Midnight Transit design-system theme tokens used by the Android UI.

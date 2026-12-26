@@ -1,5 +1,7 @@
 # Visual design — Material 3 theme refresh (2026-12-11)
 
+**2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins.
+
 > Superseded on 2026-12-24 by `docs/UI_UX_SPEC_2026-12-23.md`, section 6: the colors, typefaces (Figtree and Newsreader in place of Manrope) and shapes described below are no longer what the app uses.
 
 The UI uses Material 3 (`androidx.compose.material3`) with a complete colour
