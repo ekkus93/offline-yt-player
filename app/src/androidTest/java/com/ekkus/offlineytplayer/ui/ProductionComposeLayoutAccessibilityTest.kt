@@ -29,6 +29,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
@@ -37,6 +39,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -94,6 +97,25 @@ class ProductionComposeLayoutAccessibilityTest {
         }
         assertInsideRoot(compose.onNodeWithText("720p"))
         assertInsideRoot(compose.onNodeWithText("Download"))
+    }
+
+    @Test
+    fun large_text_add_keeps_the_paste_label_on_one_line() {
+        setQualificationContent(fontScale = 1.3f) {
+            OfflineYTPlayerApp(
+                initialSharedUrl = "https://youtu.be/dQw4w9WgXcQ",
+                sourceAnalysisGateway = LayoutSourceAnalysisGateway(),
+                settingsSnapshot = lightSettings,
+                onLibraryQueryChanged = {},
+                onUpdateSettings = {},
+            )
+        }
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Paste", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertInsideRoot(compose.onNodeWithText("Analyze"))
     }
 
     @Test

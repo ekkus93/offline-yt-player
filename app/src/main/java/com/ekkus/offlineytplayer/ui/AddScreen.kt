@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -504,9 +505,12 @@ private fun AddLinkActions(
             analyze(Modifier.fillMaxWidth())
         }
     } else {
+        // Larger text does not fit Paste's share of a narrow screen: it then takes the width its
+        // label needs, and Analyze the rest.
+        val enlarged = LocalDensity.current.fontScale > 1f
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            paste(Modifier.weight(1f))
-            analyze(Modifier.weight(1.6f))
+            paste(if (enlarged) Modifier else Modifier.weight(1f))
+            analyze(Modifier.weight(if (enlarged) 1f else 1.6f))
         }
     }
 }
