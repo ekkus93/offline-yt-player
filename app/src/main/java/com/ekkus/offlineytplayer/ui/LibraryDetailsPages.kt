@@ -27,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -93,74 +96,178 @@ internal fun LibraryDetailsPage(
     val largest = isLargestText()
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val heroHeight = (maxHeight * 0.4f).coerceIn(160.dp, 300.dp)
-        Column(Modifier.fillMaxSize()) {
-            when {
-                largest -> {
-                    LibraryPageBar("Back to library", onBack)
-                    LibraryFocusTitle(row, Modifier.padding(horizontal = ScreenMargin))
-                }
-                large -> {
-                    LibraryPageBar("Back to library", onBack)
-                    LibraryThumbnailTitle(row)
-                }
-                else -> LibraryHero(row, heroHeight) {
-                    LibraryBack("Back to library", onBack)
-                    Text(
-                        SourceMetadataPolicy.title(row.title),
-                        modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                            .libraryFade(MaterialTheme.colorScheme.background, reach = 90.dp)
-                            .padding(horizontal = ScreenMargin)
-                            .semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            LibraryDetailsPlay(row, onPlay, Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = if (large) 12.dp else 20.dp))
-            message?.let { LibraryMessage(it) }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = ScreenMargin, end = ScreenMargin, top = if (large) 12.dp else 20.dp, bottom = 12.dp),
-            ) {
-                LibraryFactGrid(libraryFacts(row, details))
-                Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    // Only a video whose original audio is its own file can hold other languages.
-                    val languages = row.audioPath != null && LibraryPlaybackRoute.assetFor(row) != null
-                    val count = if (languages) 2 else 1
-                    if (languages) {
-                        LibraryValueRow(
-                            "Audio languages",
-                            libraryAudioSummary(row),
-                            joinedShape(0, count),
-                            onAudioLanguages,
-                            shortValue = AddPresentation.audioShortValue(
-                                libraryLanguageNames(row).ifEmpty { listOf(libraryAudioSummary(row)) },
-                            ),
-                        )
-                    }
-                    LibraryValueRow(
-                        "Subtitles",
-                        librarySubtitleNames(row),
-                        joinedShape(count - 1, count),
-                        onSubtitles,
-                        shortValue = AddPresentation.audioShortValue(
-                            librarySubtitleList(row).ifEmpty { listOf("None") },
-                        ),
-                    )
-                }
-            }
-            val bottom = Modifier.fillMaxWidth().padding(start = ScreenMargin, end = ScreenMargin, top = 8.dp, bottom = 22.dp)
-            if (largest) {
-                Column(bottom) { LibraryValueRow("Rename or remove", "", joinedShape(0, 1), onManage) }
-            } else {
-                Row(bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProgramTextButton("Rename", onRename, GlassButtonTone.Quiet, Modifier.weight(1f), icon = R.drawable.ic_edit)
-                    ProgramTextButton("Remove", onRemove, GlassButtonTone.Destructive, Modifier.weight(1f), icon = R.drawable.ic_delete)
-                }
+        val play: @Composable () -> Unit = {
+            Column {
+                LibraryDetailsPlay(row, onPlay, Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = if (large) 12.dp else 20.dp))
+                message?.let { LibraryMessage(it) }
             }
         }
+        val facts: @Composable () -> Unit = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = ScreenMargin, end = ScreenMargin, top = if (large) 12.dp else 20.dp),
+            ) {
+                LibraryFactGrid(libraryFacts(row, details))
+            }
+        }
+        val rows: @Composable () -> Unit = {
+            LibraryDetailsRows(
+                row,
+                onAudioLanguages,
+                onSubtitles,
+                Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = 14.dp, bottom = 12.dp),
+            )
+        }
+        val bottom = Modifier.fillMaxWidth().padding(start = ScreenMargin, end = ScreenMargin, top = 8.dp, bottom = 22.dp)
+        val buttons: @Composable () -> Unit = {
+            Row(bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProgramTextButton("Rename", onRename, GlassButtonTone.Quiet, Modifier.weight(1f), icon = R.drawable.ic_edit)
+                ProgramTextButton("Remove", onRemove, GlassButtonTone.Destructive, Modifier.weight(1f), icon = R.drawable.ic_delete)
+            }
+        }
+        if (largest) {
+            // One scrolling body between the title and the fixed row (ADR 0005).
+            Column(Modifier.fillMaxSize()) {
+                LibraryPageBar("Back to library", onBack)
+                LibraryFocusTitle(row, Modifier.padding(horizontal = ScreenMargin))
+                play()
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = 12.dp)) {
+                        LibraryFactGrid(libraryFacts(row, details))
+                    }
+                    rows()
+                }
+                Column(bottom) { LibraryValueRow("Rename or remove", "", joinedShape(0, 1), onManage) }
+            }
+        } else if (large) {
+            DetailsColumn(
+                artworkHeight = null,
+                header = {
+                    Column {
+                        LibraryPageBar("Back to library", onBack)
+                        LibraryThumbnailTitle(row)
+                    }
+                },
+                play = play,
+                facts = facts,
+                rows = rows,
+                buttons = buttons,
+            )
+        } else {
+            DetailsColumn(
+                artworkHeight = heroHeight + libraryTopInset(),
+                header = { DetailsHero(row, heroHeight, onBack) },
+                play = play,
+                facts = facts,
+                rows = rows,
+                buttons = buttons,
+            )
+        }
+    }
+}
+
+/** The least the artwork keeps, under the status bar: the back button above a two-line title. */
+private val SmallestHero = 140.dp
+
+/**
+ * Video details from the top down, with [buttons] at the foot. The two language rows are never
+ * covered: when the page is short, as with a status message on it, the artwork gives way first
+ * (down to [SmallestHero]) and only then do the read-only facts scroll.
+ */
+@Composable
+private fun DetailsColumn(
+    /** The artwork's full height, or null for a header that keeps its own. */
+    artworkHeight: Dp?,
+    header: @Composable () -> Unit,
+    play: @Composable () -> Unit,
+    facts: @Composable () -> Unit,
+    rows: @Composable () -> Unit,
+    buttons: @Composable () -> Unit,
+) {
+    val smallest = SmallestHero + libraryTopInset()
+    Layout(contents = listOf(header, play, facts, rows, buttons), modifier = Modifier.fillMaxSize()) { slots, constraints ->
+        val (headerSlot, playSlot, factsSlot, rowsSlot, buttonsSlot) = slots
+        val loose = constraints.copy(minHeight = 0)
+        val playPlaced = playSlot.map { it.measure(loose) }
+        val rowsPlaced = rowsSlot.map { it.measure(loose) }
+        val buttonsPlaced = buttonsSlot.map { it.measure(loose) }
+        val fixed = (playPlaced + rowsPlaced + buttonsPlaced).sumOf { it.height }
+        val ownHeader = if (artworkHeight == null) headerSlot.map { it.measure(loose) } else null
+        val headerLeast = ownHeader?.sumOf { it.height } ?: smallest.roundToPx()
+        val factsPlaced = factsSlot.map {
+            it.measure(loose.copy(maxHeight = (constraints.maxHeight - fixed - headerLeast).coerceAtLeast(0)))
+        }
+        val headerPlaced = ownHeader ?: run {
+            val full = checkNotNull(artworkHeight).roundToPx()
+            val height = (constraints.maxHeight - fixed - factsPlaced.sumOf { it.height })
+                .coerceIn(minOf(headerLeast, full), full)
+            headerSlot.map { it.measure(Constraints.fixed(constraints.maxWidth, height)) }
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            var y = 0
+            (headerPlaced + playPlaced + factsPlaced + rowsPlaced).forEach {
+                it.place(0, y)
+                y += it.height
+            }
+            var foot = constraints.maxHeight - buttonsPlaced.sumOf { it.height }
+            buttonsPlaced.forEach {
+                it.place(0, foot)
+                foot += it.height
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailsHero(row: LibraryRowModel, height: Dp, onBack: () -> Unit) {
+    LibraryHero(row, height) {
+        LibraryBack("Back to library", onBack)
+        Text(
+            SourceMetadataPolicy.title(row.title),
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .libraryFade(MaterialTheme.colorScheme.background, reach = 90.dp)
+                .padding(horizontal = ScreenMargin)
+                .semantics { heading() },
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The Audio languages and Subtitles rows. */
+@Composable
+private fun LibraryDetailsRows(
+    row: LibraryRowModel,
+    onAudioLanguages: () -> Unit,
+    onSubtitles: () -> Unit,
+    modifier: Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // Only a video whose original audio is its own file can hold other languages.
+        val languages = row.audioPath != null && LibraryPlaybackRoute.assetFor(row) != null
+        val count = if (languages) 2 else 1
+        if (languages) {
+            LibraryValueRow(
+                "Audio languages",
+                libraryAudioSummary(row),
+                joinedShape(0, count),
+                onAudioLanguages,
+                shortValue = AddPresentation.audioShortValue(
+                    libraryLanguageNames(row).ifEmpty { listOf(libraryAudioSummary(row)) },
+                ),
+            )
+        }
+        LibraryValueRow(
+            "Subtitles",
+            librarySubtitleNames(row),
+            joinedShape(count - 1, count),
+            onSubtitles,
+            shortValue = AddPresentation.audioShortValue(
+                librarySubtitleList(row).ifEmpty { listOf("None") },
+            ),
+        )
     }
 }
 
