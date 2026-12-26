@@ -14,8 +14,9 @@ command installs over, clears or uninstalls the real app.
     python3 scripts/owner_check.py remove
 
 `build` needs ANDROID_HOME and the NDK that CI uses. Its Rust libraries are built with the
-test-only `fixture-sources` feature and are deleted again afterwards, so that no later build
-can package them by accident.
+test-only `fixture-sources` feature into cargo's own directory, target/owner-check/cargo, so
+that no ordinary build can package them by accident. The libraries under target/<abi>/debug are
+left as they are. The directory is kept to make the next `build` quicker.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ DATABASE = "files/offline-yt-player.sqlite3"
 NDK_VERSION = "30.0.16248370"
 TARGETS = ("aarch64-linux-android", "x86_64-linux-android")
 FIXTURE_MARKER = b"oyp-fixture-dubbed-source"
+# Only the test copy's Gradle build is told to read libraries from here.
+RUST_DIR = "target/owner-check/cargo"
 BUILT_APK = REPO / "app/build/outputs/apk/ownerCheck/app-ownerCheck.apk"
 KEPT_APK = REPO / "tmp/owner-check/owner-check.apk"
 DAMAGE = ("unreadable", "malformed", "newer")
@@ -67,10 +70,6 @@ def adb(*arguments: str, **options) -> subprocess.CompletedProcess:
     return run([program, "-s", serial, *arguments], **options)
 
 
-def library_path(target: str) -> Path:
-    return REPO / "target" / target / "debug/liboffline_yt_core.so"
-
-
 def ndk_environment() -> dict[str, str]:
     """The linker and compiler settings CI uses for the Android libraries."""
     tools = android_home() / "ndk" / NDK_VERSION / "toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -90,22 +89,19 @@ def build() -> None:
     environment = ndk_environment()
     BUILT_APK.unlink(missing_ok=True)
     KEPT_APK.unlink(missing_ok=True)
-    try:
-        for target in TARGETS:
-            run(
-                ["cargo", "build", "-p", "offline-yt-core", "--features", "fixture-sources",
-                 "--target", target],
-                cwd=REPO, env=environment,
-            )
+    for target in TARGETS:
         run(
-            ["./gradlew", "--no-daemon", "-PoypOwnerCheck", ":app:assembleOwnerCheck"],
+            ["cargo", "build", "-p", "offline-yt-core", "--features", "fixture-sources",
+             "--target", target, "--target-dir", RUST_DIR],
             cwd=REPO, env=environment,
         )
-        KEPT_APK.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(BUILT_APK, KEPT_APK)
-    finally:
-        for target in TARGETS:
-            library_path(target).unlink(missing_ok=True)
+    run(
+        ["./gradlew", "--no-daemon", "-PoypOwnerCheck", f"-PoypOwnerCheckRustDir={RUST_DIR}",
+         ":app:assembleOwnerCheck"],
+        cwd=REPO, env=environment,
+    )
+    KEPT_APK.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(BUILT_APK, KEPT_APK)
     print(f"Built {KEPT_APK}")
 
 

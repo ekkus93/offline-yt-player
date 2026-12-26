@@ -136,20 +136,96 @@ class OwnerCheckTest(unittest.TestCase):
             finally:
                 connection.close()
 
-    def test_a_failed_build_leaves_no_fixture_library_behind(self):
-        self.record(fail="gradlew")
+    def checkout(self, fail: str = "", existing: bool = True):
+        """A checkout with ordinary libraries, and a cargo and Gradle that write like the real ones."""
         tools = Path(self.directory) / "ndk" / owner_check.NDK_VERSION
         (tools / "toolchains/llvm/prebuilt/linux-x86_64/bin").mkdir(parents=True)
         root = Path(self.directory) / "repo"
-        libraries = [root / "target" / t / "debug/liboffline_yt_core.so" for t in owner_check.TARGETS]
-        for library in libraries:
-            library.parent.mkdir(parents=True)
-            library.write_bytes(owner_check.FIXTURE_MARKER)
-        with mock.patch.multiple(
-            owner_check, REPO=root, BUILT_APK=root / "built.apk", KEPT_APK=root / "kept.apk"
+        ordinary = {}
+        for abi, target in zip(("arm64-v8a", "x86_64"), owner_check.TARGETS):
+            for path in (
+                root / "target" / target / "debug/liboffline_yt_core.so",
+                root / "app/build/generated/rustJniLibs" / abi / "liboffline_yt_core.so",
+            ):
+                ordinary[path] = f"ordinary {target}".encode()
+        if existing:
+            for path, content in ordinary.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+        built, kept = root / "built.apk", root / "tmp/kept.apk"
+        commands: list[list[str]] = []
+
+        def tool(command, **options):
+            commands.append(list(command))
+            if command[0] == "cargo":
+                chosen = options["env"].get("CARGO_TARGET_DIR", "target")
+                if "--target-dir" in command:
+                    chosen = command[command.index("--target-dir") + 1]
+                target = command[command.index("--target") + 1]
+                library = root / chosen / target / "debug/liboffline_yt_core.so"
+                library.parent.mkdir(parents=True, exist_ok=True)
+                library.write_bytes(owner_check.FIXTURE_MARKER)
+            if fail and fail in command[0]:
+                raise subprocess.CalledProcessError(1, command)
+            if command[0] == "./gradlew":
+                root.mkdir(exist_ok=True)
+                built.write_bytes(b"test copy")
+            return subprocess.CompletedProcess(command, 0)
+
+        for patcher in (
+            mock.patch.object(owner_check, "run", tool),
+            mock.patch.multiple(owner_check, REPO=root, BUILT_APK=built, KEPT_APK=kept),
         ):
-            self.assertEqual(1, owner_check.main(["build"]))
-        self.assertEqual([], [library for library in libraries if library.exists()])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return root, ordinary, kept, commands
+
+    def assert_unchanged(self, ordinary):
+        for path, content in ordinary.items():
+            self.assertTrue(path.is_file(), f"{path} was deleted")
+            self.assertEqual(content, path.read_bytes(), f"{path} was overwritten")
+
+    def test_a_build_leaves_the_ordinary_libraries_as_they_were(self):
+        root, ordinary, kept, commands = self.checkout()
+        self.assertEqual(0, owner_check.main(["build"]))
+        self.assert_unchanged(ordinary)
+        self.assertEqual(b"test copy", kept.read_bytes())
+        # The test-only libraries stay in the script's own cargo directory, as a cache.
+        for target in owner_check.TARGETS:
+            own = root / owner_check.RUST_DIR / target / "debug/liboffline_yt_core.so"
+            self.assertEqual(owner_check.FIXTURE_MARKER, own.read_bytes())
+        self.assertEqual("target/owner-check/cargo", owner_check.RUST_DIR)
+        gradle = [c for c in commands if c[0] == "./gradlew"]
+        self.assertEqual(1, len(gradle))
+        self.assertIn("-PoypOwnerCheck", gradle[0])
+        self.assertIn(f"-PoypOwnerCheckRustDir={owner_check.RUST_DIR}", gradle[0])
+        self.assertEqual(":app:assembleOwnerCheck", gradle[0][-1])
+
+    def test_a_build_that_fails_in_gradle_leaves_the_ordinary_libraries_as_they_were(self):
+        _, ordinary, kept, _ = self.checkout(fail="gradlew")
+        self.assertEqual(1, owner_check.main(["build"]))
+        self.assert_unchanged(ordinary)
+        self.assertFalse(kept.exists())
+
+    def test_a_build_that_fails_in_cargo_leaves_the_ordinary_libraries_as_they_were(self):
+        _, ordinary, kept, _ = self.checkout(fail="cargo")
+        self.assertEqual(1, owner_check.main(["build"]))
+        self.assert_unchanged(ordinary)
+        self.assertFalse(kept.exists())
+
+    def test_a_build_puts_no_test_library_where_an_ordinary_build_looks(self):
+        _, ordinary, _, _ = self.checkout(existing=False)
+        self.assertEqual(0, owner_check.main(["build"]))
+        self.assertEqual([], [path for path in ordinary if path.exists()])
+
+    def test_only_the_test_copy_may_package_the_test_libraries(self):
+        # Without -PoypOwnerCheck the directory property is ignored.
+        self.assertIn(
+            'if (ownerCheckRequested) providers.gradleProperty("oypOwnerCheckRustDir").orNull else null',
+            GRADLE,
+        )
+        self.assertIn('"generated/ownerCheckRustJniLibs"', GRADLE)
+        self.assertIn('setOf("mergeDebugJniLibFolders", "mergeReleaseJniLibFolders")', GRADLE)
 
     def test_the_links_are_the_ones_the_test_source_claims(self):
         source = (REPO / "core/src/fixture_dubbed_source.rs").read_text(encoding="utf-8")

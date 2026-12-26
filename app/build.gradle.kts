@@ -15,20 +15,27 @@ val supportedAndroidTargets = mapOf(
 // Builds the "ownerCheck" variant: a second app with its own id, for looking at error states on a
 // phone that holds a real Library. Without this property the variant does not exist.
 val ownerCheckRequested = providers.gradleProperty("oypOwnerCheck").isPresent
-val generatedJniLibsDir = layout.buildDirectory.dir("generated/rustJniLibs").get().asFile
+// scripts/owner_check.py builds its libraries, which have test-only sources, in its own cargo
+// directory. They are staged apart too, so an ordinary build's libraries are never replaced.
+val ownerCheckRustDir =
+    if (ownerCheckRequested) providers.gradleProperty("oypOwnerCheckRustDir").orNull else null
+val rustTargetDir = ownerCheckRustDir ?: "target"
+val generatedJniLibsDir = layout.buildDirectory.dir(
+    if (ownerCheckRustDir == null) "generated/rustJniLibs" else "generated/ownerCheckRustJniLibs",
+).get().asFile
 val generatedUniffiKotlinDir = layout.buildDirectory.dir("generated/uniffiKotlin").get().asFile
 val verificationUniffiKotlinDir = layout.buildDirectory.dir("generated/uniffiKotlinVerification").get().asFile
 
 val prepareRustJniLibs by tasks.registering(Copy::class) {
     supportedAndroidTargets.forEach { (abi, target) ->
-        from(rootProject.layout.projectDirectory.file("target/$target/debug/liboffline_yt_core.so")) {
+        from(rootProject.layout.projectDirectory.file("$rustTargetDir/$target/debug/liboffline_yt_core.so")) {
             into(abi)
         }
     }
     into(generatedJniLibsDir)
     doFirst {
         supportedAndroidTargets.values.forEach { target ->
-            val library = rootProject.file("target/$target/debug/liboffline_yt_core.so")
+            val library = rootProject.file("$rustTargetDir/$target/debug/liboffline_yt_core.so")
             check(library.isFile) {
                 "Missing Rust Android native library $library; build offline-yt-core for $target first"
             }
@@ -160,6 +167,13 @@ tasks.matching { it.name in jniLibMergeTasks }.configureEach {
 
 tasks.matching { it.name == "mergeReleaseJniLibFolders" }.configureEach {
     dependsOn(verifyReleaseRustLibrariesHaveNoFixtureSources)
+}
+
+// Debug and release carry the real application id and must never get the test copy's libraries.
+if (ownerCheckRustDir != null) {
+    tasks.matching { it.name in setOf("mergeDebugJniLibFolders", "mergeReleaseJniLibFolders") }.configureEach {
+        doFirst { error("oypOwnerCheckRustDir is only for :app:assembleOwnerCheck") }
+    }
 }
 
 tasks.matching { it.name.matches(Regex("compile.*Kotlin")) }.configureEach {
