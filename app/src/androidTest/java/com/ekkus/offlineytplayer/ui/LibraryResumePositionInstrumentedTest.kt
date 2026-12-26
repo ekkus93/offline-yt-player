@@ -1,6 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
-import android.os.SystemClock
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -16,50 +16,57 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * CURRENT behavior of the saved position between the Player, the core and the Library for a 20 s
- * video (review item FIX-54). The app treats the last quarter (at most 30 s) as finished; the core
- * treats the last 10 s as finished. On a video under 40 s the two disagree. These tests record that
- * disagreement; they are not a statement that it is right.
+ * The saved position between the Player, the core and the Library for a real 20 s video. The core
+ * alone says when a video is finished (the last tenth of its length, at least 1 s, at most 30 s),
+ * and a finished video is stored and read as the start.
  */
 @RunWith(AndroidJUnit4::class)
-class DubLengthLibraryCurrentBehaviorInstrumentedTest : LibraryAudioLanguagesTestBase() {
+class LibraryResumePositionInstrumentedTest : LibraryAudioLanguagesTestBase() {
     @Test
-    fun currentBehaviorStoppingBeforeTheLastTenSecondsOffersToContinue() {
-        val item = "dub-length-continue"
-        seedDownload(item, item, listOf(video(item), original(item)))
-        openApp().use {
-            awaitCompleted(item)
-            leavePlayerAt(3_000)
-            awaitStored(item, 3_000)
-            compose.waitUntil(15_000) { exists(hasText("Continue,", substring = true)) }
-        }
-    }
-
-    /** 12 s of 20 s: the app saves 12000, the core stores the full length, and Play starts at the end. */
-    @Test
-    fun currentBehaviorStoppingInTheCoresLastTenSecondsStoresTheFullLength() {
-        val item = "dub-length-core-window"
+    fun stoppingPartwayOffersToContinueAndResumesThere() {
+        val item = "resume-partway"
         seedDownload(item, item, listOf(video(item), original(item)))
         openApp().use {
             awaitCompleted(item)
             leavePlayerAt(12_000)
-            awaitStored(item, 20_000)
+            awaitStored(item, 12_000)
         }
         openApp().use {
-            compose.waitUntil(20_000) { exists(playAction) }
-            assertEquals(false, exists(hasText("Continue", substring = true)))
-            compose.onNode(playAction).performClick()
-            compose.waitUntil(15_000) { playerState() == Player.STATE_ENDED }
-            var position = 0L
-            instrumentation.runOnMainSync { position = requireNotNull(servicePlayer).currentPosition }
-            assertTrue("ended at $position", position in 20_000L..20_500L)
+            compose.waitUntil(20_000) { exists(hasText("Continue, ${libraryLength(8_000)} left")) }
+            openPlayer()
+            val position = playerPosition()
+            assertTrue("resumed at $position", position in 12_000L..16_000L)
         }
     }
 
-    /** A 24 s original on the 20 s video, left while only audio is left: the Library stores 0. */
     @Test
-    fun currentBehaviorLeavingDuringAudioPastTheVideoStoresFinished() {
-        val item = "dub-length-long"
+    fun aFinishedVideoOffersPlayAndStartsAtTheBeginning() {
+        val item = "resume-finished"
+        seedDownload(item, item, listOf(video(item), original(item)))
+        openApp().use {
+            awaitCompleted(item)
+            leavePlayerAt(19_000)
+            awaitStored(item, 0)
+        }
+        assertPlaysFromTheStart()
+    }
+
+    /** Earlier builds stored the full length, also for a video stopped 10 s before its end. */
+    @Test
+    fun aFullLengthStoredByAnEarlierBuildStartsAtTheBeginning() {
+        val item = "resume-earlier-build"
+        seedDownload(item, item, listOf(video(item), original(item)))
+        openApp().use { awaitCompleted(item) }
+        SQLiteDatabase.openDatabase(database.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE library_items SET playback_position_ms=20000 WHERE item_id=?", arrayOf<Any>(item))
+        }
+        assertPlaysFromTheStart()
+    }
+
+    /** A 24 s original on the 20 s video, left while only audio is left: the video is finished. */
+    @Test
+    fun leavingDuringAudioPastTheVideoStoresTheStart() {
+        val item = "resume-long-dub"
         val long = planAsset(
             item, "audio", "Audio", "lang_long_12k_24s.m4a", "audio.m4a", "audio/mp4", Triple("en", "en.1", "English"),
         )
@@ -73,14 +80,27 @@ class DubLengthLibraryCurrentBehaviorInstrumentedTest : LibraryAudioLanguagesTes
                 requireNotNull(servicePlayer).seekTo(19_000)
                 requireNotNull(servicePlayer).play()
             }
-            compose.waitUntil(15_000) {
-                var position = 0L
-                instrumentation.runOnMainSync { position = requireNotNull(servicePlayer).currentPosition }
-                position > 21_000
-            }
+            compose.waitUntil(15_000) { playerPosition() > 21_000 }
             compose.onNodeWithContentDescription("Back").performClick()
             awaitStored(item, 0)
         }
+    }
+
+    private fun assertPlaysFromTheStart() {
+        openApp().use {
+            compose.waitUntil(20_000) { exists(hasText("Play") and hasClickAction()) }
+            assertEquals(false, exists(hasText("Continue", substring = true)))
+            openPlayer()
+            assertEquals(Player.STATE_READY, playerState())
+            val position = playerPosition()
+            assertTrue("started at $position", position in 0L..5_000L)
+        }
+    }
+
+    private fun playerPosition(): Long {
+        var position = 0L
+        instrumentation.runOnMainSync { position = requireNotNull(servicePlayer).currentPosition }
+        return position
     }
 
     private val playAction

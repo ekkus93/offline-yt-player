@@ -157,46 +157,27 @@ class LocalPlaybackPolicyTest {
         ))
     }
 
+    /** When a video counts as finished is the core's rule alone (playback_position.rs). */
     @Test
-    fun stopPersistenceResetsCompletedPlaybackAndClampsPositions() {
-        assertEquals(42_000L, LocalPlaybackPolicy.persistedPositionForStop(
-            positionMs = 42_000L,
-            durationMs = 120_000L,
-        ))
-        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(
-            positionMs = 95_000L,
-            durationMs = 120_000L,
-        ))
-        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(
-            positionMs = 200_000L,
-            durationMs = 120_000L,
-        ))
-        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(
-            positionMs = -50L,
-            durationMs = 120_000L,
-        ))
+    fun theAppSavesWhereTheVideoIsAndLeavesTheFinishedRuleToTheCore() {
+        for ((position, duration) in listOf(
+            12_000L to 20_000L, 19_000L to 20_000L, 20_000L to 20_000L, 42_000L to 120_000L, 95_000L to 120_000L,
+        )) {
+            assertEquals(position, LocalPlaybackPolicy.persistedPositionForStop(position, duration))
+        }
     }
 
     @Test
-    fun shortVideosDoNotResetResumePositionAtStartOrMidPlayback() {
-        assertFalse(LocalPlaybackPolicy.completedByPosition(0L, 20_000L))
-        assertFalse(LocalPlaybackPolicy.completedByPosition(1_000L, 20_000L))
-        assertFalse(LocalPlaybackPolicy.completedByPosition(10_000L, 20_000L))
-        assertEquals(10_000L, LocalPlaybackPolicy.persistedPositionForStop(10_000L, 20_000L))
-        assertTrue(LocalPlaybackPolicy.completedByPosition(15_000L, 20_000L))
-        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(15_000L, 20_000L))
-        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(20_000L, 20_000L))
+    fun stopPersistenceClampsPositionsToAKnownLength() {
+        assertEquals(120_000L, LocalPlaybackPolicy.persistedPositionForStop(200_000L, 120_000L))
+        assertEquals(0L, LocalPlaybackPolicy.persistedPositionForStop(-50L, 120_000L))
+        assertEquals(7_000L, LocalPlaybackPolicy.persistedPositionForStop(7_000L, 0L))
     }
 
     @Test
-    fun shortAndTinyDurationsRespectNearEndBoundary() {
-        assertFalse(LocalPlaybackPolicy.completedByPosition(2_999L, 4_000L))
-        assertTrue(LocalPlaybackPolicy.completedByPosition(3_000L, 4_000L))
-        assertFalse(LocalPlaybackPolicy.completedByPosition(0L, 1L))
-        assertTrue(LocalPlaybackPolicy.completedByPosition(1L, 1L))
-        assertFalse(LocalPlaybackPolicy.completedByPosition(500L, 0L))
-        assertFalse(LocalPlaybackPolicy.completedByPosition(-1L, 20_000L))
-        assertTrue(LocalPlaybackPolicy.completedByPosition(95_000L, 120_000L))
+    fun aVideoThatHasEndedIsSavedEvenInsideTheCadence() {
+        assertFalse(LocalPlaybackPolicy.shouldPersistPosition(18_000L, 20_000L, 20_000L, ended = false))
+        assertTrue(LocalPlaybackPolicy.shouldPersistPosition(18_000L, 20_000L, 20_000L, ended = true))
     }
 
     @Test

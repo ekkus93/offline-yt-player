@@ -236,7 +236,7 @@ internal fun PortraitPlayerScreen(
             val durationMs = activeController.knownDurationMs()
             val currentPositionMs = activeController.knownPositionMs()
             val persistedPositionMs = if (durationMs == null) currentPositionMs else LocalPlaybackPolicy.persistedPositionForStop(currentPositionMs, durationMs)
-            if (!finalTransition && durationMs != null && !LocalPlaybackPolicy.shouldPersistPosition(lastSavedPositionMs, currentPositionMs, durationMs)) return
+            if (!finalTransition && durationMs != null && !LocalPlaybackPolicy.shouldPersistPosition(lastSavedPositionMs, currentPositionMs, durationMs, ended = activeController.playbackState == androidx.media3.common.Player.STATE_ENDED)) return
             lastSavedPositionMs = persistedPositionMs
             persistenceExecutor.execute { positionGatewayFactory(databasePath).use { gateway -> gateway.savePlaybackPosition(itemId, persistedPositionMs, durationMs) } }
         }

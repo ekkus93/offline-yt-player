@@ -91,7 +91,6 @@ internal data class PlaybackPositionSnapshot(
 
 internal object LocalPlaybackPolicy {
     const val SkipIntervalMs = 10_000L
-    const val NearEndCompletedThresholdMs = 30_000L
     const val PositionPersistCadenceMs = 5_000L
 
     fun validate(asset: LocalPlaybackAsset): LocalPlaybackAsset {
@@ -305,17 +304,17 @@ internal object LocalPlaybackPolicy {
         lastPersistedPositionMs: Long,
         currentPositionMs: Long,
         durationMs: Long,
+        ended: Boolean = false,
     ): Boolean {
+        if (ended) return true
         val snapshot = normalizedPositionSnapshot(currentPositionMs, durationMs)
-        if (completedByPosition(snapshot.positionMs, snapshot.durationMs)) return true
         val last = restoredStartPosition(lastPersistedPositionMs)
         return kotlin.math.abs(snapshot.positionMs - last) >= PositionPersistCadenceMs
     }
 
-    fun persistedPositionForStop(positionMs: Long, durationMs: Long): Long {
-        val snapshot = normalizedPositionSnapshot(positionMs, durationMs)
-        return if (completedByPosition(snapshot.positionMs, snapshot.durationMs)) 0L else snapshot.positionMs
-    }
+    /** The position to hand to the core, which alone decides whether it counts as finished. */
+    fun persistedPositionForStop(positionMs: Long, durationMs: Long): Long =
+        normalizedPositionSnapshot(positionMs, durationMs).positionMs
 
     @OptIn(UnstableApi::class)
     fun mediaSourceFor(
@@ -327,17 +326,6 @@ internal object LocalPlaybackPolicy {
         val audioPath = plan.audioPath ?: return videoSource
         val audioSource = mediaSourceFactory.createMediaSource(mediaItemFor(audioPath))
         return MergingMediaSource(videoSource, audioSource)
-    }
-
-    fun completedByPosition(positionMs: Long, durationMs: Long): Boolean {
-        if (durationMs <= 0L) return false
-        // A fixed 30-second completion window would classify the *start* of
-        // every short clip as completed and erase its resumable position.
-        // Cap the window to the last quarter of short recordings, while
-        // retaining the established 30-second window on longer media.
-        val completionWindowMs = minOf(NearEndCompletedThresholdMs, durationMs / 4L)
-        val boundedPosition = positionMs.coerceIn(0L, durationMs)
-        return boundedPosition > 0L && durationMs - boundedPosition <= completionWindowMs
     }
 
     private fun normalizedPositionSnapshot(positionMs: Long, durationMs: Long): PlaybackPositionSnapshot {

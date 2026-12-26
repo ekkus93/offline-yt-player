@@ -1,4 +1,5 @@
 use super::*;
+use crate::PlaybackPositionPolicy;
 use crate::domain::AudioTrackLabel;
 
 pub(super) fn escape_like(value: &str) -> String {
@@ -94,6 +95,11 @@ pub(super) fn insert_asset(
 }
 
 pub(super) fn map_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibraryItem> {
+    let duration_ms = row.get::<_, Option<i64>>(5)?.map(from_i64).transpose()?;
+    // Read through the same rule it is stored by, so that a value an earlier build stored (the
+    // full length for a finished video) does not open the video already ended.
+    let playback_position_ms =
+        PlaybackPositionPolicy::default().resume_position_ms(from_i64(row.get(8)?)?, duration_ms);
     Ok(LibraryItem {
         item_id: row.get(0)?,
         source: SourceIdentity {
@@ -102,11 +108,11 @@ pub(super) fn map_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LibraryI
             canonical_url: row.get(3)?,
         },
         display_title: row.get(4)?,
-        duration_ms: row.get::<_, Option<i64>>(5)?.map(from_i64).transpose()?,
+        duration_ms,
         quality_label: row.get(6)?,
         assets: Vec::new(),
         created_at_epoch_ms: from_i64(row.get(7)?)?,
-        playback_position_ms: from_i64(row.get(8)?)?,
+        playback_position_ms,
         completed: row.get::<_, i64>(9)? != 0,
     })
 }

@@ -95,7 +95,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .playback_position_ms,
-            60_000,
+            0,
         );
     }
 }

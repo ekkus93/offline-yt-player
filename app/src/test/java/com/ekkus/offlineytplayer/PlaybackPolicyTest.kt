@@ -28,12 +28,6 @@ class PlaybackPolicyTest {
     }
 
     @Test
-    fun nearEndThresholdMarksPlaybackComplete() {
-        assertFalse(LocalPlaybackPolicy.completedByPosition(60_000, 120_000))
-        assertTrue(LocalPlaybackPolicy.completedByPosition(91_000, 120_000))
-    }
-
-    @Test
     fun completedLibraryRowsCanOpenLocalPortraitPlayback() {
         val asset = LibraryPlaybackRoute.assetFor(
             LibraryRowModel(

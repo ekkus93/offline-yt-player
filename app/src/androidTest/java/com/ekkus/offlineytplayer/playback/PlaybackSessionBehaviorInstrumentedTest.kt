@@ -1064,11 +1064,8 @@ class PlaybackSessionBehaviorInstrumentedTest {
             }
             saves.calls.forEach { call ->
                 assertEquals("cov604-local-library", call.itemId)
-                val durationMs = call.durationMs
-                assertFalse(
-                    "failed local media must not be saved as completed: $call",
-                    durationMs != null && LocalPlaybackPolicy.completedByPosition(call.positionMs, durationMs),
-                )
+                // The core stores a position near the end as finished; unplayed media is at the start.
+                assertEquals("failed local media must not be saved as watched: $call", 0L, call.positionMs)
             }
         } finally {
             instrumentation.runOnMainSync { observer.release() }
