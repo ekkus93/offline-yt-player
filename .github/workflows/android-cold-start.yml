@@ -122,12 +122,15 @@ jobs:
             adb shell settings put global airplane_mode_on 1 || true;
             adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true > app/build/reports/androidColdStart/rmd1503-network-disable.log 2>&1 || true;
             sleep 3;
-            run_phase "com.ekkus.offlineytplayer.downloads.Rmd1503SubtitleOfflineInstrumentedTest#coldStartVerificationReopensPersistedSubtitleOffline" verify true app/build/reports/androidColdStart/rmd1503-verify.log'
+            run_phase "com.ekkus.offlineytplayer.downloads.Rmd1503SubtitleOfflineInstrumentedTest#coldStartVerificationReopensPersistedSubtitleOffline" verify true app/build/reports/androidColdStart/rmd1503-verify.log;
+            ANDROID_SERIAL=emulator-5554 python3 scripts/run_audio_language_process_death.py'
       - name: Upload cold-start evidence
         if: always() && github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: android-cold-start-evidence-${{ github.run_id }}
-          path: app/build/reports/androidColdStart
+          path: |
+            app/build/reports/androidColdStart
+            app/build/reports/audioProcessDeath
           if-no-files-found: ignore
           retention-days: 7
