@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +24,46 @@ class GlassColorsTest {
                 }
             }
         }
+    }
+
+    /** Every ground the blue button is laid on: the page, a panel and a subpage's foot. */
+    private fun primaryGrounds() = listOf(
+        DarkGlassColors to mapOf(
+            "page" to DarkColors.background,
+            "surface" to DarkColors.surfaceContainer,
+            // A settings panel or a selected row: a faint wash of the text color over the page.
+            "panel" to DarkColors.onSurface.copy(alpha = 0.05f).compositeOver(DarkColors.background),
+            "footer" to DarkColors.surfaceContainerLow,
+            "Add footer" to DarkColors.surfaceContainerLowest,
+        ),
+        LightGlassColors to mapOf(
+            "page" to LightColors.background,
+            "surface" to LightColors.surfaceContainer,
+            "panel" to Color.White.copy(alpha = 0.85f).compositeOver(LightColors.background),
+            "row" to LightColors.surfaceContainerLowest,
+            "footer" to LightColors.surfaceContainerLow,
+        ),
+    )
+
+    @Test
+    fun theBlueButtonIsReadableOnEveryGroundItSitsOn() {
+        val short = mutableListOf<String>()
+        for ((colors, grounds) in primaryGrounds()) {
+            val tone = colors.primary
+            for ((name, ground) in grounds) {
+                for ((end, fill) in listOf("top" to tone.fillTop, "bottom" to tone.fillBottom)) {
+                    val face = fill.compositeOver(ground)
+                    for ((state, shown) in listOf("at rest" to face, "pressed" to tone.pressed.compositeOver(face))) {
+                        val ratio = ThemeContrastPolicy.ratio(tone.content, shown)
+                        val theme = if (colors === DarkGlassColors) "dark" else "light"
+                        if (ratio < ThemeContrastPolicy.NormalTextMinimum) {
+                            short += "$theme $name $end $state %.3f".format(ratio)
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), short)
     }
 
     @Test

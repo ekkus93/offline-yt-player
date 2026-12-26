@@ -91,7 +91,8 @@ internal val DarkGlassColors = GlassColors(
         highlight = Color.White.copy(alpha = 0.6f),
         content = Color.White,
         shadow = Color(0xFF3C64DC).copy(alpha = 0.45f),
-        pressed = Color.White.copy(alpha = 0.06f),
+        // As strong as it can be with white text still at 4.5:1 over a panel.
+        pressed = Color.White.copy(alpha = 0.035f),
     ),
     tonal = GlassTone(
         fillTop = Color.White.copy(alpha = 0.18f),
@@ -143,7 +144,7 @@ internal val LocalGlassColors = staticCompositionLocalOf { DarkGlassColors }
 // Every Material 3 role is set explicitly from the spec's token table, so no component falls
 // back to Material's baseline purple. Roles the table does not name (containers, the surface
 // steps) are tints of the same ground, blue, teal and error colors.
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFF7AA2FF),
     onPrimary = Color(0xFF0B1B3A),
     primaryContainer = Color(0xFF1C2E52),
@@ -182,7 +183,7 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF232B38),
 )
 
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = Color(0xFF2B5DAB),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFDCE6F8),
