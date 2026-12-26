@@ -101,7 +101,7 @@ internal object LibraryPlaybackRoute {
 private const val LibraryReloadSettleMs = 2_500L
 
 /** The page open over the Library list. */
-private enum class LibraryPage { Details, Manage, Rename, Remove, Audio }
+private enum class LibraryPage { Details, Manage, Rename, Remove, Audio, Subtitles }
 
 @Composable
 internal fun LibraryScreen(
@@ -123,6 +123,8 @@ internal fun LibraryScreen(
     val context = LocalContext.current
     val audioChanges = remember { AudioLanguageChanges.of(context) }
     val audioResults by audioChanges.log.changes.collectAsState()
+    val subtitleChanges = remember { SubtitleChanges.of() }
+    val subtitleResults by subtitleChanges.changes.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // Only a tap on Search takes the keyboard; a restored screen does not.
@@ -203,7 +205,8 @@ internal fun LibraryScreen(
         // The Audio languages page stays through a refresh, and through the first load after
         // recreation: its own changes refresh the Library, and it checks its draft against the rows.
         val row = openedId?.let { id -> readyRows.firstOrNull { it.id == id } }
-        val keepAudio = page == LibraryPage.Audio && (!isReady || row != null)
+        // The Subtitles page stays for the same reason.
+        val keepAudio = (page == LibraryPage.Audio || page == LibraryPage.Subtitles) && (!isReady || row != null)
         // Confirmations and drafts never outlive the data they were shown for.
         if (!keepAudio) page = LibraryPage.Details
         renameTitle = ""
@@ -220,6 +223,10 @@ internal fun LibraryScreen(
     fun reconcileAudioChanges() =
         latestRows.forEach { row -> row.audioInventory?.let { audioChanges.log.reconcile(row.id, it) } }
     LaunchedEffect(readyRows) { reconcileAudioChanges() }
+    // What Downloads and the stored files now show supersedes what was asked for.
+    LaunchedEffect(readyRows, subtitleResults) {
+        latestRows.forEach { row -> row.subtitleInventory?.let { subtitleChanges.reconcile(row.id, it) } }
+    }
     LaunchedEffect(audioResults) {
         delay(LibraryReloadSettleMs)
         reconcileAudioChanges()
@@ -277,6 +284,7 @@ internal fun LibraryScreen(
                     ?: if (result.value == true) "Removed ${SourceMetadataPolicy.title(row.title)} and its owned local assets." else "Remove did not change the item."
                 if (result.error == null && result.value == true) {
                     audioChanges.log.forget(row.id)
+                    subtitleChanges.forget(row.id)
                     // The deleted row must not leave its page open, nor may an earlier
                     // in-flight lookup resurrect removed metadata.
                     closePage()
@@ -300,11 +308,15 @@ internal fun LibraryScreen(
             LibraryPage.Details -> LibraryDetailsPage(
                 row = opened,
                 details = details,
-                message = message ?: audioChangeNotices(audioResults.filter { it.itemId == opened.id })
+                message = message ?: (
+                    audioChangeNotices(audioResults.filter { it.itemId == opened.id }) +
+                        subtitleChangeNotices(subtitleResults.filter { it.itemId == opened.id })
+                    )
                     .takeIf { it.isNotEmpty() }?.joinToString(" "),
                 onBack = { closePage() },
                 onPlay = onPlay,
                 onAudioLanguages = { message = null; page = LibraryPage.Audio },
+                onSubtitles = { message = null; page = LibraryPage.Subtitles },
                 onRename = startRename,
                 onRemove = startRemove,
                 onManage = { message = null; page = LibraryPage.Manage },
@@ -334,6 +346,16 @@ internal fun LibraryScreen(
                 mutationGateway = mutationGatewayProvider,
                 libraryRootPath = libraryRootPath,
                 changes = audioChanges,
+                onBack = { showDetails() },
+            )
+            LibraryPage.Subtitles -> LibrarySubtitlesPage(
+                row = opened,
+                details = details,
+                sourceGateway = sourceAnalysisGateway,
+                downloadGateway = downloadControlGateway,
+                mutationGateway = mutationGatewayProvider,
+                libraryRootPath = libraryRootPath,
+                changes = subtitleChanges,
                 onBack = { showDetails() },
             )
         }

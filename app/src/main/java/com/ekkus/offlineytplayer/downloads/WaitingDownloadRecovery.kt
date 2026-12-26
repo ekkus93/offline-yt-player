@@ -35,5 +35,5 @@ internal object WaitingDownloadRecovery {
  */
 internal object LanguageFollowUpPolicy {
     fun waitingJobIds(itemId: String, snapshots: List<CoreDownloadSnapshot>): List<String> =
-        WaitingDownloadRecovery.waitingJobIds(snapshots.filter { it.audioLanguage?.itemId == itemId })
+        WaitingDownloadRecovery.waitingJobIds(snapshots.filter { it.audioLanguage?.itemId == itemId || it.subtitles?.itemId == itemId })
 }

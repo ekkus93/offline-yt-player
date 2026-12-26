@@ -1,5 +1,8 @@
 package com.ekkus.offlineytplayer
 
+import com.ekkus.offlineytplayer.coregateway.CoreSubtitleInventoryTrack
+import com.ekkus.offlineytplayer.coregateway.CoreLibraryPlaybackSubtitleTrack
+import com.ekkus.offlineytplayer.coregateway.CoreAudioFileState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryItem
@@ -65,5 +68,45 @@ class MainActivityLibraryMappingTest {
     @Test fun validEmptyPlaybackIndexStillMapsLibraryNormally() {
         val empty = CoreGatewayResult<List<CoreLibraryPlaybackAsset>>(emptyList(), null)
         assertTrue(library.toLibraryScreenState(libraryRoot, empty) is LibraryScreenState.Ready)
+    }
+
+    @Test fun onlySubtitlesWithAPresentFileReachThePlayer() {
+        val tracks = listOf("en.1", "fr.1").map {
+            CoreLibraryPlaybackSubtitleTrack("s/$it.vtt", it.take(2), "vtt", it, "text/vtt")
+        }
+        val assets = CoreGatewayResult(
+            listOf(
+                CoreLibraryPlaybackAsset(
+                    itemId = library.value!!.single().itemId,
+                    videoRelativePath = "v/video.mp4",
+                    audioRelativePath = null,
+                    playable = true,
+                    unavailableReason = null,
+                    subtitleTracks = tracks,
+                ),
+            ),
+            null,
+        )
+        val inventory = CoreGatewayResult(
+            mapOf(
+                library.value!!.single().itemId to listOf(
+                    CoreSubtitleInventoryTrack("en.1", "en", fileState = CoreAudioFileState.Present),
+                    CoreSubtitleInventoryTrack("fr.1", "fr", fileState = CoreAudioFileState.Damaged),
+                ),
+            ),
+            null,
+        )
+
+        val root = java.nio.file.Files.createTempDirectory("subtitle-mapping").toFile()
+        listOf("v/video.mp4", "s/en.1.vtt", "s/fr.1.vtt").forEach {
+            File(root, it).apply { parentFile?.mkdirs() }.writeText("WEBVTT")
+        }
+
+        val mapped = library.toLibraryScreenState(root, assets, subtitleInventory = inventory)
+        root.deleteRecursively()
+
+        val row = (mapped as LibraryScreenState.Ready).rows.single()
+        assertTrue(row.subtitleTracks.single().path.endsWith("en.1.vtt"))
+        assertTrue(row.subtitleInventory?.size == 2)
     }
 }

@@ -77,6 +77,10 @@ internal class SchedulingDownloadControlGateway(
         // Plain retry reuses the old links, which may have expired; repairing the language
         // resolves fresh ones and replaces the failed download, also for a stored language
         // whose file is being fetched again (ADR 0008).
+        delegate.subtitleDownload(jobId)?.let { subtitle ->
+            val added = repairSubtitle(libraryRoot, subtitle.itemId, subtitle.trackId)
+            return CoreGatewayResult(value = added.error == null && added.value != null, error = added.error)
+        }
         val language = delegate.audioLanguageDownload(jobId)
             ?: return scheduleAfterMutation(jobId, delegate.retry(jobId))
         val added = repairAudioLanguage(libraryRoot, language.itemId, language.trackId)
@@ -90,6 +94,14 @@ internal class SchedulingDownloadControlGateway(
 
     override fun repairAudioLanguage(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> =
         scheduleLanguage(delegate.repairAudioLanguage(libraryRoot, itemId, trackId))
+
+    override fun subtitleDownload(jobId: String) = delegate.subtitleDownload(jobId)
+
+    override fun addSubtitle(itemId: String, trackId: String): CoreGatewayResult<String> =
+        scheduleLanguage(delegate.addSubtitle(itemId, trackId))
+
+    override fun repairSubtitle(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> =
+        scheduleLanguage(delegate.repairSubtitle(libraryRoot, itemId, trackId))
 
     private fun scheduleLanguage(added: CoreGatewayResult<String>): CoreGatewayResult<String> {
         val jobId = added.value

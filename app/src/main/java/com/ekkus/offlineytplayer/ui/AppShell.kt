@@ -205,6 +205,8 @@ internal fun OfflineYTPlayerApp(
                 onAudioLanguageSelected = audioChoices.save,
                 artworkPath = playing?.thumbnailPath,
                 quality = playing?.quality,
+                // Subtitles added or removed while the video is open reach its control.
+                librarySubtitles = playing?.subtitleTracks,
             ) {
                 playbackAsset = null
             }

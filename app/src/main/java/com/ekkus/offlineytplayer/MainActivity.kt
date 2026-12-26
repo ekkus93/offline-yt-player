@@ -273,6 +273,9 @@ class MainActivity : ComponentActivity() {
             val initialAudio = if (startupFailure == null) {
                 runCatching { playback.getOrNull()?.listAudioInventory(libraryRoot.absolutePath) }.getOrNull()
             } else null
+            val initialSubtitles = if (startupFailure == null) {
+                runCatching { playback.getOrNull()?.listSubtitleInventory(libraryRoot.absolutePath) }.getOrNull()
+            } else null
             val initialTitles = if (startupFailure == null) {
                 runCatching { presentations.getOrThrow().titlesByJobId() }
             } else {
@@ -281,7 +284,7 @@ class MainActivity : ComponentActivity() {
             val initialLibrary = when {
                 core.isFailure -> LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
                 startupFailure != null -> LibraryScreenState.Failed(startupFailure.startupReconciliationDiagnostic())
-                else -> openedCore!!.readInitialLibraryStateSafely(uiState.libraryQuery, libraryRoot, initialPlaybackAssets, initialAudio)
+                else -> openedCore!!.readInitialLibraryStateSafely(uiState.libraryQuery, libraryRoot, initialPlaybackAssets, initialAudio, initialSubtitles)
             }
             val initialDownloads = when {
                 core.isFailure -> DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
@@ -330,9 +333,12 @@ class MainActivity : ComponentActivity() {
                                 val audioResult = runCatching {
                                     libraryPlaybackGateway?.listAudioInventory(libraryRoot.absolutePath)
                                 }.getOrNull()
+                                val subtitleResult = runCatching {
+                                    libraryPlaybackGateway?.listSubtitleInventory(libraryRoot.absolutePath)
+                                }.getOrNull()
                                 runOnUiThread {
                                     if (!isDestroyed && statePublicationGate.permits(token)) {
-                                        uiState.libraryState = result.toLibraryScreenState(libraryRoot, playbackResult, audioResult)
+                                        uiState.libraryState = result.toLibraryScreenState(libraryRoot, playbackResult, audioResult, subtitleResult)
                                     }
                                 }
                             }

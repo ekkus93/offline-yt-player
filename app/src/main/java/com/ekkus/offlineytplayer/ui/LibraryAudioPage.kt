@@ -455,8 +455,14 @@ internal fun LibraryAudioPage(
                         },
                     )
                     requested(audio) -> StoredAudioProblemRow(audio.name, "Waiting to download. See Downloads.")
-                    audioRowStatus(audio).checkable -> AudioRow(audio, checked = checked(audio), enabled = !busy) {
-                        val trackId = audio.key.trackId ?: return@AudioRow
+                    audioRowStatus(audio).checkable -> LibraryCheckRow(
+                        audio.name,
+                        libraryAudioDetail(audio),
+                        checked = checked(audio),
+                        enabled = !busy,
+                        locked = audio.original,
+                    ) {
+                        val trackId = audio.key.trackId ?: return@LibraryCheckRow
                         if (audioRowStatus(audio) == AudioRowStatus.Saved) {
                             unwanted = ArrayList(if (trackId in unwanted) unwanted - trackId else unwanted + trackId)
                         } else {
@@ -535,7 +541,7 @@ internal fun LibraryAudioPage(
 }
 
 @Composable
-private fun AudioFooterText(text: String, maxLines: Int = 4) {
+internal fun AudioFooterText(text: String, maxLines: Int = 4) {
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -549,7 +555,7 @@ private fun AudioFooterText(text: String, maxLines: Int = 4) {
 
 /** A language with no checkbox: what is going on with it and what can be done about it. */
 @Composable
-private fun StoredAudioProblemRow(
+internal fun StoredAudioProblemRow(
     name: String,
     detail: String,
     fetch: String? = null,
@@ -557,9 +563,14 @@ private fun StoredAudioProblemRow(
     enabled: Boolean = true,
     onFetch: () -> Unit = {},
     onRemove: () -> Unit = {},
+    // What the file is, in the spoken names of the row and its buttons.
+    kind: String = "audio",
+    description: String? = null,
 ) {
     Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(Modifier.semantics(mergeDescendants = true) {}) {
+        Column(
+            Modifier.semantics(mergeDescendants = true) { description?.let { contentDescription = it } },
+        ) {
             Text(name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp))
             Text(
                 detail,
@@ -574,7 +585,7 @@ private fun StoredAudioProblemRow(
                         label,
                         onClick = onFetch,
                         tone = GlassButtonTone.Quiet,
-                        modifier = Modifier.semantics { contentDescription = "$label $name audio" },
+                        modifier = Modifier.semantics { contentDescription = "$label $name $kind" },
                         enabled = enabled,
                     )
                 }
@@ -583,7 +594,7 @@ private fun StoredAudioProblemRow(
                         "Remove",
                         onClick = onRemove,
                         tone = GlassButtonTone.Destructive,
-                        modifier = Modifier.semantics { contentDescription = "Remove $name audio" },
+                        modifier = Modifier.semantics { contentDescription = "Remove $name $kind" },
                         enabled = enabled,
                     )
                 }
@@ -621,7 +632,7 @@ private fun AudioResults(
 }
 
 /** The soft glow in the video's color at the top of the ground. */
-private fun Modifier.videoGlow(color: Color): Modifier = drawBehind {
+internal fun Modifier.videoGlow(color: Color): Modifier = drawBehind {
     drawRect(
         Brush.radialGradient(
             colors = listOf(color, color.copy(alpha = 0f)),
@@ -631,29 +642,39 @@ private fun Modifier.videoGlow(color: Color): Modifier = drawBehind {
     )
 }
 
+/** A file that is kept or added with a checkbox. A [locked] one is always kept. */
 @Composable
-private fun AudioRow(audio: LibraryAudioRow, checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+internal fun LibraryCheckRow(
+    name: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean,
+    locked: Boolean = false,
+    description: String? = null,
+    onToggle: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     val surface = if (checked) Modifier.libraryPanel(shape) else Modifier
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).then(surface).clip(shape)
-            .toggleable(value = checked, enabled = enabled && !audio.original, role = Role.Checkbox, onValueChange = { onToggle() })
+            .toggleable(value = checked, enabled = enabled && !locked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .semantics { description?.let { contentDescription = it } }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(audio.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp))
+            Text(name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp))
             Text(
-                libraryAudioDetail(audio),
+                detail,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                color = if (audio.original) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                color = if (locked) colors.onTertiaryContainer else colors.onSurfaceVariant,
             )
         }
         val box = RoundedCornerShape(6.dp)
         val fill = when {
-            audio.original -> colors.tertiary
+            locked -> colors.tertiary
             checked -> colors.primary
             else -> Color.Transparent
         }
@@ -665,10 +686,10 @@ private fun AudioRow(audio: LibraryAudioRow, checked: Boolean, enabled: Boolean,
         ) {
             if (checked) {
                 Icon(
-                    painterResource(if (audio.original) R.drawable.ic_offline_pin else R.drawable.ic_check),
+                    painterResource(if (locked) R.drawable.ic_offline_pin else R.drawable.ic_check),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = if (audio.original) colors.onTertiary else colors.onPrimary,
+                    tint = if (locked) colors.onTertiary else colors.onPrimary,
                 )
             }
         }

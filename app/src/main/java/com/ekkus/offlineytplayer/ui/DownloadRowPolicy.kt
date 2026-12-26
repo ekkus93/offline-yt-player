@@ -130,9 +130,10 @@ internal object DownloadPresentationPolicy {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 
-    /** "English audio" for the download of one extra audio language, null for a video's own. */
+    /** "English audio" or "English subtitles" for one file added to a video, else null. */
     fun languageName(row: DownloadRowModel): String? =
         row.audioLanguage?.let { "${SourceMetadataPolicy.diagnostic(it.languageName)} audio" }
+            ?: row.subtitleName?.let { "${SourceMetadataPolicy.diagnostic(it)} subtitles" }
 
     /** The video's title, followed by the language when the download is one language of it. */
     fun subject(row: DownloadRowModel): String =

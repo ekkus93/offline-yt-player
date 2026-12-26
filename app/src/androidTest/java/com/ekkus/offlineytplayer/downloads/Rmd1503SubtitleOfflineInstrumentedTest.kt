@@ -177,7 +177,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
+                    runCatching { compose.onNodeWithContentDescription("Subtitles: English").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -204,7 +204,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
                     selectedEnglishTextTrack,
                 )
 
-                compose.onNodeWithContentDescription("Subtitles: en").performClick()
+                compose.onNodeWithContentDescription("Subtitles: English").performClick()
                 compose.onNodeWithContentDescription("Subtitles: Off").assertIsDisplayed()
             } finally {
                 instrumentation.runOnMainSync { observer.release() }
@@ -316,7 +316,7 @@ class Rmd1503SubtitleOfflineInstrumentedTest {
             compose.libraryPlay().performClick()
             compose.waitUntil(15_000) {
                 runCatching { compose.onNodeWithText("On this phone").assertIsDisplayed() }.isSuccess &&
-                    runCatching { compose.onNodeWithContentDescription("Subtitles: en").assertIsDisplayed() }.isSuccess
+                    runCatching { compose.onNodeWithContentDescription("Subtitles: English").assertIsDisplayed() }.isSuccess
             }
 
             val instrumentation = InstrumentationRegistry.getInstrumentation()

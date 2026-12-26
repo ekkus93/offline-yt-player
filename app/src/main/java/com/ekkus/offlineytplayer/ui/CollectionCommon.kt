@@ -98,6 +98,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import com.ekkus.offlineytplayer.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
+import com.ekkus.offlineytplayer.coregateway.CoreSubtitleInventoryTrack
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +124,8 @@ internal data class LibraryRowModel(
     val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
     /** Every extra language stored or downloading, playable or not; null when it could not be read. */
     val audioInventory: List<CoreAudioInventoryTrack>? = emptyList(),
+    /** Every subtitle track stored or downloading, shown or not; null when it could not be read. */
+    val subtitleInventory: List<CoreSubtitleInventoryTrack>? = emptyList(),
 )
 
 internal data class DownloadRowModel(
@@ -141,6 +144,8 @@ internal data class DownloadRowModel(
     val queued: Boolean = false,
     /** Non-null when this is the download of one extra audio language. */
     val audioLanguage: DownloadRowAudioLanguage? = null,
+    /** Non-null when this download adds subtitles to a video: the track's name. */
+    val subtitleName: String? = null,
     /** A thumbnail file inside the library, already checked; null shows the placeholder. */
     val thumbnailPath: String? = null,
 )

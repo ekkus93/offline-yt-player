@@ -60,6 +60,7 @@ import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiPlaybackPositionGateway
 import com.ekkus.offlineytplayer.playback.DetectedAudioInfo
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
+import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
 import com.ekkus.offlineytplayer.settings.AppSettingsMutation
@@ -116,9 +117,13 @@ internal fun PortraitPlayerScreen(
     // the screen its glow, and the quality that was downloaded.
     artworkPath: String? = null,
     quality: String? = null,
+    // What the Library stores of the video's subtitles now; null when it cannot say.
+    librarySubtitles: List<LocalSubtitleTrack>? = null,
     onBack: () -> Unit,
 ) {
-    val validated = remember(asset) { LocalPlaybackPolicy.validate(asset) }
+    val validated = remember(asset, librarySubtitles) {
+        LocalPlaybackPolicy.validate(librarySubtitles?.let { asset.copy(subtitleTracks = it) } ?: asset)
+    }
     // Library-owned subtitle files may disappear or be truncated after an app
     // restore. Validate only the six-byte VTT signature, without sending
     // anything over the network or reading arbitrary provider metadata.
@@ -162,7 +167,9 @@ internal fun PortraitPlayerScreen(
     // Saved, with the position, play state and fullscreen below, so a recreated Activity
     // (dark mode, font size, language) carries on where the viewer was instead of
     // restarting from the asset's start position with default tracks.
-    var selectedSubtitleIndex by rememberSaveable(asset) { mutableIntStateOf(if (subtitleLabels.isEmpty()) -1 else 0) }
+    // Kept by file, so a track added or removed beside it does not move the choice. Null is Off.
+    var selectedSubtitlePath by rememberSaveable(asset) { mutableStateOf(validated.subtitleTracks.firstOrNull()?.path) }
+    val selectedSubtitleIndex = validated.subtitleTracks.indexOfFirst { it.path == selectedSubtitlePath }
     var selectedAudioIndex by rememberSaveable(asset) { mutableIntStateOf(if (assetAudioLabels.isEmpty()) -1 else 0) }
     var controller by remember(asset) { mutableStateOf<MediaController?>(null) }
     var displayedTitle by remember(asset) { mutableStateOf(validated.title) }
@@ -258,7 +265,11 @@ internal fun PortraitPlayerScreen(
                     ?.let { connected.selectAudioGroup(it.group) }
             }
             connected.addListener(object : Player.Listener {
-                override fun onTracksChanged(tracks: Tracks) = refreshDetectedAudio(tracks)
+                override fun onTracksChanged(tracks: Tracks) {
+                    refreshDetectedAudio(tracks)
+                    val shown = validated.subtitleTracks.indexOfFirst { it.path == selectedSubtitlePath }
+                    if (!disposed && shown >= 0) connected.applySubtitleSelection(validated, shown)
+                }
 
                 // A missing or unreadable language file fails the whole merged source, so fall
                 // back to the original (ADR 0008). The remembered choice is left alone.
@@ -488,8 +499,9 @@ internal fun PortraitPlayerScreen(
                     description = subtitleLabel,
                     enabled = controller != null && subtitleLabels.isNotEmpty(),
                     onClick = {
-                        selectedSubtitleIndex = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
-                        controller?.applySubtitleSelection(validated, selectedSubtitleIndex)
+                        val next = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
+                        selectedSubtitlePath = validated.subtitleTracks.getOrNull(next)?.path
+                        controller?.applySubtitleSelection(validated, next)
                     },
                 ),
                 ProgramChoice(
@@ -741,14 +753,23 @@ private val VideoRadius = 14.dp
 internal fun subtitleControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Subtitles"; selectedIndex in labels.indices -> "Subtitles: ${labels[selectedIndex]}"; else -> "Subtitles: Off" }
 internal fun audioControlLabel(labels: List<String>, selectedIndex: Int): String = when { labels.isEmpty() -> "Audio"; selectedIndex in labels.indices -> "Audio: ${labels[selectedIndex]}"; else -> "Audio" }
 private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, selectedIndex: Int) {
-    val builder = trackSelectionParameters.buildUpon()
+    val builder = trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
     if (selectedIndex !in asset.subtitleTracks.indices) {
         builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
     } else {
         builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-        builder.setPreferredTextLanguage(asset.subtitleTracks[selectedIndex].language)
+        val wanted = asset.subtitleTracks[selectedIndex]
+        builder.setPreferredTextLanguage(wanted.language)
+        // A language alone cannot tell written and generated subtitles of it apart.
+        if (asset.subtitleTracks.count { it.language == wanted.language } > 1) {
+            val label = LocalPlaybackPolicy.availableSubtitleLabels(asset)[selectedIndex]
+            currentTracks.groups.firstOrNull {
+                it.type == C.TRACK_TYPE_TEXT && it.length > 0 && it.getTrackFormat(0).label == label
+            }?.let { builder.setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, listOf(0))) }
+        }
     }
-    trackSelectionParameters = builder.build()
+    val parameters = builder.build()
+    if (parameters != trackSelectionParameters) trackSelectionParameters = parameters
 }
 /**
  * Loads the video again with another audio file, at the same position. Speed and the subtitle

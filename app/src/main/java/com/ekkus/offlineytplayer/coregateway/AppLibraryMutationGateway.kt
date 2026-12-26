@@ -20,6 +20,17 @@ interface AppLibraryMutationGateway : Closeable {
         value = false,
         error = CoreGatewayError("library_remove_audio_language", "Removing audio languages is unavailable.", false),
     )
+
+    /** Deletes one subtitle file; the video and its audio stay. Fails by default, as above. */
+    fun removeSubtitle(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        confirmed: Boolean,
+    ): CoreGatewayResult<Boolean> = CoreGatewayResult(
+        value = false,
+        error = CoreGatewayError("library_remove_subtitle", "Removing subtitles is unavailable.", false),
+    )
 }
 
 class GeneratedUniffiLibraryMutationGateway private constructor(
@@ -66,6 +77,22 @@ class GeneratedUniffiLibraryMutationGateway private constructor(
         return CoreGatewayResult(
             value = removed,
             error = errorMessage?.let { CoreGatewayError("library_remove_audio_language", it, false) },
+        )
+    }
+
+    override fun removeSubtitle(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        confirmed: Boolean,
+    ): CoreGatewayResult<Boolean> {
+        checkNotMainThread()
+        val result = call(removeService, "removeSubtitle", libraryRoot, itemId, trackId, confirmed)
+        val errorMessage = readRequiredNullableMutationError(result)
+        val removed = readRequiredBooleanMutation(result, "removed")
+        return CoreGatewayResult(
+            value = removed,
+            error = errorMessage?.let { CoreGatewayError("library_remove_subtitle", it, false) },
         )
     }
 

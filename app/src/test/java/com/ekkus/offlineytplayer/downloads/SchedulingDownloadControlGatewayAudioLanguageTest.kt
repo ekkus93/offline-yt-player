@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer.downloads
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.coregateway.CoreSubtitleDownload
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
 import com.ekkus.offlineytplayer.coregateway.FakeDownloadControlGateway
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
@@ -82,5 +83,19 @@ class SchedulingDownloadControlGatewayAudioLanguageTest {
 
         assertEquals(listOf(options), delegate.enqueuedSelections)
         assertEquals(listOf("video"), scheduled.map { it.queueItemId })
+    }
+
+    @Test
+    fun subtitlesAreScheduledAndRetriedThroughRepair() {
+        delegate.subtitleDownloads["failed-subtitles"] = CoreSubtitleDownload("item", "fr", "fr.vtt")
+
+        gateway.addSubtitle("item", "fr.vtt")
+        assertEquals(CoreGatewayResult(value = true, error = null), gateway.retry("failed-subtitles"))
+
+        assertEquals(listOf("item" to "fr.vtt"), delegate.addedSubtitles)
+        assertEquals(listOf(Triple("/library", "item", "fr.vtt")), delegate.repairedSubtitles)
+        assertEquals(emptyList<String>(), delegate.retriedJobIds)
+        assertEquals(listOf("subtitle-job", "subtitle-job"), scheduled.map { it.queueItemId })
+        assertEquals(DownloadNetworkPreference.WifiOnly, scheduled.first().networkPreference)
     }
 }

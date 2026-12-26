@@ -53,6 +53,26 @@ interface AppDownloadControlGateway : Closeable {
             value = null,
             error = CoreGatewayError("unsupported", "Repairing audio languages is unavailable", false),
         )
+
+    /** Non-null when [jobId] adds subtitles to a video in the Library. */
+    fun subtitleDownload(jobId: String): CoreSubtitleDownload? = null
+
+    /**
+     * Queues one subtitle track for a video in the Library, with a freshly resolved link, and
+     * returns its download id. Returns as [addAudioLanguage] does.
+     */
+    fun addSubtitle(itemId: String, trackId: String): CoreGatewayResult<String> =
+        CoreGatewayResult(
+            value = null,
+            error = CoreGatewayError("unsupported", "Adding subtitles is unavailable", false),
+        )
+
+    /** Fetches subtitles again: a missing or damaged file, or a failed or canceled download. */
+    fun repairSubtitle(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> =
+        CoreGatewayResult(
+            value = null,
+            error = CoreGatewayError("unsupported", "Repairing subtitles is unavailable", false),
+        )
 }
 
 class GeneratedUniffiDownloadControlGateway private constructor(
@@ -61,6 +81,7 @@ class GeneratedUniffiDownloadControlGateway private constructor(
 ) : AppDownloadControlGateway {
     // A property, not a constructor parameter, so JVM tests can replace the native lookup.
     internal var audioLanguageLookup: (String) -> CoreAudioLanguageDownload? = ::generatedAudioLanguageDownload
+    internal var subtitleLookup: (String) -> CoreSubtitleDownload? = ::generatedSubtitleDownload
 
     fun enqueueAsync(
         jobId: String,
@@ -126,6 +147,30 @@ class GeneratedUniffiDownloadControlGateway private constructor(
     ): CoreGatewayResult<String> {
         checkNotMainThread()
         val result = callFfi("repairAudioLanguage", libraryRoot, itemId, trackId)
+        return CoreGatewayResult(
+            value = readNullable(result, "jobId", "job_id") as String?,
+            error = readError(result),
+        )
+    }
+
+    override fun subtitleDownload(jobId: String): CoreSubtitleDownload? = subtitleLookup(jobId)
+
+    override fun addSubtitle(itemId: String, trackId: String): CoreGatewayResult<String> {
+        checkNotMainThread()
+        val result = callFfi("addSubtitle", itemId, trackId)
+        return CoreGatewayResult(
+            value = readNullable(result, "jobId", "job_id") as String?,
+            error = readError(result),
+        )
+    }
+
+    override fun repairSubtitle(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+    ): CoreGatewayResult<String> {
+        checkNotMainThread()
+        val result = callFfi("repairSubtitle", libraryRoot, itemId, trackId)
         return CoreGatewayResult(
             value = readNullable(result, "jobId", "job_id") as String?,
             error = readError(result),
@@ -202,6 +247,11 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     var addAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
     val repairedAudioLanguages = mutableListOf<Triple<String, String, String>>()
     var repairAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
+    val addedSubtitles = mutableListOf<Pair<String, String>>()
+    val repairedSubtitles = mutableListOf<Triple<String, String, String>>()
+    val subtitleDownloads = mutableMapOf<String, CoreSubtitleDownload>()
+    var addSubtitleResult: CoreGatewayResult<String> = CoreGatewayResult(value = "subtitle-job", error = null)
+    var repairSubtitleResult: CoreGatewayResult<String> = CoreGatewayResult(value = "subtitle-job", error = null)
 
     override fun enqueue(jobId: String): CoreGatewayResult<Boolean> {
         enqueuedJobIds += jobId
@@ -252,6 +302,18 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     override fun repairAudioLanguage(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> {
         repairedAudioLanguages += Triple(libraryRoot, itemId, trackId)
         return repairAudioLanguageResult
+    }
+
+    override fun subtitleDownload(jobId: String): CoreSubtitleDownload? = subtitleDownloads[jobId]
+
+    override fun addSubtitle(itemId: String, trackId: String): CoreGatewayResult<String> {
+        addedSubtitles += itemId to trackId
+        return addSubtitleResult
+    }
+
+    override fun repairSubtitle(libraryRoot: String, itemId: String, trackId: String): CoreGatewayResult<String> {
+        repairedSubtitles += Triple(libraryRoot, itemId, trackId)
+        return repairSubtitleResult
     }
 
     override fun close() = Unit

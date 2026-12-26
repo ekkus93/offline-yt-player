@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreAudioFileState
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
@@ -56,7 +57,8 @@ internal fun libraryRemoveWarning(row: LibraryRowModel): String {
     val parts = buildList {
         add("The video")
         if (extras > 0) add("its ${extras + 1} audio languages")
-        if (row.subtitleTracks.isNotEmpty()) add("its subtitles")
+        val stored = row.subtitleInventory.orEmpty().any { it.fileState != CoreAudioFileState.NotSaved }
+        if (row.subtitleTracks.isNotEmpty() || stored) add("its subtitles")
     }
     val what = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
     val verb = if (parts.size == 1) "is" else "are"

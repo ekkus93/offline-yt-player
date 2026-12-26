@@ -97,6 +97,8 @@ data class CoreDownloadSnapshot(
     val audioLanguage: CoreAudioLanguageDownload? = null,
     /** Artwork for the row, relative to the library root. The file may not exist. */
     val thumbnailRelativePath: String? = null,
+    /** Non-null when this download adds subtitles to a video in the Library. */
+    val subtitles: CoreSubtitleDownload? = null,
 )
 
 data class CoreStartupReconciliation(
@@ -191,7 +193,12 @@ class GeneratedUniffiCoreGateway private constructor(
         val result = callFfi(ffiService, "downloadQueue")
         return CoreGatewayResult(
             value = readList(result, "jobs").map(::mapDownloadSnapshot)
-                .map { it.copy(audioLanguage = generatedAudioLanguageDownload(it.jobId)) },
+                .map {
+                    it.copy(
+                        audioLanguage = generatedAudioLanguageDownload(it.jobId),
+                        subtitles = generatedSubtitleDownload(it.jobId),
+                    )
+                },
             error = readError(result),
         )
     }
