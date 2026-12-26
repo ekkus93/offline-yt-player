@@ -78,7 +78,7 @@ internal fun downloadSetupFor(
     val preferredQualityLabel = AddWorkflowPolicy.preferredQualityLabel(
         keyedQuality,
         defaultQuality,
-        qualityLabels.firstOrNull() ?: analysis.qualityLabel,
+        analysis.qualityLabel,
     )
     val qualityChoiceIdsByLabel =
         keyedQuality.associate { (label, option) -> label to option.choiceId }

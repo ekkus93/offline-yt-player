@@ -102,8 +102,8 @@ internal object AddWorkflowPolicy {
 
     /**
      * The quality Add preselects: "Audio only" when Settings asks for it and the source offers
-     * it, otherwise the choice the core marks as recommended. The first choice is only for a
-     * list with no mark.
+     * it, otherwise the choice the core marks as recommended. With no mark it is the quality the
+     * analysis names ([fallback]), and failing that the first choice.
      */
     fun preferredQualityLabel(
         options: List<Pair<String, CoreSourceQualityChoice>>,
@@ -114,6 +114,7 @@ internal object AddWorkflowPolicy {
             .takeIf { configured == DefaultQualitySetting.AudioOnly }
         val chosen = audioOnly
             ?: options.firstOrNull { it.second.recommended }
+            ?: options.firstOrNull { it.first.trim().equals(fallback.trim(), ignoreCase = true) }
             ?: options.firstOrNull()
         return chosen?.first ?: fallback
     }

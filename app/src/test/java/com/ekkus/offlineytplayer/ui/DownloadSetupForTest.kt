@@ -105,9 +105,11 @@ class DownloadSetupForTest {
     }
 
     @Test
-    fun aListWithNoMarkPreselectsItsFirstChoice() {
+    fun aListWithNoMarkPreselectsTheQualityTheAnalysisNames() {
         val unmarked = analysis.copy(qualityOptions = analysis.qualityOptions.map { it.copy(recommended = false) })
-        assertEquals("q1080", downloadSetupFor(unmarked, DefaultQualitySetting.BestCompatible, "None").selectedQualityChoiceId)
+        assertEquals("q720", downloadSetupFor(unmarked, DefaultQualitySetting.BestCompatible, "None").selectedQualityChoiceId)
+        val unnamed = unmarked.copy(qualityLabel = "Best")
+        assertEquals("q1080", downloadSetupFor(unnamed, DefaultQualitySetting.BestCompatible, "None").selectedQualityChoiceId)
     }
 
     @Test
