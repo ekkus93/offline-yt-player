@@ -11,10 +11,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -96,7 +98,13 @@ class AudioLanguageSummaryRowInstrumentedTest {
             runCatching { compose.onNodeWithText("Summary fixture").assertExists() }.isSuccess
         }
         compose.onNode(hasText("Audio languages") and hasClickAction()).performClick()
-        names.drop(1).forEach { compose.onNodeWithText(it).performClick() }
+        // At large text the list scrolls between the title and the fixed button (ADR 0005),
+        // and a language below the fold is not there until it is scrolled to.
+        names.drop(1).forEach {
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(it))
+            compose.onNodeWithText(it).assertIsDisplayed().performClick()
+        }
+        compose.onNodeWithText("Use these languages").assertIsDisplayed()
         compose.onNodeWithText("Use these languages").performClick()
         assertRow(names, shown, oneLine = fontScale == 1.0f)
     }
