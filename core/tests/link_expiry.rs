@@ -27,6 +27,7 @@ const VIDEO: &str = "video";
 const AUDIO: &str = "audio";
 const DUB: &str = "audio:fr:fr.4";
 const SUBS: &str = "subtitle:en:.en";
+const ART: &str = "thumbnail";
 
 type Hook = Box<dyn FnOnce() + Send>;
 
@@ -62,6 +63,8 @@ struct World {
     media_id: String,
     larger_original_listed_first: bool,
     asked_audio_format: Option<String>,
+    /// A second plan names the thumbnail too, under the current token.
+    replans_thumbnail: bool,
 }
 
 impl World {
@@ -92,6 +95,7 @@ impl Fixture {
                 (AUDIO, 120_000),
                 (DUB, 90_000),
                 (SUBS, 500),
+                (ART, 700),
             ]
             .map(|(name, size)| (name.to_owned(), size))
             .into(),
@@ -277,6 +281,7 @@ impl Source {
         let (kind, extension, mime) = match id {
             VIDEO => (MediaKind::Video, "mp4", "video/mp4"),
             SUBS => (MediaKind::Subtitle, "vtt", "text/vtt"),
+            ART => (MediaKind::Thumbnail, "jpg", "image/jpeg"),
             _ => (MediaKind::Audio, "m4a", "audio/mp4"),
         };
         let label = |language: &str, track_id: &str| AudioTrackLabel {
@@ -290,7 +295,7 @@ impl Source {
             kind,
             url: self.fixture.link(id),
             relative_path: format!("items/{JOB}/{}.{extension}", id.replace(':', "-")),
-            expected_bytes: (id != SUBS).then_some(size),
+            expected_bytes: (id != SUBS && id != ART).then_some(size),
             expected_sha256: None,
             mime_type: Some(mime.into()),
             audio_label: match id {
@@ -434,6 +439,9 @@ impl MediaSource for Source {
             }
             if subtitle_track_id.is_some() {
                 ids.push(SUBS);
+            }
+            if self.fixture.world().replans_thumbnail {
+                ids.push(ART);
             }
             self.plan(&ids)
         })
@@ -1132,4 +1140,85 @@ fn removing_the_language_during_the_resolve_resurrects_nothing() {
     assert!(item.assets.iter().all(|asset| asset.asset_id != DUB));
     assert!(!app.root().join("items/job/audio-fr-fr.4.m4a").exists());
     assert!(app.root().join("items/job/video.mp4").is_file());
+}
+
+/// Media links replaced for a download that also plans a thumbnail, whose own link expired
+/// with them: the second plan may name a new thumbnail link or none at all.
+fn replaced_links_with_an_expired_thumbnail(replans_thumbnail: bool) {
+    let app = App::queued(4, &[VIDEO, AUDIO, ART]);
+    app.fixture.world().replans_thumbnail = replans_thumbnail;
+    app.fixture.expire();
+
+    app.run(JOB, 10);
+
+    app.assert_completed();
+    app.assert_files(&[VIDEO, AUDIO]);
+    assert_eq!(app.fixture.resolves(), 1);
+    assert_eq!(app.fixture.requests_for(ART).len(), 1, "not tried again");
+    let item = app.library().get(JOB).unwrap().unwrap();
+    assert!(item.assets.iter().all(|asset| asset.asset_id != ART));
+    assert_eq!(app.row(JOB).unwrap().total_bytes, Some(420_000));
+}
+
+#[test]
+fn a_second_plan_without_a_thumbnail_does_not_fail_the_download() {
+    replaced_links_with_an_expired_thumbnail(false);
+}
+
+#[test]
+fn a_second_plan_with_another_thumbnail_link_does_not_restart_the_download() {
+    replaced_links_with_an_expired_thumbnail(true);
+}
+
+#[test]
+fn an_expired_thumbnail_link_alone_resolves_nothing() {
+    for status in [403, 410] {
+        let app = App::queued(4, &[VIDEO, AUDIO, ART]);
+        app.fixture.world().refuse.insert(ART.into(), status);
+
+        app.run(JOB, 10);
+
+        app.assert_completed();
+        app.assert_files(&[VIDEO, AUDIO]);
+        assert_eq!(app.fixture.resolves(), 0);
+        assert_eq!(app.fixture.requests_for(ART).len(), 1);
+    }
+}
+
+#[test]
+fn an_expired_thumbnail_link_does_not_use_up_the_replacements() {
+    let app = App::queued(4, &[VIDEO, AUDIO, ART]);
+    app.fixture.world().refuse.insert(ART.into(), 403);
+    app.fixture.world().expire_after_each = true;
+    for _ in 0..20 {
+        app.fixture.once(VIDEO, Once::Cut(10_000));
+    }
+    let mut now = 10;
+    for _ in 0..20 {
+        if app.row(JOB).unwrap().state == DownloadState::Failed {
+            break;
+        }
+        app.run(JOB, now);
+        now += LATER;
+    }
+    app.assert_failed(JOB, ErrorKind::HttpStatus);
+    assert_eq!(app.fixture.resolves(), 8, "all of them went to the media");
+}
+
+#[test]
+fn a_saved_thumbnail_is_kept_when_links_are_replaced() {
+    let app = App::queued(1, &[VIDEO, AUDIO, ART]);
+    app.fixture.once(VIDEO, Once::Cut(100_000));
+    app.run(JOB, 10);
+    assert_eq!(app.state(JOB), DownloadState::Failed);
+    app.fixture.expire();
+
+    assert!(app.control().retry(JOB.into()).updated);
+    app.run(JOB, 20);
+
+    app.assert_completed();
+    app.assert_files(&[VIDEO, AUDIO, ART]);
+    assert_eq!(app.fixture.resolves(), 1);
+    assert_eq!(app.fixture.requests_for(ART), [0], "fetched once");
+    assert_eq!(app.fixture.requests_for(VIDEO), [0, 100_000, 100_000]);
 }
