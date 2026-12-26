@@ -4,7 +4,7 @@ Status: proposed, partly decided. The owner decided the points under "Decision" 
 
 ## Context
 
-The app downloads a video for watching inside the app. Its "Audio only" quality downloads only the audio of a **new** video, into the Library. It does not give the viewer a file to use elsewhere.
+The app downloads a video for watching inside the app. Its settings offer "Audio only" as a default quality, but no source offers a quality of that name today (checked 2026-12-26): YouTube offers video heights, so the app cannot download only a YouTube video's audio; a direct link to an audio file is offered as "Original audio file". Either way the download goes into the Library and does not give the viewer a file to use elsewhere.
 
 Export is a different thing: it makes an audio file from a video that is **already saved**, for use outside the app. ADR 0008 left it out of scope ("It needs its own decision"), and `docs/UI_UX_SPEC_2026-12-23.md` listed it as open (section 8, item 3).
 
