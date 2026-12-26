@@ -41,7 +41,8 @@ if ! command -v "$adb_bin" >/dev/null 2>&1; then
     adb_bin="${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb"
 fi
 export ADB="$adb_bin"
-aapt2=${AAPT2:-${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/aapt2}
+# The newest installed build-tools.
+aapt2=${AAPT2:-$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)}
 adb_cmd() { "$adb_bin" -s "$ANDROID_SERIAL" "$@"; }
 prop() { adb_cmd shell getprop "$1" | tr -d '\r'; }
 

@@ -39,7 +39,7 @@ def add_items(database: Path, count: int) -> None:
             connection.execute(
                 "INSERT OR REPLACE INTO library_items(item_id, provider, source_media_id, canonical_url, "
                 "display_title, duration_ms, quality_label, created_at_epoch_ms, playback_position_ms, completed) "
-                "VALUES(?, 'fixture', ?, ?, ?, 20000, '720p', ?, ?, 0)",
+                "VALUES(?, 'fixture', ?, ?, ?, 20000, '720p', ?, ?, 1)",
                 (item, item, f"https://fixture.invalid/watch/{item}", item_title(number),
                  1_700_000_000_000 - number, 5000 if number == 1 else 0),
             )

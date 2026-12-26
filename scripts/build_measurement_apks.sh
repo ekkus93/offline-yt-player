@@ -20,7 +20,8 @@ checkout=$(cd "$1" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
 keystore=${OYP_BENCH_KEYSTORE:-$HOME/.android/debug.keystore}
-apksigner=${APKSIGNER:-${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0/apksigner}
+# The newest installed build-tools.
+apksigner=${APKSIGNER:-$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)}
 
 if [ ! -f "$keystore" ]; then
     echo "No keystore at $keystore." >&2

@@ -116,7 +116,8 @@ class Device:
         return self.adb("shell", command, check=check)
 
     def install(self, apk: Path) -> None:
-        output = self.adb("install", "--user", "0", "-t", str(apk))
+        # -g: a first launch must not stop on the notification permission dialog.
+        output = self.adb("install", "--user", "0", "-t", "-g", str(apk))
         if "Success" not in output:
             raise SystemExit(f"Failed to install APK {apk}: {output.strip()}")
 
@@ -208,8 +209,14 @@ def device_record(device: Device) -> dict[str, str]:
 
 
 def apk_tool() -> str:
-    default = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk")) / "build-tools/37.0.0/aapt2"
-    return os.environ.get("AAPT2", str(default))
+    """$AAPT2, else the one of the newest installed build-tools."""
+    if "AAPT2" in os.environ:
+        return os.environ["AAPT2"]
+    sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk"))
+    installed = sorted(
+        sdk.glob("build-tools/*/aapt2"), key=lambda p: [int(n) for n in re.findall(r"\d+", p.parent.name)]
+    )
+    return str(installed[-1]) if installed else "aapt2"
 
 
 def apk_badging(apk: Path) -> tuple[str, bool]:
