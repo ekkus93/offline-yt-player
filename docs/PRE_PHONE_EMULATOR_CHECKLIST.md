@@ -67,7 +67,7 @@ Only these need the A54 after the list above passes:
 `connectedDebugAndroidTest`, `scripts/run_instrumentation_class.py`, `scripts/run_local_device_smoke.sh`
 and the base and required smoke scripts uninstall the app, which deletes its Library. There is no
 backup (`allowBackup=false`).
-Coming with a separate change: the instrumentation runner and local smoke script refuse to uninstall on a physical device unless `--allow-uninstall-on-physical-device` is passed.
+These scripts refuse to act on that id on anything that is not positively an emulator, and refuse when no serial is pinned and more than one device is attached (`scripts/physical_device_guard.py`). `--allow-uninstall-on-physical-device` overrides it; only the owner may decide to pass it. The guard does not cover Gradle or adb run by hand.
 
 Ask the owner before using the phone, and pin its serial (`ANDROID_SERIAL` or `adb -s`). These are
 safe, because they use a separate application id:

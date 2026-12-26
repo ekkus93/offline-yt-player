@@ -1,5 +1,7 @@
 #!/bin/sh
-# Run the required Android smoke suite on a local emulator or phone.
+# Run the required Android smoke suite on a local emulator. Never on a phone
+# that has the real app: each class run uninstalls it and deletes its Library
+# (the run refuses unless --allow-uninstall-on-physical-device is passed).
 #
 #   ANDROID_SERIAL=<serial> sh scripts/run_local_device_smoke.sh [--landscape]
 #       [--allow-uninstall-on-physical-device]
