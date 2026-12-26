@@ -63,7 +63,7 @@ internal object DownloadScreenPolicy {
     fun legalActions(row: DownloadRowModel) = when (row.state) {
         DownloadUiState.Active -> listOf(DownloadRowAction.Pause, DownloadRowAction.Cancel)
         DownloadUiState.Paused -> listOf(DownloadRowAction.Resume, DownloadRowAction.Cancel)
-        DownloadUiState.Failed -> listOf(DownloadRowAction.Retry, DownloadRowAction.Remove)
+        DownloadUiState.Failed -> listOfNotNull(DownloadRowAction.Retry.takeIf { row.retryable }, DownloadRowAction.Remove)
         DownloadUiState.Canceled -> listOf(DownloadRowAction.Remove)
         // Its video is in the Library, which is where it is removed.
         DownloadUiState.Completed -> emptyList()

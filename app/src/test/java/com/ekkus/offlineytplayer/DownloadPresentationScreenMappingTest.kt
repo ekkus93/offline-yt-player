@@ -5,6 +5,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.ui.DownloadPresentationPolicy
+import com.ekkus.offlineytplayer.ui.DownloadRowAction
 import com.ekkus.offlineytplayer.ui.DownloadScreenPolicy
 import com.ekkus.offlineytplayer.ui.DownloadWaitPolicy
 import com.ekkus.offlineytplayer.ui.DownloadsScreenState
@@ -26,22 +27,19 @@ class DownloadPresentationScreenMappingTest {
     )
 
     @Test
-    fun missingPresentationTitleFailsClosed() {
-        val state = CoreGatewayResult(value = listOf(snapshot), error = null)
-            .toDownloadsScreenState(emptyMap())
+    fun aRowWithoutAStoredTitleDoesNotBlankTheList() {
+        val failed = snapshot.copy(jobId = "repair:item", state = CoreDownloadState.FAILED)
+        listOf(emptyMap(), mapOf("repair:item" to "   ")).forEach { untitled ->
+            val state = CoreGatewayResult(value = listOf(snapshot, failed), error = null)
+                .toDownloadsScreenState(untitled + ("job-1" to "Saved title"))
 
-        assertEquals(
-            DownloadsScreenState.Failed("Download presentation metadata is unavailable."),
-            state,
-        )
-    }
-
-    @Test
-    fun blankPresentationTitleFailsClosed() {
-        val state = CoreGatewayResult(value = listOf(snapshot), error = null)
-            .toDownloadsScreenState(mapOf("job-1" to "   "))
-
-        assertTrue(state is DownloadsScreenState.Failed)
+            state as DownloadsScreenState.Ready
+            assertEquals(listOf("Saved title", "Untitled download"), state.rows.map { it.title })
+            assertEquals(
+                listOf(DownloadRowAction.Remove),
+                DownloadScreenPolicy.legalActions(state.rows.last()),
+            )
+        }
     }
 
     @Test

@@ -213,9 +213,6 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
     ) {
         return DownloadsScreenState.Failed("Download queue identity metadata is invalid.")
     }
-    if (snapshots.any { titlesByJobId[it.jobId].isNullOrBlank() }) {
-        return DownloadsScreenState.Failed("Download presentation metadata is unavailable.")
-    }
     val languages = downloadRowAudioLanguages(snapshots.mapNotNull { it.audioLanguage })
     return DownloadsScreenState.Ready(snapshots.map { snapshot ->
         val total = snapshot.totalBytes
@@ -233,11 +230,15 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
         val untouched = queued && snapshot.bytesDownloaded <= 0L
         // A download that is not moving has no current speed; never show the last sample.
         val metrics = liveMetrics[snapshot.jobId].takeIf { !queued && waiting == null }
+        // The core records some failures without a title or a plan (startup recovery). Such a
+        // row is listed with a stand-in name and, having nothing to run again, no Retry.
+        val storedTitle = titlesByJobId[snapshot.jobId]?.takeIf { it.isNotBlank() }
         DownloadRowModel(
             id = snapshot.jobId,
+            retryable = storedTitle != null,
             audioLanguage = snapshot.audioLanguage?.let(languages::get),
             subtitleName = snapshot.subtitles?.let { SubtitleNames.queued(it.trackId, it.language) },
-            title = SourceMetadataPolicy.title(checkNotNull(titlesByJobId[snapshot.jobId])),
+            title = storedTitle?.let(SourceMetadataPolicy::title) ?: "Untitled download",
             thumbnailPath = libraryRoot?.let { root ->
                 snapshot.thumbnailRelativePath?.let { safeLocalPlaybackPath(root, it) }
             },
