@@ -113,6 +113,8 @@ internal object DownloadWaitPolicy {
 internal object DownloadPresentationPolicy {
     private const val EtaUnavailable = "ETA unavailable"
     const val Queued = "Queued"
+    private const val NoConnection = "Stopped: no connection"
+    private const val NoStorage = "Stopped: not enough storage space"
 
     /** One-line queue summary, e.g. "2 downloading, 1 needs attention"; null when nothing to summarise. */
     fun summary(rows: List<DownloadRowModel>): String? {
@@ -153,7 +155,7 @@ internal object DownloadPresentationPolicy {
                 listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), language, progressUnknown, size)
             } else listOfNotNull(language, progressUnknown, size, timeLeft(row))
             DownloadUiState.Paused -> listOfNotNull("Paused", language, progressUnknown, size)
-            DownloadUiState.Failed -> friendlyError(row.error).let { reason ->
+            DownloadUiState.Failed -> friendlyError(row.error, row.errorKind).let { reason ->
                 listOf(if (language == null) reason else "$language ${reason.replaceFirstChar(Char::lowercaseChar)}")
             }
             DownloadUiState.Completed -> listOf(if (language == null) "In your library" else "$language, in your library")
@@ -172,15 +174,26 @@ internal object DownloadPresentationPolicy {
         SourceMetadataPolicy.diagnostic(row.etaLabel).takeUnless { it == EtaUnavailable }
 
     /**
-     * The row's line for a failure. Only recognized failures are named; any other reads as the
-     * generic line, and [unrecognizedReason] keeps its text for the row's details.
+     * The row's line for a failure. It is named by the core's [kind] where that says enough, and
+     * by the words of [raw] otherwise. Only recognized failures are named; any other reads as
+     * the generic line, and [unrecognizedReason] keeps its text for the row's details.
      */
-    fun friendlyError(raw: String?): String =
-        raw?.let { recognizedFailure(redactedReason(it)) } ?: "Stopped: something went wrong"
+    fun friendlyError(raw: String?, kind: String? = null): String =
+        recognizedKind(kind)
+            ?: raw?.let { recognizedFailure(redactedReason(it)) }
+            ?: "Stopped: something went wrong"
 
     /** The redacted text of a failure the row could not name; null when there is nothing to add. */
-    fun unrecognizedReason(raw: String?): String? =
-        raw?.takeIf { it.isNotBlank() }?.let(::redactedReason)?.takeIf { it.isNotEmpty() && recognizedFailure(it) == null }
+    fun unrecognizedReason(raw: String?, kind: String? = null): String? =
+        raw?.takeIf { it.isNotBlank() && recognizedKind(kind) == null }
+            ?.let(::redactedReason)?.takeIf { it.isNotEmpty() && recognizedFailure(it) == null }
+
+    /** Takes the generated name ("NETWORK_TIMEOUT") or the core's ("NetworkTimeout"). */
+    private fun recognizedKind(kind: String?): String? = when (kind?.replace("_", "")?.lowercase()) {
+        "networkunavailable", "networktimeout" -> NoConnection
+        "insufficientstorage" -> NoStorage
+        else -> null
+    }
 
     private fun redactedReason(raw: String) = SourceMetadataPolicy.diagnostic(raw).trim()
 
@@ -188,9 +201,10 @@ internal object DownloadPresentationPolicy {
         val lower = redacted.lowercase()
         return when {
             "not enough" in lower && ("storage" in lower || "space" in lower) ||
-                "no space left" in lower || "disk full" in lower -> "Stopped: not enough storage space"
+                "no space left" in lower || "disk full" in lower -> NoStorage
             "network" in lower || "connection" in lower || "timed out" in lower || "timeout" in lower ||
-                "unreachable" in lower || "offline" in lower -> "Stopped: no connection"
+                "unreachable" in lower || "offline" in lower || "unable to connect" in lower ||
+                "could not be reached" in lower -> NoConnection
             else -> null
         }
     }

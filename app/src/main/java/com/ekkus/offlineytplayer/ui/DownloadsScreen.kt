@@ -88,7 +88,7 @@ internal object DownloadScreenPolicy {
         SourceMetadataPolicy.diagnostic(row.etaLabel),
         // A failure the row's own line cannot name.
         row.error.takeIf { row.state == DownloadUiState.Failed }
-            ?.let(DownloadPresentationPolicy::unrecognizedReason)?.let { "Reason: $it" },
+            ?.let { DownloadPresentationPolicy.unrecognizedReason(it, row.errorKind) }?.let { "Reason: $it" },
     ).filterNotNull().joinToString(" · ")
 }
 

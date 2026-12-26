@@ -250,6 +250,7 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
                 else -> "${DisplayFormat.bytes(snapshot.bytesDownloaded)} of ${DisplayFormat.bytes(total)}"
             },
             error = snapshot.lastError?.message?.let(SourceMetadataPolicy::diagnostic),
+            errorKind = snapshot.lastError?.kind,
             stateLabel = if (queued) DownloadPresentationPolicy.Queued else snapshot.state.toUiState().name,
             speedLabel = formatDownloadSpeed(metrics),
             etaLabel = formatDownloadEta(metrics),

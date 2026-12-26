@@ -135,6 +135,8 @@ internal data class DownloadRowModel(
     val percent: Int?,
     val size: String,
     val error: String? = null,
+    /** The core's kind for [error], as the gateway names it. */
+    val errorKind: String? = null,
     val stateLabel: String = state.name,
     val speedLabel: String = "Speed unavailable",
     val etaLabel: String = "ETA unavailable",
