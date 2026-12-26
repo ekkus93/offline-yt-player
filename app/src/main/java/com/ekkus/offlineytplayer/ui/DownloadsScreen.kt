@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -88,7 +89,7 @@ internal object DownloadScreenPolicy {
         SourceMetadataPolicy.diagnostic(row.etaLabel),
         // A failure the row's own line cannot name.
         row.error.takeIf { row.state == DownloadUiState.Failed }
-            ?.let { DownloadPresentationPolicy.unrecognizedReason(it, row.errorKind) }?.let { "Reason: $it" },
+            ?.let { DownloadPresentationPolicy.unrecognizedReason(it, row.errorKind) }?.let { "$ReasonLabel$it" },
     ).filterNotNull().joinToString(" · ")
 }
 
@@ -104,20 +105,29 @@ internal fun DownloadsScreen(
     // The download the message is about, and its state when the message was shown.
     var messageRowId by rememberSaveable { mutableStateOf<String?>(null) }
     var messageRowState by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the message is a row's details, which tapping that row again puts away.
+    var messageIsDetails by rememberSaveable { mutableStateOf(false) }
     val rows = (state as? DownloadsScreenState.Ready)?.rows.orEmpty()
     val latestRows by rememberUpdatedState(rows)
+    val clearMessage = {
+        message = null
+        messageRowId = null
+        messageRowState = null
+        messageIsDetails = false
+    }
     val showMessage = { text: String, rowId: String ->
+        messageIsDetails = false
         message = text
         messageRowId = rowId
         messageRowState = latestRows.firstOrNull { it.id == rowId }?.state?.name
     }
-    LaunchedEffect(state, messageRowId, messageRowState) {
+    LaunchedEffect(state, filter, messageRowId, messageRowState) {
         val readyRows = (state as? DownloadsScreenState.Ready)?.rows ?: return@LaunchedEffect
         val rowId = messageRowId ?: return@LaunchedEffect
-        if (DownloadScreenPolicy.messageIsOutdated(rowId, messageRowState, readyRows)) {
-            message = null
-            messageRowId = null
-            messageRowState = null
+        if (DownloadScreenPolicy.messageIsOutdated(rowId, messageRowState, readyRows) ||
+            readyRows.any { it.id == rowId && !DownloadScreenPolicy.matchesFilter(it, filter) }
+        ) {
+            clearMessage()
         }
     }
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
@@ -152,7 +162,12 @@ internal fun DownloadsScreen(
         }
     }
     val onDetails: (DownloadRowModel) -> Unit = { selected ->
-        showMessage("${DownloadPresentationPolicy.subject(selected)}: ${DownloadScreenPolicy.detail(selected)}", selected.id)
+        if (messageIsDetails && messageRowId == selected.id) {
+            clearMessage()
+        } else {
+            showMessage("${DownloadPresentationPolicy.subject(selected)}: ${DownloadScreenPolicy.detail(selected)}", selected.id)
+            messageIsDetails = true
+        }
     }
     val rowList: LazyListScope.() -> Unit = {
         items(visibleRows, key = { it.id }) { row ->
@@ -186,7 +201,10 @@ internal fun DownloadsScreen(
                     )
                 }
             }
-            message?.let { DownloadsMessage(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) }
+            // Capped, so that a long reason cannot squeeze the list under it.
+            message?.let {
+                DownloadsMessage(it, clearMessage, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), capped = true)
+            }
         }
         when (state) {
             DownloadsScreenState.Loading -> RepositoryStatus("Loading download queue state…")
@@ -209,7 +227,12 @@ internal fun DownloadsScreen(
                     item(key = "showing") {
                         ShowingRow(DownloadScreenPolicy.showingLabel(filter, visibleRows.size)) { choosingFilter = true }
                     }
-                    message?.let { text -> item(key = "message") { DownloadsMessage(text, Modifier.padding(horizontal = 8.dp)) } }
+                    // Part of the scrolling list here, so it is shown whole.
+                    message?.let { text ->
+                        item(key = "message") {
+                            DownloadsMessage(text, clearMessage, Modifier.padding(horizontal = 8.dp), capped = false)
+                        }
+                    }
                     if (visibleRows.isEmpty()) {
                         item(key = "empty") { Text(emptyText, Modifier.padding(8.dp)) }
                     }
@@ -229,14 +252,40 @@ internal fun DownloadsScreen(
     }
 }
 
+private const val ReasonLabel = "Reason: "
+private const val ReasonSeparator = " · $ReasonLabel"
+
 private val ListPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp)
 
 /** Number of downloads that need the user's attention (failed); drives the Downloads nav badge. */
 internal fun DownloadsScreenState.attentionCount(): Int =
     (this as? DownloadsScreenState.Ready)?.rows?.count { it.state == DownloadUiState.Failed } ?: 0
 
-@Composable private fun DownloadsMessage(text: String, modifier: Modifier) {
-    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+/** What happened, or a row's details, with its failure's reason on lines of its own. */
+@Composable private fun DownloadsMessage(text: String, onDismiss: () -> Unit, modifier: Modifier, capped: Boolean) {
+    val reasonAt = text.lastIndexOf(ReasonSeparator)
+    val large = isLargeText()
+    val lines = listOfNotNull(
+        (if (reasonAt < 0) text else text.substring(0, reasonAt)) to if (large) 2 else 3,
+        if (reasonAt < 0) null else text.substring(reasonAt + ReasonSeparator.length - ReasonLabel.length) to 2,
+    )
+    // Dismiss sits beside the words, so it takes no height from the list.
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lines.forEach { (line, limit) ->
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (capped) limit else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = onDismiss) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Dismiss", modifier = Modifier.size(20.dp))
+        }
+    }
 }
 
 @Composable private fun ShowingRow(value: String, onClick: () -> Unit) {
