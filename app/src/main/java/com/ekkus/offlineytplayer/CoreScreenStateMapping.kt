@@ -65,6 +65,7 @@ import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import com.ekkus.offlineytplayer.ui.OfflineYTPlayerApp
 import com.ekkus.offlineytplayer.ui.downloadRowAudioLanguages
 import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -279,4 +280,13 @@ private fun CoreDownloadState.toUiState(): DownloadUiState = when (this) {
 internal fun CoreGatewayError.startupReconciliationDiagnostic(): String =
     SourceMetadataPolicy.diagnostic("Startup reconciliation failed: $message")
 
-internal fun Throwable?.safeUiMessage(): String = this?.message?.take(256) ?: this?.javaClass?.simpleName ?: "Unknown core startup failure"
+/**
+ * What a failure says, never what its class is called. The core is opened by reflection, so its
+ * error arrives inside an [InvocationTargetException] that says nothing itself; without the
+ * unwrapping, a damaged library cannot be told apart and gets no Recovery screen.
+ */
+internal fun Throwable?.safeUiMessage(): String {
+    var cause = this
+    while (cause is InvocationTargetException) cause = cause.targetException
+    return cause?.message?.take(256) ?: "Unknown core startup failure"
+}

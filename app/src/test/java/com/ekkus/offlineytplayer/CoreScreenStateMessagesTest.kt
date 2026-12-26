@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer
 
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
+import java.lang.reflect.InvocationTargetException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,9 +22,9 @@ class CoreScreenStateMessagesTest {
     }
 
     @Test
-    fun aThrowableWithoutAMessageFallsBackToItsTypeName() {
-        assertEquals("IllegalStateException", IllegalStateException().safeUiMessage())
-        assertEquals("IllegalStateException", IllegalStateException(null as String?).safeUiMessage())
+    fun aThrowableWithoutAMessageIsNotNamedAfterItsClass() {
+        assertEquals("Unknown core startup failure", IllegalStateException().safeUiMessage())
+        assertEquals("Unknown core startup failure", InvocationTargetException(null).safeUiMessage())
     }
 
     @Test

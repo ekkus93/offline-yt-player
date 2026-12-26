@@ -53,6 +53,8 @@ internal object CorruptionRecoveryPolicy {
         return when {
             "newer than this application" in detail || "unsupported schema" in detail -> RecoveryCondition.UnsupportedSchema
             "database" in detail && ("corrupt" in detail || "malformed" in detail || "persistence" in kind) -> RecoveryCondition.CorruptDatabase
+            // SQLite's words for a file whose header is not a database's, or not one it can read.
+            "file is not a database" in detail || "unsupported file format" in detail -> RecoveryCondition.CorruptDatabase
             "missing" in kind || "missing asset" in detail || "missing media" in detail -> RecoveryCondition.MissingAsset
             "corrupt" in kind || "integrity" in kind || "hash" in detail || "size" in detail -> RecoveryCondition.CorruptMedia
             "migration" in detail -> RecoveryCondition.IncompleteMigration

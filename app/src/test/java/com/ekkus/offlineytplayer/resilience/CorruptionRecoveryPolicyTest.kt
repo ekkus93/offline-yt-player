@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.resilience
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -40,6 +41,28 @@ class CorruptionRecoveryPolicyTest {
             assertTrue(state.message.isNotBlank())
             assertTrue(state.actions.isNotEmpty())
         }
+    }
+
+    /** The messages the core really gives for a database file it cannot use. */
+    @Test fun aFileThatIsNotADatabaseIsADamagedLibrary() {
+        assertEquals(
+            RecoveryCondition.CorruptDatabase,
+            CorruptionRecoveryPolicy.classify("startup", "details=database error: file is not a database"),
+        )
+        assertEquals(
+            RecoveryCondition.CorruptDatabase,
+            CorruptionRecoveryPolicy.classify("startup", "details=database error: database disk image is malformed"),
+        )
+        assertEquals(
+            RecoveryCondition.CorruptDatabase,
+            CorruptionRecoveryPolicy.classify("startup", "details=database error: unsupported file format"),
+        )
+        assertEquals(
+            RecoveryCondition.UnsupportedSchema,
+            CorruptionRecoveryPolicy.classify("startup", "details=library database is newer than this application"),
+        )
+        // A passing fault must not offer to reset the library.
+        assertNull(CorruptionRecoveryPolicy.classify("startup", "details=database error: database is locked"))
     }
 
     @Test fun destructiveResetIsOnlyOfferedForDamagedDatabaseAndNeverAutomatic() {
