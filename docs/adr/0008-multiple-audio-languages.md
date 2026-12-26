@@ -88,8 +88,8 @@ Not built yet:
 
 - **How the original is recognized** has been checked against fixtures only, not against a live response for an auto-dubbed video.
 - **Android screens: built on 2026-12-24.** Add has the Audio languages page (the original marked "Original, always kept", extras toggled, each with its size). Downloads shows a language download as its own row, such as "English audio, 21 MB of 39 MB". Video details has an Audio languages page that adds and removes languages through `add_audio_language` and `remove_audio_language`. Covered by instrumented tests with fixture data on the A54 and the API 29 and 36 emulators. Against a live source, adding and removing a language has not been tried.
-- **Seamless switching.** A switch reloads the player, so the picture holds on its last frame for about 0.2 to 0.8 s (measured on the A54 on 2026-12-24; the frame stays on screen). Loading every audio file at once and switching tracks measured about 0.13 to 0.35 s on a bare player on the emulator and still rebuffers. Whether the hold is acceptable is the owner's call after trying it by hand. (2026-12-25: what is implemented and what is open are recorded separately under "Switching languages today".)
-- **A dub longer than the video.** Playback ends when the audio ends, so the last frame stays up for the difference. A shorter dub is fine: the video plays on silently.
+- **Seamless switching** (built 2026-12-26; see "Switching languages"). On 2026-12-24 a switch reloaded the player, so the picture holds on its last frame for about 0.2 to 0.8 s (measured on the A54 on 2026-12-24; the frame stays on screen). Loading every audio file at once and switching tracks measured about 0.13 to 0.35 s on a bare player on the emulator and still rebuffers. Whether the hold is acceptable is the owner's call after trying it by hand. (2026-12-26: the owner decided on a smoother switch.)
+- **A dub longer than the video.** Decided by the owner on 2026-12-26; see "Dubs of another length".
 - **End-to-end proof from a real Library row to the Player: covered on 2026-12-24, except Android process death.** `LibraryAudioLanguagesRealLibraryInstrumentedTest` uses the real app, database, core and download worker with media served from loopback: removing a language deletes it from the page, the database and the disk, and a downloaded language arrives on the page and plays. It passed on the A54 and the API 29 and 36 emulators.
 - **A successful add from the page** needs the source resolved again, which only YouTube could do. The core has a test-only cargo feature, `fixture-sources`, off by default, that adds a loopback source offering several audio languages; with it, `LibraryAddAudioLanguageFixtureSourceInstrumentedTest` adds a language from the page and plays it (API 29 and 36 emulators); on a default build that class skips. Release packaging refuses a core library built with that feature (`verifyReleaseRustLibrariesHaveNoFixtureSources`). CI does not build the feature for Android, so CI does not run that test yet.
 
@@ -99,18 +99,48 @@ Built in the Android app below the screens on 2026-12-24, with JVM unit tests on
 - **Downloads.** A language download is marked on its row model with its language ("Audio: French"). Retrying one calls `repair_audio_language` for fresh links (`add_audio_language` until 2026-12-25). On Android 14 and later, the job that downloaded a video now also runs that video's waiting language downloads; before this, one created by the worker waited until the app was next opened.
 - **Library and Player data.** A video's stored languages and names reach the playback model and survive recreation. `AudioLanguagePolicy` gives the ordered list (original first), its labels, the default and the cycling order. The app can call `remove_audio_language`.
 
-## Switching languages today (recorded 2026-12-25)
+## Switching languages (decided by the owner, 2026-12-26)
 
-**Implemented:** switching reloads the player with the chosen language's file at the current position. Play or pause, speed and the subtitle choice are kept (`AudioLanguagePolicy.switchTo`; `PlayerAudioLanguageInstrumentedTest` checks a switch while playing and while paused).
+**Decision (FIX-55):** switching should be smoother than reloading. All of a video's saved audio files are loaded together in one merged source and a switch is a track selection. The reload at the current position, keeping play or pause, speed and subtitles, stays only as the fallback.
 
-**Measured:**
+**Accepted target**, for the Samsung A54 in a release build, in 95% of 40 switches:
 
-- The reload: the picture holds on its last frame for about 0.2 to 0.8 s, on the A54, 2026-12-24. The record does not state the build type or the number of samples.
-- The alternative, loading every audio file at once and switching tracks: about 0.13 to 0.35 s, on a bare player on the emulator, and it still rebuffers.
+- the new language is heard within 300 ms;
+- the picture is held at most 250 ms and is never black;
+- the position never jumps back: no drift when paused, at most 100 ms ahead while playing;
+- speed, subtitle choice and play or pause are unchanged;
+- memory grows by at most 15 MB after 20 switches;
+- the first frame on opening is at most 30% and 300 ms slower than before.
 
-**Open: owner decision pending (FIX-55).** Whether to keep the reload or build a smoother mechanism. This also covers the "Player mechanism" open point below.
+**The phone figures are estimates and await measurement on the A54.** On the emulator the automated test requires 500 ms for the audio and for the picture hold, and also that nothing was reloaded.
 
-Still not shown: whether the hold is acceptable to the owner on the phone, and adding, removing and switching languages from a live source.
+**As built** (`PlaybackScreen.kt`, `LocalPlaybackPolicy`, `AudioLanguagePolicy`):
+
+- The media item's ID carries every audio file, original first, and the service merges them beside the video (or beside the original, for an audio-only item). The media session still has one item per video.
+- Media3 names each audio track group after its source in the merge, which maps a group to its file. The Player selects the wanted group while the item is paused and starts only once it is selected, because Media3 does not pick the original by itself. Audio overrides are cleared before each load.
+- A language file that is missing, empty or not audio is left out when the video opens (one bad file would otherwise stop the whole video from opening) and is not offered until the video is opened again. A file removed while the video is open is skipped at the next switch. The open video's file list does not otherwise change.
+- **Fallback to reloading** one file at a time: any player error from the merged source (a file cut short or damaged is found only here); audio tracks that do not match the files one for one; more than 8 audio files (2, 4 and 8 were measured). If the selected language then fails too, the original plays. The last picture stays up, and "Switching audio…" appears if it takes more than 0.3 s.
+
+**Measured** on the Android 16 emulator, debug build, 2026-12-26, on a busy host (load average 9 to 18). Not phone evidence. The time starts when the Audio control's handler has told the player, so it leaves out the touch itself. Median and worst of 40:
+
+| | AAC and AAC | AAC and Opus |
+|---|---|---|
+| Playing: new audio | 316 / 458 ms | 434 / 723 ms (6 of 40 over 500 ms) |
+| Playing: picture hold | 217 / 366 ms | 350 / 567 ms |
+| Paused: ready | 158 / 227 ms | 267 / 367 ms |
+| Memory (PSS) growth after 20 | 2.5 MB | 0.1 MB |
+
+Opening with two files loaded against one (median of 8): 1465 against 1593 ms, so no difference outside noise.
+
+**Audio files in different formats** (AAC beside Opus) need a new audio decoder at every switch; two files of one format keep the decoder. While playing, the new audio then takes about 0.4 to 0.5 s at the median and up to 0.8 s, and the picture is held about 0.4 s (up to 0.7 s). **The 500 ms test threshold for 95% of switches is usually missed** (one passing run among seven; 3 to 7 of 40 audio starts over it, host load 7 to 15), so the automated test holds only the medians to it for this case. Loading the video again instead was measured on the same host and was slower: audio 591 / 797 ms, picture hold 391 / 500 ms, paused 448 / 611 ms. So these switches select a track like any other. Whether this meets the 300 ms phone target is not known.
+
+**Earlier measurements.** The reload: the picture holds on its last frame for about 0.2 to 0.8 s, on the A54, 2026-12-24 (the record states neither the build type nor the number of samples). Switching tracks with every file loaded: about 0.13 to 0.35 s on a bare player on the emulator, still rebuffering.
+
+Still not shown: the figures and the look on the phone, a release build, and adding, removing and switching languages from a live source.
+
+## Dubs of another length (decided by the owner, 2026-12-26)
+
+**FIX-54:** a dub longer than the video plays on over the last picture until the audio ends. The length and the seek bar are the video's, so the audio past it cannot be sought to, and the position shown stops at the length ("0:20" of "0:20", not "0:24"). The video counts as ended when the audio ends; the stored resume position is that of a finished video. A shorter dub goes silent and the video plays to its end.
 
 ## Out of scope
 
@@ -132,7 +162,7 @@ Subtitles can be added to and removed from a saved video, following the design a
 
 - **Player mechanism.** A spike must show that Media3 can merge one video file with several separate audio files and switch between them without interrupting playback. If it cannot, the fallback is to combine the audio tracks into one file after download, which the player already handles (tracks inside a file, commit `61595a0`); that would need its own decision before building.
 
-Built on 2026-12-24 and run on the A54 (Android 17) and the API 36 emulator:
+Built on 2026-12-24 and run on the A54 (Android 17) and the API 36 emulator (switching by reload, replaced on 2026-12-26):
 
 - **Switching in the Player.** For a video with extra language files, the Audio control cycles the original and each language through `AudioLanguagePolicy`; each switch reloads at the current position and keeps the play or pause state, speed and subtitle choice. A missing or unreadable language file falls back to the original at the same position. A video without extra files behaves as before. Fullscreen has no Audio control (ADR 0006).
 - **Remembered per video.** `library_items.selected_audio_track_id` (part of schema version 2) stores the choice; `ffi_save_selected_audio_track` refuses a language the item does not have, and removing a language clears a choice that pointed at it. The Player saves each choice off the main thread and a video opens in the language last chosen; a failed save does not interrupt playback.
