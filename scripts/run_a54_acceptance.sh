@@ -112,7 +112,8 @@ required_methods() {
         LibraryAddAudioLanguageFixtureSourceInstrumentedTest) echo "
             addingALanguageFromThePageDownloadsItAndItPlays
             aDeletedLanguageFileIsRepairedAndPlaysOfflineAsTheRememberedChoice
-            aReplacedLanguageStaysUntilItsReplacementIsSavedAndItsRemovalConfirmed" ;;
+            aReplacedLanguageStaysUntilItsReplacementIsSavedAndItsRemovalConfirmed
+            anAudioOnlyDownloadFromTheAddPagePlaysWithoutAVideoFile" ;;
         LibraryAddSubtitlesFixtureSourceInstrumentedTest) echo "
             addingSubtitlesFromThePageDownloadsThemAndThePlayerShowsThem
             deletedSubtitlesAreRepairedFromThePage" ;;

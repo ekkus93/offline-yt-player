@@ -63,7 +63,7 @@ sys.exit({exit_code})
 class FixtureSourceDriverTests(unittest.TestCase):
     def setUp(self):
         self.passing = {method: "passed" for method in test_methods()}
-        self.assertEqual(3, len(self.passing))
+        self.assertEqual(4, len(self.passing))
 
     def run_driver(self, outcomes, exit_code=0):
         return run_script(DRIVER, "exit 0\n", fake_runner(outcomes, exit_code))
@@ -75,12 +75,12 @@ class FixtureSourceDriverTests(unittest.TestCase):
     def test_all_methods_passing_passes(self):
         result = self.run_driver(self.passing)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn(f"{TEST_CLASS} passed=3 skipped=0 failed=0 missing=0", result.stdout)
+        self.assertIn(f"{TEST_CLASS} passed=4 skipped=0 failed=0 missing=0", result.stdout)
 
     def test_a_default_core_where_every_method_skips_fails(self):
         result = self.run_driver({method: "skipped" for method in self.passing})
         self.assertNotEqual(0, result.returncode)
-        self.assertIn(f"{TEST_CLASS} passed=0 skipped=3 failed=0 missing=0", result.stdout)
+        self.assertIn(f"{TEST_CLASS} passed=0 skipped=4 failed=0 missing=0", result.stdout)
 
     def test_any_one_skipped_method_fails(self):
         for method in self.passing:
@@ -93,7 +93,7 @@ class FixtureSourceDriverTests(unittest.TestCase):
         outcomes = dict(list(self.passing.items())[1:])
         result = self.run_driver(outcomes)
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("passed=2 skipped=0 failed=0 missing=1", result.stdout)
+        self.assertIn("passed=3 skipped=0 failed=0 missing=1", result.stdout)
 
     def test_a_new_method_that_skips_fails(self):
         result = self.run_driver(self.passing | {"aNewMethod": "skipped"})

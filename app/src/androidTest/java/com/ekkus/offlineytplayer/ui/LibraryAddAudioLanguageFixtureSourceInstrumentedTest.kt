@@ -4,6 +4,11 @@ package com.ekkus.offlineytplayer.ui
 // skipped with any other. Do not add it to the default smoke lists, which build the default core
 // and must not contain a skipped test.
 
+import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -197,6 +202,40 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             awaitSampleRate(OriginalSampleRate)
             compose.onNodeWithContentDescription("Audio: English").performClick()
             awaitSampleRate(GermanSampleRate)
+        }
+    }
+
+    /** Add, with the manifest's address: Audio only is downloaded as audio and plays. */
+    @Test
+    fun anAudioOnlyDownloadFromTheAddPagePlaysWithoutAVideoFile() {
+        val manifestUrl = useFixtureSource()
+        SharedPreferencesAppSettingsStore.open(context).use { it.update { defaultQuality = DefaultQualitySetting.AudioOnly } }
+        try {
+            openApp().use {
+                compose.waitUntil(20_000) { exists(hasText("Add")) }
+                compose.onNodeWithText("Add").performClick()
+                compose.onNode(hasSetTextAction()).performTextInput(manifestUrl)
+                compose.onNodeWithText("Analyze").performClick()
+                compose.waitUntil(20_000) { exists(hasText("Download")) }
+                compose.onNodeWithText("Audio only").assertIsSelected()
+                compose.onNodeWithText("Download").performClick()
+                awaitCompleted(manifestUrl)
+                val stored = playback(manifestUrl)
+                assertTrue(stored.audioOnly)
+                assertNull(stored.audioRelativePath)
+                assertTrue(server.requests.none { it == "lang_video_20s.mp4" })
+
+                compose.onNodeWithText("Library").performClick()
+                compose.waitUntil(20_000) { exists(hasText(Title)) }
+                compose.libraryAction("Details")
+                play()
+                awaitSampleRate(OriginalSampleRate)
+                compose.waitUntil(10_000) { exists(hasContentDescription("Audio only")) }
+            }
+        } finally {
+            SharedPreferencesAppSettingsStore.open(context).use {
+                it.update { defaultQuality = DefaultQualitySetting.BestCompatible }
+            }
         }
     }
 

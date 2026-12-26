@@ -33,5 +33,6 @@ python3 scripts/assert_android_smoke_execution.py \
     --report-methods --forbid-skips \
     --required-test "$test_class#addingALanguageFromThePageDownloadsItAndItPlays" \
     --required-test "$test_class#aDeletedLanguageFileIsRepairedAndPlaysOfflineAsTheRememberedChoice" \
-    --required-test "$test_class#aReplacedLanguageStaysUntilItsReplacementIsSavedAndItsRemovalConfirmed"
+    --required-test "$test_class#aReplacedLanguageStaysUntilItsReplacementIsSavedAndItsRemovalConfirmed" \
+    --required-test "$test_class#anAudioOnlyDownloadFromTheAddPagePlaysWithoutAVideoFile"
 exit "$status"

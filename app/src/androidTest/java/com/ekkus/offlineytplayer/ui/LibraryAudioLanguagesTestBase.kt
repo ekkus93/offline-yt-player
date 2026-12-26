@@ -219,6 +219,7 @@ abstract class LibraryAudioLanguagesTestBase {
         item: String,
         assets: List<JSONObject>,
         sourceUrl: String = canonicalUrl(item),
+        audioOnly: Boolean = false,
     ) {
         val plan = JSONObject()
             .put(
@@ -230,11 +231,11 @@ abstract class LibraryAudioLanguagesTestBase {
             .put(
                 "quality",
                 JSONObject()
-                    .put("choice_id", "fixture")
-                    .put("label", "720p")
+                    .put("choice_id", if (audioOnly) "audio-only" else "fixture")
+                    .put("label", if (audioOnly) "Audio only" else "720p")
                     .put("estimated_bytes", JSONObject.NULL)
-                    .put("video_height", 720)
-                    .put("audio_only", false)
+                    .put("video_height", if (audioOnly) JSONObject.NULL else 720)
+                    .put("audio_only", audioOnly)
                     .put("compatibility", "RequiresSeparateAssets"),
             )
             .put("assets", JSONArray(assets))
