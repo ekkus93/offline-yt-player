@@ -467,7 +467,8 @@ internal fun LibraryScreen(
             LibraryScreenState.Loading -> LibraryStatusPage("Loading library repository state…", onAdd)
             is LibraryScreenState.Unavailable -> LibraryStatusPage(SourceMetadataPolicy.diagnostic(state.reason), onAdd)
             is LibraryScreenState.Failed -> {
-                val recovery = CorruptionRecoveryPolicy.uiState("startup", state.message)
+                val recovery = CorruptionRecoveryPolicy.startupCondition(state.message, state.temporary)
+                    ?.let(CorruptionRecoveryPolicy::uiState)
                 if (recovery == null) {
                     LibraryStatusPage("Library repository failed: ${SourceMetadataPolicy.diagnostic(state.message)}", onAdd)
                 } else {

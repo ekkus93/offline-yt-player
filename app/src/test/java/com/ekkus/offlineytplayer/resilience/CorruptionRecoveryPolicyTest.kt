@@ -1,5 +1,8 @@
 package com.ekkus.offlineytplayer.resilience
 
+import com.ekkus.offlineytplayer.core.FfiCoreServiceOpenException
+import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
+import java.lang.reflect.InvocationTargetException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -61,8 +64,51 @@ class CorruptionRecoveryPolicyTest {
             RecoveryCondition.UnsupportedSchema,
             CorruptionRecoveryPolicy.classify("startup", "details=library database is newer than this application"),
         )
-        // A passing fault must not offer to reset the library.
+        // A passing fault is told by the core's flag, never by its text, and must not offer a reset.
         assertNull(CorruptionRecoveryPolicy.classify("startup", "details=database error: database is locked"))
+    }
+
+    @Test fun eachStartupConditionOffersExactlyItsActions() {
+        fun actions(condition: RecoveryCondition) = CorruptionRecoveryPolicy.uiState(condition).actions
+        assertEquals(
+            listOf(RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport, RecoveryUiAction.ResetLocalData),
+            actions(RecoveryCondition.CorruptDatabase),
+        )
+        assertEquals(
+            listOf(RecoveryUiAction.UpgradeApplication, RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport),
+            actions(RecoveryCondition.UnsupportedSchema),
+        )
+        assertEquals(
+            listOf(RecoveryUiAction.Retry, RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport),
+            actions(RecoveryCondition.TemporarilyUnavailable),
+        )
+    }
+
+    @Test fun aBusyDatabaseIsTemporaryByTheCoresFlagAndKind() {
+        val busy = CoreGatewayError("PERSISTENCE", "database error: database is locked", retryable = true)
+        assertTrue(CorruptionRecoveryPolicy.isTemporary(busy))
+        assertFalse(CorruptionRecoveryPolicy.isTemporary(busy.copy(retryable = false)))
+        assertFalse(CorruptionRecoveryPolicy.isTemporary(busy.copy(kind = "NETWORK_TIMEOUT")))
+        assertFalse(CorruptionRecoveryPolicy.isTemporary(busy.copy(kind = "startup_unavailable")))
+
+        val opening = FfiCoreServiceOpenException.Busy("database error: database is locked")
+        assertTrue(CorruptionRecoveryPolicy.isTemporary(opening))
+        assertTrue(CorruptionRecoveryPolicy.isTemporary(InvocationTargetException(opening)))
+        assertFalse(CorruptionRecoveryPolicy.isTemporary(FfiCoreServiceOpenException.Persistence("file is not a database")))
+        assertFalse(CorruptionRecoveryPolicy.isTemporary(null as Throwable?))
+
+        assertEquals(
+            RecoveryCondition.TemporarilyUnavailable,
+            CorruptionRecoveryPolicy.startupCondition("Startup reconciliation failed: database error: database is locked", temporary = true),
+        )
+    }
+
+    @Test fun theOtherTabsPointToRecoveryOnlyWhenTheLibraryCannotBeOpened() {
+        assertTrue(CorruptionRecoveryPolicy.blocksTheLibrary("details=database error: file is not a database", temporary = false))
+        assertTrue(CorruptionRecoveryPolicy.blocksTheLibrary("details=library database is newer than this application", temporary = false))
+        assertTrue(CorruptionRecoveryPolicy.blocksTheLibrary("details=database error: database is locked", temporary = true))
+        assertFalse(CorruptionRecoveryPolicy.blocksTheLibrary("Download presentation metadata is unavailable.", temporary = false))
+        assertFalse(CorruptionRecoveryPolicy.blocksTheLibrary("asset hash mismatch", temporary = false))
     }
 
     @Test fun destructiveResetIsOnlyOfferedForDamagedDatabaseAndNeverAutomatic() {

@@ -160,14 +160,15 @@ internal sealed class LibraryScreenState {
     object Loading : LibraryScreenState()
     data class Ready(val rows: List<LibraryRowModel>) : LibraryScreenState()
     data class Unavailable(val reason: String) : LibraryScreenState()
-    data class Failed(val message: String) : LibraryScreenState()
+    /** [temporary]: the core says the failure passes by itself. */
+    data class Failed(val message: String, val temporary: Boolean = false) : LibraryScreenState()
 }
 
 internal sealed class DownloadsScreenState {
     object Loading : DownloadsScreenState()
     data class Ready(val rows: List<DownloadRowModel>) : DownloadsScreenState()
     data class Unavailable(val reason: String) : DownloadsScreenState()
-    data class Failed(val message: String) : DownloadsScreenState()
+    data class Failed(val message: String, val temporary: Boolean = false) : DownloadsScreenState()
 }
 
 internal val ThumbnailTints = listOf(Color(0xFF2A3550), Color(0xFF3A2F45), Color(0xFF203A3A), Color(0xFF45392A), Color(0xFF2E3A2A))

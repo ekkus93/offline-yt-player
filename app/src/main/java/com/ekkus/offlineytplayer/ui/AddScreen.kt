@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import com.ekkus.offlineytplayer.R
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
@@ -86,6 +87,8 @@ internal fun AddScreen(
     downloadControlGateway: AppDownloadControlGateway?,
     settings: AppSettingsSnapshot,
     downloadSchedulerStarting: Boolean = false,
+    /** True while the Library tab shows Recovery: nothing can be downloaded into it. */
+    libraryUnopenable: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
@@ -226,6 +229,11 @@ internal fun AddScreen(
 
     fun requestDownload(setupState: DownloadSetupState) {
         if (scheduling) return
+        if (libraryUnopenable) {
+            status = CorruptionRecoveryPolicy.SeeLibraryTab
+            statusIsError = true
+            return
+        }
         val gateway = downloadControlGateway
         when (AddWorkflowPolicy.schedulerAvailability(gateway != null, downloadSchedulerStarting)) {
             DownloadSchedulerAvailability.Ready -> startDownload(gateway!!, setupState)
@@ -245,8 +253,15 @@ internal fun AddScreen(
     val artwork = rememberSetupThumbnail(setup?.thumbnailUrl)
     val glow = rememberSetupGlow(artwork.bitmap)
 
-    LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting) {
+    LaunchedEffect(awaitingScheduler, downloadControlGateway, downloadSchedulerStarting, libraryUnopenable) {
         val pending = awaitingScheduler ?: return@LaunchedEffect
+        if (libraryUnopenable) {
+            awaitingScheduler = null
+            scheduling = false
+            status = CorruptionRecoveryPolicy.SeeLibraryTab
+            statusIsError = true
+            return@LaunchedEffect
+        }
         when (AddWorkflowPolicy.schedulerAvailability(downloadControlGateway != null, downloadSchedulerStarting)) {
             DownloadSchedulerAvailability.Starting -> Unit
             DownloadSchedulerAvailability.Ready -> {

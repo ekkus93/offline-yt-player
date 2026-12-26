@@ -1,5 +1,9 @@
 package com.ekkus.offlineytplayer.resilience
 
+import com.ekkus.offlineytplayer.core.FfiCoreServiceOpenException
+import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
+import java.lang.reflect.InvocationTargetException
+
 internal enum class RecoveryCondition {
     MissingAsset,
     CorruptDatabase,
@@ -7,6 +11,8 @@ internal enum class RecoveryCondition {
     UnsupportedSchema,
     IncompleteMigration,
     IncompleteTransfer,
+    /** The database is in use elsewhere; opening it again can succeed. */
+    TemporarilyUnavailable,
 }
 
 internal enum class RecoveryAction {
@@ -16,6 +22,7 @@ internal enum class RecoveryAction {
     UpgradeApplication,
     RollBackMigration,
     ResumeOrDiscardTransfer,
+    RetryOpen,
 }
 
 internal enum class RecoveryUiAction {
@@ -24,6 +31,8 @@ internal enum class RecoveryUiAction {
     OpenSupport,
     ResetLocalData,
     UpgradeApplication,
+    /** Opens the library again, for a condition that passes by itself. */
+    Retry,
 }
 
 internal data class RecoveryUiState(
@@ -43,6 +52,7 @@ internal object CorruptionRecoveryPolicy {
         RecoveryCondition.UnsupportedSchema -> RecoveryAction.UpgradeApplication
         RecoveryCondition.IncompleteMigration -> RecoveryAction.RollBackMigration
         RecoveryCondition.IncompleteTransfer -> RecoveryAction.ResumeOrDiscardTransfer
+        RecoveryCondition.TemporarilyUnavailable -> RecoveryAction.RetryOpen
     }
 
     fun isDestructiveWithoutExplicitRecovery(action: RecoveryAction): Boolean = false
@@ -63,6 +73,33 @@ internal object CorruptionRecoveryPolicy {
         }
     }
 
+    /** What the other tabs say while the library cannot be opened at all. */
+    const val SeeLibraryTab = "The library could not be opened. See the Library tab."
+
+    /** The core marks a persistence failure retryable only when it passes by itself. */
+    fun isTemporary(error: CoreGatewayError): Boolean =
+        error.retryable && error.kind.equals("persistence", ignoreCase = true)
+
+    /** The same for a failure to open, which arrives as an exception, wrapped by reflection. */
+    fun isTemporary(failure: Throwable?): Boolean {
+        var cause = failure
+        while (cause is InvocationTargetException) cause = cause.targetException
+        return cause is FfiCoreServiceOpenException.Busy
+    }
+
+    /** [temporary] comes from the core's error; only the other conditions are told by their text. */
+    fun startupCondition(message: String, temporary: Boolean): RecoveryCondition? =
+        if (temporary) RecoveryCondition.TemporarilyUnavailable else classify("startup", message)
+
+    /** True when nothing in the library can be read or added to. */
+    fun blocksTheLibrary(message: String, temporary: Boolean): Boolean = when (startupCondition(message, temporary)) {
+        RecoveryCondition.CorruptDatabase,
+        RecoveryCondition.UnsupportedSchema,
+        RecoveryCondition.TemporarilyUnavailable,
+        -> true
+        else -> false
+    }
+
     fun uiState(errorKind: String, message: String): RecoveryUiState? = classify(errorKind, message)?.let(::uiState)
 
     fun uiState(condition: RecoveryCondition): RecoveryUiState = when (condition) {
@@ -72,6 +109,7 @@ internal object CorruptionRecoveryPolicy {
         RecoveryCondition.CorruptDatabase -> RecoveryUiState(condition, "Library database needs recovery", "The local database could not be opened safely. Export diagnostics or contact support before choosing an explicit local-data reset.", listOf(RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport, RecoveryUiAction.ResetLocalData))
         RecoveryCondition.IncompleteMigration -> RecoveryUiState(condition, "Library migration was interrupted", "Startup recovery could not finish the database migration. Retry recovery or export diagnostics; local data will not be discarded automatically.", safeRecoveryActions())
         RecoveryCondition.IncompleteTransfer -> RecoveryUiState(condition, "Download recovery is incomplete", "Interrupted download state is still durable. Retry startup recovery or manage the affected download when scheduling is legal.", safeRecoveryActions())
+        RecoveryCondition.TemporarilyUnavailable -> RecoveryUiState(condition, "The library is busy", "It could not be opened just now. Your videos and downloads have not been touched. Try again in a moment.", listOf(RecoveryUiAction.Retry, RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport))
     }
 
     private fun safeRecoveryActions() = listOf(RecoveryUiAction.RetryStartup, RecoveryUiAction.ExportDiagnostics, RecoveryUiAction.OpenSupport)

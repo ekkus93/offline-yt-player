@@ -44,6 +44,7 @@ import com.ekkus.offlineytplayer.downloads.WaitingDownloadRecovery
 import com.ekkus.offlineytplayer.playback.AudioTrackNames
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.SharedPreferencesAudioNameMemory
+import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.SettingsSubscription
 import com.ekkus.offlineytplayer.settings.SharedPreferencesAppSettingsStore
@@ -151,7 +152,21 @@ class MainActivity : ComponentActivity() {
                 onUpdateSettings = { mutation -> settingsStore?.update(mutation) },
             )
         }
+        showLoadingForARetry()
         bootstrapProductionUi()
+    }
+
+    /**
+     * After Retry on a temporary condition the state from before would otherwise stay on screen,
+     * with its button, until this startup is done.
+     */
+    private fun showLoadingForARetry() {
+        if ((uiState.libraryState as? LibraryScreenState.Failed)?.temporary == true) {
+            uiState.libraryState = LibraryScreenState.Loading
+        }
+        if ((uiState.downloadsState as? DownloadsScreenState.Failed)?.temporary == true) {
+            uiState.downloadsState = DownloadsScreenState.Loading
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -236,13 +251,18 @@ class MainActivity : ComponentActivity() {
                 MainActivityDependencyOverrides.createCore(databasePath)
                     ?: GeneratedUniffiCoreGateway.open(databasePath)
             }
-            val controls = runCatching {
+            // A database that is in use would hold up every further open for as long again,
+            // and fail each: Retry starts all of this over.
+            val busy = CorruptionRecoveryPolicy.isTemporary(core.exceptionOrNull())
+            fun <T> unlessBusy(open: () -> T): Result<T> =
+                if (busy) Result.failure(checkNotNull(core.exceptionOrNull())) else runCatching(open)
+            val controls = unlessBusy {
                 MainActivityDependencyOverrides.createDownloadControl(databasePath)
                     ?: GeneratedUniffiDownloadControlGateway.open(databasePath)
             }
-            val playback = runCatching { GeneratedUniffiLibraryPlaybackGateway.open(databasePath) }
-            val details = runCatching { GeneratedUniffiLibraryDetailsGateway.open(databasePath) }
-            val mutations = runCatching { GeneratedUniffiLibraryMutationGateway.open(databasePath) }
+            val playback = unlessBusy { GeneratedUniffiLibraryPlaybackGateway.open(databasePath) }
+            val details = unlessBusy { GeneratedUniffiLibraryDetailsGateway.open(databasePath) }
+            val mutations = unlessBusy { GeneratedUniffiLibraryMutationGateway.open(databasePath) }
             val sources = runCatching {
                 MainActivityDependencyOverrides.createSourceAnalysis()
                     ?: GeneratedUniffiSourceAnalysisGateway.open()
@@ -264,7 +284,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val presentations = runCatching { DownloadPresentationGateway.open(databasePath) }
+            val presentations = unlessBusy { DownloadPresentationGateway.open(databasePath) }
             val openedCore = core.getOrNull()
             val startupFailure = openedCore?.let(StartupReconciliationGate::reconcileOnce)
             val initialPlaybackAssets = if (startupFailure == null) {
@@ -282,13 +302,17 @@ class MainActivity : ComponentActivity() {
                 null
             }
             val initialLibrary = when {
-                core.isFailure -> LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
-                startupFailure != null -> LibraryScreenState.Failed(startupFailure.startupReconciliationDiagnostic())
+                core.isFailure -> LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()), busy)
+                startupFailure != null -> LibraryScreenState.Failed(
+                    startupFailure.startupReconciliationDiagnostic(), CorruptionRecoveryPolicy.isTemporary(startupFailure),
+                )
                 else -> openedCore!!.readInitialLibraryStateSafely(uiState.libraryQuery, libraryRoot, initialPlaybackAssets, initialAudio, initialSubtitles)
             }
             val initialDownloads = when {
-                core.isFailure -> DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()))
-                startupFailure != null -> DownloadsScreenState.Failed(startupFailure.startupReconciliationDiagnostic())
+                core.isFailure -> DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(core.exceptionOrNull().safeUiMessage()), busy)
+                startupFailure != null -> DownloadsScreenState.Failed(
+                    startupFailure.startupReconciliationDiagnostic(), CorruptionRecoveryPolicy.isTemporary(startupFailure),
+                )
                 initialTitles == null -> DownloadsScreenState.Failed("Download metadata is unavailable until startup reconciliation completes.")
                 initialTitles.isFailure -> DownloadsScreenState.Failed("Download presentation metadata is unavailable.")
                 else -> openedCore!!.readInitialDownloadsStateSafely(initialTitles.getOrThrow(), libraryRoot)

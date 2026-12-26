@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import com.ekkus.offlineytplayer.R
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
@@ -209,7 +210,13 @@ internal fun DownloadsScreen(
         when (state) {
             DownloadsScreenState.Loading -> RepositoryStatus("Loading download queue state…")
             is DownloadsScreenState.Unavailable -> RepositoryStatus(SourceMetadataPolicy.diagnostic(state.reason))
-            is DownloadsScreenState.Failed -> RepositoryStatus("Downloads repository failed: ${SourceMetadataPolicy.diagnostic(state.message)}")
+            is DownloadsScreenState.Failed -> RepositoryStatus(
+                if (CorruptionRecoveryPolicy.blocksTheLibrary(state.message, state.temporary)) {
+                    CorruptionRecoveryPolicy.SeeLibraryTab
+                } else {
+                    "Downloads repository failed: ${SourceMetadataPolicy.diagnostic(state.message)}"
+                },
+            )
             is DownloadsScreenState.Ready -> when {
                 choosing -> LazyColumn(Modifier.weight(1f), contentPadding = ListPadding) {
                     items(DownloadScreenPolicy.Filters) { value ->

@@ -55,7 +55,9 @@ internal fun recoveryWording(state: RecoveryUiState): Pair<String, String> =
 
 /** The one action that gets the blue button: trying again, or upgrading. */
 internal fun primaryRecoveryAction(actions: List<RecoveryUiAction>): RecoveryUiAction? =
-    actions.firstOrNull { it == RecoveryUiAction.RetryStartup || it == RecoveryUiAction.UpgradeApplication }
+    actions.firstOrNull {
+        it == RecoveryUiAction.Retry || it == RecoveryUiAction.RetryStartup || it == RecoveryUiAction.UpgradeApplication
+    }
 
 internal fun RecoveryUiAction.label(): String = when (this) {
     RecoveryUiAction.RetryStartup -> "Retry recovery"
@@ -63,11 +65,12 @@ internal fun RecoveryUiAction.label(): String = when (this) {
     RecoveryUiAction.OpenSupport -> "Support"
     RecoveryUiAction.ResetLocalData -> "Reset local data"
     RecoveryUiAction.UpgradeApplication -> "Upgrade app"
+    RecoveryUiAction.Retry -> "Retry"
 }
 
 @DrawableRes
 private fun RecoveryUiAction.icon(): Int = when (this) {
-    RecoveryUiAction.RetryStartup, RecoveryUiAction.UpgradeApplication -> R.drawable.ic_refresh
+    RecoveryUiAction.Retry, RecoveryUiAction.RetryStartup, RecoveryUiAction.UpgradeApplication -> R.drawable.ic_refresh
     RecoveryUiAction.ExportDiagnostics -> R.drawable.ic_download
     RecoveryUiAction.OpenSupport -> R.drawable.ic_info
     RecoveryUiAction.ResetLocalData -> R.drawable.ic_delete
@@ -88,7 +91,7 @@ internal fun ColumnScope.ProgramRecoveryStatus(state: RecoveryUiState, diagnosti
 
     fun perform(action: RecoveryUiAction) {
         when (action) {
-            RecoveryUiAction.RetryStartup -> (context as? Activity)?.recreate()
+            RecoveryUiAction.Retry, RecoveryUiAction.RetryStartup -> (context as? Activity)?.recreate()
             RecoveryUiAction.ExportDiagnostics -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Offline YT Player recovery diagnostics"); putExtra(Intent.EXTRA_TEXT, SourceMetadataPolicy.diagnostic(diagnostic)) }, "Export diagnostics"))
             RecoveryUiAction.OpenSupport -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ekkus93/offline-yt-player/issues")))
             RecoveryUiAction.ResetLocalData -> confirmReset = true

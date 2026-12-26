@@ -64,6 +64,7 @@ import com.ekkus.offlineytplayer.ui.LibraryRowModel
 import com.ekkus.offlineytplayer.ui.LibraryScreenState
 import com.ekkus.offlineytplayer.ui.OfflineYTPlayerApp
 import com.ekkus.offlineytplayer.ui.downloadRowAudioLanguages
+import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ExecutorService
@@ -96,7 +97,9 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
     /** Unread, the stored subtitles are offered as the playback index lists them. */
     subtitleInventory: CoreGatewayResult<Map<String, List<CoreSubtitleInventoryTrack>>>? = null,
 ): LibraryScreenState {
-    error?.let { return LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message)) }
+    error?.let {
+        return LibraryScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message), CorruptionRecoveryPolicy.isTemporary(it))
+    }
     // A missing, failed, or malformed playback-gateway result is not an empty library.
     // Treat it as an unavailable playback index instead of silently disabling Play for every item.
     val libraryItems = value ?: return LibraryScreenState.Failed("Library repository data is unavailable.")
@@ -208,7 +211,9 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
     /** Where row artwork is stored; without it rows keep their placeholder. */
     libraryRoot: File? = null,
 ): DownloadsScreenState {
-    error?.let { return DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message)) }
+    error?.let {
+        return DownloadsScreenState.Failed(SourceMetadataPolicy.diagnostic(it.message), CorruptionRecoveryPolicy.isTemporary(it))
+    }
     val snapshots = value ?: return DownloadsScreenState.Failed("Download queue data is unavailable.")
     if (snapshots.any { it.jobId.isBlank() } ||
         snapshots.map { it.jobId }.toSet().size != snapshots.size

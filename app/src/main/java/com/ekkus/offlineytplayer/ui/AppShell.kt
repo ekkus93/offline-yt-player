@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
 import com.ekkus.offlineytplayer.coregateway.AppAudioSelectionGateway
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
@@ -261,4 +262,8 @@ internal fun FixedRegionScaffold(
     } else {
         padding
     }
-    Box(Modifier.fillMaxSize().padding(contentPadding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged, downloadControlGateway, sourceAnalysisGateway, onLibrarySubpage); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings, libraryState, libraryDetailsGatewayProvider, onLibraryQueryChanged) } } }
+    Box(Modifier.fillMaxSize().padding(contentPadding)) { when (destination) { AppDestination.Library -> LibraryScreen(onAdd, onPlay, libraryState, settingsSnapshot, onUpdateSettings, libraryDetailsGatewayProvider, libraryMutationGatewayProvider, libraryRootPath, onLibraryQueryChanged, downloadControlGateway, sourceAnalysisGateway, onLibrarySubpage); AppDestination.Downloads -> DownloadsScreen(downloadsState, downloadControlGateway); AppDestination.Add -> AddScreen(
+        PaddingValues(), initialSharedUrl, sourceAnalysisGateway, sourceGatewayStartupError, downloadControlGateway, settingsSnapshot, downloadSchedulerStarting,
+        libraryUnopenable = (libraryState as? LibraryScreenState.Failed)
+            ?.let { CorruptionRecoveryPolicy.blocksTheLibrary(it.message, it.temporary) } == true,
+    ); AppDestination.Settings -> SettingsScreen(PaddingValues(), settingsSnapshot, onUpdateSettings, libraryState, libraryDetailsGatewayProvider, onLibraryQueryChanged) } } }
