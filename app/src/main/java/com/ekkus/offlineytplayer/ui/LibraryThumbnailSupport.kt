@@ -25,6 +25,9 @@ internal fun libraryContinueLabel(row: LibraryRowModel): String {
     return "Continue, ${libraryLength(remaining)} left"
 }
 
+/** How an item with no video is told apart in the Library. */
+internal const val AudioOnlyLabel = "Audio only"
+
 /** The audio languages a playable item holds, or none when the original's language is unknown. */
 internal fun libraryLanguageNames(row: LibraryRowModel): List<String> {
     val asset = LibraryPlaybackRoute.assetFor(row) ?: return emptyList()
@@ -41,6 +44,7 @@ internal fun libraryLanguageNames(row: LibraryRowModel): List<String> {
 internal fun libraryMetaLine(row: LibraryRowModel, featured: Boolean): String {
     if (LibraryPlaybackRoute.assetFor(row) != null) {
         val facts = buildList {
+            if (row.audioOnly) add(AudioOnlyLabel)
             val languages = libraryLanguageNames(row)
             if (featured || languages.size > 1) addAll(languages)
             if (!featured) row.durationMs?.let { add(libraryLength(it)) }
@@ -60,14 +64,15 @@ internal fun libraryShortMetaLine(row: LibraryRowModel): String? {
     val languages = libraryLanguageNames(row)
     if (languages.size < 2) return null
     val size = row.totalBytes?.takeIf { it > 0L }?.let(DisplayFormat::bytes)
-    return listOfNotNull(AddPresentation.audioShortValue(languages), size).joinToString(", ")
+    val kind = AudioOnlyLabel.takeIf { row.audioOnly }
+    return listOfNotNull(kind, AddPresentation.audioShortValue(languages), size).joinToString(", ")
 }
 
 /** What removing [row] deletes, in plain words. */
 internal fun libraryRemoveWarning(row: LibraryRowModel): String {
     val extras = row.storedAudio.extraTracks.size
     val parts = buildList {
-        add("The video")
+        add(if (row.audioOnly) "The audio" else "The video")
         if (extras > 0) add("its ${extras + 1} audio languages")
         val stored = row.subtitleInventory.orEmpty().any { it.fileState != CoreAudioFileState.NotSaved }
         if (row.subtitleTracks.isNotEmpty() || stored) add("its subtitles")

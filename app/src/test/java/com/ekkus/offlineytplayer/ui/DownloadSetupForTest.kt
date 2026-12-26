@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
@@ -20,7 +22,7 @@ class DownloadSetupForTest {
         qualityLabel = "720p",
         estimatedBytes = null,
         qualityOptions = listOf(
-            CoreSourceQualityChoice("1080p", 40_000_000, choiceId = "q1080", separateAudio = true),
+            CoreSourceQualityChoice("1080p", 40_000_000, choiceId = "q1080", separateAudio = true, recommended = true),
             CoreSourceQualityChoice("720p", 20_000_000, choiceId = "q720"),
         ),
         subtitleOptions = listOf(
@@ -36,8 +38,8 @@ class DownloadSetupForTest {
     )
 
     @Test
-    fun theSettingsDefaultQualityIsPreselectedWithItsSizeAndChoice() {
-        val setup = downloadSetupFor(analysis, defaultQuality = "1080p", subtitleDefault = "Auto")
+    fun theRecommendedQualityIsPreselectedWithItsSizeAndChoice() {
+        val setup = downloadSetupFor(analysis, defaultQuality = DefaultQualitySetting.BestCompatible, subtitleDefault = "Auto")
         assertEquals("1080p", setup.qualityLabel)
         assertEquals("q1080", setup.selectedQualityChoiceId)
         assertTrue(setup.readyForDownload)
@@ -53,22 +55,74 @@ class DownloadSetupForTest {
 
     @Test
     fun aManualSubtitleIsPreferredOverAnAutoOneUnlessSubtitlesAreOff() {
-        val setup = downloadSetupFor(analysis, defaultQuality = "720p", subtitleDefault = "Auto")
+        val setup = downloadSetupFor(analysis, defaultQuality = DefaultQualitySetting.BestCompatible, subtitleDefault = "Auto")
         assertEquals("fr", setup.selectedSubtitleTrackId)
         assertEquals(listOf("en (auto)", "French"), setup.subtitleOptions)
-        assertNull(downloadSetupFor(analysis, "720p", subtitleDefault = "None").selectedSubtitleTrackId)
+        assertNull(downloadSetupFor(analysis, DefaultQualitySetting.BestCompatible, subtitleDefault = "None").selectedSubtitleTrackId)
         val onlyAuto = analysis.copy(subtitleOptions = analysis.subtitleOptions.take(1))
-        assertEquals("auto-en", downloadSetupFor(onlyAuto, "720p", "Auto").selectedSubtitleTrackId)
+        assertEquals("auto-en", downloadSetupFor(onlyAuto, DefaultQualitySetting.BestCompatible, "Auto").selectedSubtitleTrackId)
     }
 
     @Test
     fun noDownloadableChoiceOrDurationIsShownAsSuch() {
         val bare = analysis.copy(durationMs = null, qualityOptions = emptyList(), subtitleOptions = emptyList(), audioOptions = emptyList())
-        val setup = downloadSetupFor(bare, defaultQuality = "1080p", subtitleDefault = "Auto")
+        val setup = downloadSetupFor(bare, defaultQuality = DefaultQualitySetting.BestCompatible, subtitleDefault = "Auto")
         assertFalse(setup.readyForDownload)
         assertNull(setup.selectedQualityChoiceId)
         assertEquals(UnknownDurationLabel, setup.durationLabel)
         assertEquals("Size unavailable", setup.estimatedSizeLabel)
         assertNull(setup.selectedSubtitleTrackId)
+    }
+
+    private val withAudioOnly = analysis.copy(
+        qualityOptions = listOf(
+            CoreSourceQualityChoice("2160p", 90_000_000, choiceId = "q2160", separateAudio = true),
+            CoreSourceQualityChoice("1080p", 40_000_000, choiceId = "q1080", separateAudio = true, recommended = true),
+            CoreSourceQualityChoice("Audio only", 1_000_000, choiceId = "audio-only", audioOnly = true),
+        ),
+    )
+
+    @Test
+    fun theAudioOnlySettingPreselectsAudioOnlyWithTheAudiosSize() {
+        val setup = downloadSetupFor(withAudioOnly, DefaultQualitySetting.AudioOnly, subtitleDefault = "None")
+        assertEquals("Audio only", setup.qualityLabel)
+        assertEquals("audio-only", setup.selectedQualityChoiceId)
+        assertTrue(setup.readyForDownload)
+        assertEquals(DisplayFormat.setupBytes(1_000_000), setup.estimatedSizeLabel)
+    }
+
+    @Test
+    fun bestCompatiblePreselectsTheMarkedChoiceRatherThanTheFirst() {
+        val setup = downloadSetupFor(withAudioOnly, DefaultQualitySetting.BestCompatible, subtitleDefault = "None")
+        assertEquals("q1080", setup.selectedQualityChoiceId)
+    }
+
+    @Test
+    fun theAudioOnlySettingFallsBackToTheRecommendedChoiceWithoutSeparateAudio() {
+        val setup = downloadSetupFor(analysis, DefaultQualitySetting.AudioOnly, subtitleDefault = "None")
+        assertEquals("q1080", setup.selectedQualityChoiceId)
+        assertTrue(setup.readyForDownload)
+    }
+
+    @Test
+    fun aListWithNoMarkPreselectsItsFirstChoice() {
+        val unmarked = analysis.copy(qualityOptions = analysis.qualityOptions.map { it.copy(recommended = false) })
+        assertEquals("q1080", downloadSetupFor(unmarked, DefaultQualitySetting.BestCompatible, "None").selectedQualityChoiceId)
+    }
+
+    @Test
+    fun audioOnlyKeepsTheExtraLanguagesAndAddsTheirSizeOnce() {
+        val tracks = listOf(
+            CoreSourceAudioTrack("en.1", "en", "English", isOriginal = true, estimatedBytes = 1_000_000),
+            CoreSourceAudioTrack("fr.1", "fr", "French", isOriginal = false, estimatedBytes = 2_000_000),
+        )
+        val setup = downloadSetupFor(
+            withAudioOnly.copy(audioTracks = tracks),
+            DefaultQualitySetting.AudioOnly,
+            subtitleDefault = "None",
+        ).withExtraAudioTracks(listOf("fr.1"))
+        assertNull(setup.audioLanguageChoice().unavailableReason)
+        assertEquals(listOf("fr.1"), setup.audioLanguageChoice().selectedTrackIds)
+        assertEquals(DisplayFormat.setupBytes(3_000_000), setup.estimatedSizeLabel)
     }
 }

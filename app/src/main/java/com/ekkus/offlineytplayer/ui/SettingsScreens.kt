@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ekkus.offlineytplayer.R
 import com.ekkus.offlineytplayer.coregateway.AppLibraryDetailsGateway
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 import com.ekkus.offlineytplayer.settings.AppSettingsMutation
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
@@ -219,7 +220,6 @@ private fun SettingsChoicesPage(title: String, onBack: () -> Unit, content: @Com
     }
 }
 
-private val QualityChoices = listOf("Best compatible", "Audio only")
 private val SubtitleChoices = listOf("None", "Preferred language")
 private val ConcurrencyChoices = listOf(1, 2, 3, 4)
 private val SpeedChoices = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -234,7 +234,7 @@ private fun DownloadSettingsPage(
     onUpdateSettings: (AppSettingsMutation.() -> Unit) -> Unit,
     onBack: () -> Unit,
 ) = SettingsChoicesPage("Downloads", onBack) {
-    SettingsChoiceGroup("Default quality", QualityChoices, settings.defaultQuality, { it }, { choice -> onUpdateSettings { defaultQuality = choice } })
+    SettingsChoiceGroup("Default quality", DefaultQualitySetting.entries, settings.defaultQuality, { it.label }, { choice -> onUpdateSettings { defaultQuality = choice } })
     SettingsSwitchRow(
         "Wi-Fi only",
         "Downloads wait until Wi-Fi is connected",

@@ -35,7 +35,7 @@ private fun assetLabel(asset: CoreLibraryDetailAsset, row: LibraryRowModel): Str
             val extra = row.storedAudio.extraTracks.firstOrNull { asset.isAt(it.path) }
             val language = when {
                 extra != null -> extra.displayName ?: languageName(extra.language)
-                asset.isAt(row.audioPath) ->
+                asset.isAt(if (row.audioOnly) row.videoPath else row.audioPath) ->
                     row.storedAudio.originalDisplayName ?: row.storedAudio.originalLanguage?.let(::languageName)
                 else -> null
             }

@@ -56,6 +56,8 @@ data class CoreLibraryPlaybackAsset(
     val audioDisplayName: String? = null,
     /** Track id of the extra language the viewer chose; null for the original. */
     val selectedAudioTrackId: String? = null,
+    /** No video is stored; [videoRelativePath] is then the original audio, the primary media. */
+    val audioOnly: Boolean = false,
 )
 
 /** What is wrong, if anything, with the file of a stored extra audio language. */
@@ -217,6 +219,7 @@ private fun mapPlaybackAsset(record: Any): CoreLibraryPlaybackAsset = CoreLibrar
     audioLanguage = readNullable(record, "audioLanguage", "audio_language") as String?,
     audioDisplayName = readNullable(record, "audioDisplayName", "audio_display_name") as String?,
     selectedAudioTrackId = readNullable(record, "selectedAudioTrackId", "selected_audio_track_id") as String?,
+    audioOnly = readBoolean(record, "audioOnly", "audio_only"),
 )
 
 private fun mapInventoryTrack(record: Any): CoreAudioInventoryTrack = CoreAudioInventoryTrack(

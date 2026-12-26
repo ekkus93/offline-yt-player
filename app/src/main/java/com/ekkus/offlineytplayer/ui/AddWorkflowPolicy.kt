@@ -1,6 +1,8 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 
 internal data class ClipboardPasteDecision(
     val acceptedText: String?,
@@ -98,12 +100,23 @@ internal object AddWorkflowPolicy {
         if (resolvedLabels.isEmpty()) listOf(fallbackLabel).filter { it.isNotBlank() }
         else selectionKeys(resolvedLabels)
 
-    fun preferredQualityLabel(options: List<String>, configured: String, fallback: String): String =
-        options.firstOrNull { it.trim().equals(configured.trim(), ignoreCase = true) }
-            ?: options.firstOrNull { it.trim().equals(fallback.trim(), ignoreCase = true) }
+    /**
+     * The quality Add preselects: "Audio only" when Settings asks for it and the source offers
+     * it, otherwise the choice the core marks as recommended. The first choice is only for a
+     * list with no mark.
+     */
+    fun preferredQualityLabel(
+        options: List<Pair<String, CoreSourceQualityChoice>>,
+        configured: DefaultQualitySetting,
+        fallback: String,
+    ): String {
+        val audioOnly = options.firstOrNull { it.second.audioOnly }
+            .takeIf { configured == DefaultQualitySetting.AudioOnly }
+        val chosen = audioOnly
+            ?: options.firstOrNull { it.second.recommended }
             ?: options.firstOrNull()
-            ?: configured.takeIf { it.isNotBlank() }
-            ?: fallback
+        return chosen?.first ?: fallback
+    }
 
     fun optionSummary(options: List<String>, fallback: String): String =
         options

@@ -245,8 +245,13 @@ private fun LibraryDetailsRows(
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        // Only a video whose original audio is its own file can hold other languages.
-        val languages = row.audioPath != null && LibraryPlaybackRoute.assetFor(row) != null
+        // Only an item whose original audio is its own file can hold other languages. An
+        // audio-only item of a source with one track records no language and has none to add.
+        val ownAudio = row.audioPath != null || row.audioOnly && (
+            !row.storedAudio.originalLanguage.isNullOrBlank() || row.storedAudio.extraTracks.isNotEmpty() ||
+                !row.audioInventory.isNullOrEmpty()
+            )
+        val languages = ownAudio && LibraryPlaybackRoute.assetFor(row) != null
         val count = if (languages) 2 else 1
         if (languages) {
             LibraryValueRow(

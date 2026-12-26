@@ -93,6 +93,7 @@ internal object LibraryPlaybackRoute {
             subtitleTracks = row.subtitleTracks,
             itemId = row.id,
             storedAudio = row.storedAudio,
+            audioOnly = row.audioOnly,
         )
     }
 }

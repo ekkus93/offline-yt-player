@@ -32,7 +32,9 @@ internal object AudioLanguagePolicy {
      */
     fun entries(asset: LocalPlaybackAsset, locale: Locale = Locale.getDefault()): List<AudioLanguageEntry> {
         val stored = asset.storedAudio
-        val extras = if (asset.audioPath == null) {
+        // With no video, the original is the primary file itself.
+        val originalPath = if (asset.audioOnly) asset.videoPath else asset.audioPath
+        val extras = if (originalPath == null) {
             emptyList()
         } else {
             stored.extraTracks.filter { it.trackId.isNotBlank() }.distinctBy { it.trackId }
@@ -42,7 +44,7 @@ internal object AudioLanguagePolicy {
                 extras.map { NamedAudioTrack(it.trackId, it.language, it.displayName) },
             locale,
         )
-        return listOf(AudioLanguageEntry(AudioTrackKey.Original, names.first(), asset.audioPath)) +
+        return listOf(AudioLanguageEntry(AudioTrackKey.Original, names.first(), originalPath)) +
             extras.mapIndexed { index, track ->
                 AudioLanguageEntry(AudioTrackKey.Extra(track.trackId), names[index + 1], track.path)
             }
@@ -73,7 +75,8 @@ internal object AudioLanguagePolicy {
     fun assetPlaying(asset: LocalPlaybackAsset, selectedId: AudioTrackKey?): LocalPlaybackAsset {
         val entries = entries(asset)
         val id = resolveSelection(entries, selectedId)
-        return asset.copy(audioPath = entries.first { it.id == id }.path)
+        val path = entries.first { it.id == id }.path
+        return if (asset.audioOnly) asset.copy(videoPath = checkNotNull(path)) else asset.copy(audioPath = path)
     }
 
     /**

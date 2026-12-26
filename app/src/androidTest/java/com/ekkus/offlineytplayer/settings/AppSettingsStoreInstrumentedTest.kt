@@ -26,7 +26,7 @@ class AppSettingsStoreInstrumentedTest {
         SharedPreferencesAppSettingsStore.open(context).use { store ->
             val subscription = store.observe { observed += it }
             val updated = store.update {
-                defaultQuality = "Audio only"
+                defaultQuality = DefaultQualitySetting.AudioOnly
                 wifiOnlyDownloads = false
                 maxConcurrentDownloads = AppSettingsDefaults.MaxConcurrentDownloadsUpperBound + 20
                 subtitleDefault = "None"
@@ -37,7 +37,7 @@ class AppSettingsStoreInstrumentedTest {
             }
             subscription.close()
 
-            assertEquals("Audio only", updated.defaultQuality)
+            assertEquals(DefaultQualitySetting.AudioOnly, updated.defaultQuality)
             assertEquals(false, updated.wifiOnlyDownloads)
             assertEquals(AppSettingsDefaults.MaxConcurrentDownloadsUpperBound, updated.maxConcurrentDownloads)
             assertEquals("None", updated.subtitleDefault)
@@ -50,7 +50,7 @@ class AppSettingsStoreInstrumentedTest {
         SharedPreferencesAppSettingsStore.open(context).use { reopened ->
             val snapshot = reopened.snapshot()
             assertEquals(APP_SETTINGS_SCHEMA_VERSION, snapshot.schemaVersion)
-            assertEquals("Audio only", snapshot.defaultQuality)
+            assertEquals(DefaultQualitySetting.AudioOnly, snapshot.defaultQuality)
             assertEquals(false, snapshot.wifiOnlyDownloads)
             assertEquals(AppSettingsDefaults.MaxConcurrentDownloadsUpperBound, snapshot.maxConcurrentDownloads)
             assertEquals("None", snapshot.subtitleDefault)
@@ -62,7 +62,7 @@ class AppSettingsStoreInstrumentedTest {
 
         assertTrue(observed.isNotEmpty())
         assertEquals(AppSettingsDefaults.DefaultQuality, observed.first().defaultQuality)
-        assertEquals("Audio only", observed.last().defaultQuality)
+        assertEquals(DefaultQualitySetting.AudioOnly, observed.last().defaultQuality)
     }
 
     @Test

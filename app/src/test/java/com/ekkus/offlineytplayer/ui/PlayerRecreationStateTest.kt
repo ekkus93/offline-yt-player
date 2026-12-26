@@ -126,4 +126,11 @@ class PlayerRecreationStateTest {
         assertEquals(PlayerResumePolicy.Resume(41_500, play = false), PlayerResumePolicy.resumeFor(true, 41_500, false, 29_000))
         assertEquals(PlayerResumePolicy.Resume(0, play = false), PlayerResumePolicy.resumeFor(true, -5, false, 29_000))
     }
+
+    @Test
+    fun anAudioOnlyVideoIsStillAudioOnlyAfterRecreation() {
+        val asset = LocalPlaybackAsset(videoPath = "/lib/a/audio.m4a", title = "Talk", audioOnly = true)
+        val saved = with(LocalPlaybackAssetSaver) { scope.save(asset) }!!
+        assertEquals(asset, LocalPlaybackAssetSaver.restore(saved))
+    }
 }

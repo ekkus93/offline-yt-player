@@ -1,5 +1,12 @@
 package com.ekkus.offlineytplayer.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import android.content.ComponentName
 import android.os.Handler
 import android.os.Looper
@@ -314,7 +321,8 @@ internal fun PortraitPlayerScreen(
 
     // Fullscreen (ADR 0006): landscape with hidden system bars while on; Back, Exit fullscreen,
     // leaving the Player and the end of playback all return to the portrait Player.
-    var fullscreen by rememberSaveable(asset) { mutableStateOf(initialFullscreen) }
+    // There is no picture to turn the phone for when the video is audio alone.
+    var fullscreen by rememberSaveable(asset) { mutableStateOf(initialFullscreen && !validated.audioOnly) }
     var controlsVisible by remember(asset) { mutableStateOf(true) }
     var controlsInteraction by remember(asset) { mutableIntStateOf(0) }
     val window = fullscreenWindow ?: remember(context) { ActivityPlayerFullscreenWindow(context) }
@@ -336,7 +344,9 @@ internal fun PortraitPlayerScreen(
     }
     // The same PlayerView moves between the portrait and fullscreen layouts, so the video
     // surface (and the frame on it) is kept rather than rebuilt.
-    val videoSurface = remember { movableContentOf { activeController: MediaController?, modifier: Modifier -> PlayerVideoSurface(activeController, modifier) } }
+    val videoSurface = remember(validated.audioOnly) {
+        movableContentOf { activeController: MediaController?, modifier: Modifier -> PlayerVideoSurface(activeController, modifier, validated.audioOnly) }
+    }
     val onSeekFinished = {
         seekDragValue?.let { dragged ->
             val target = PlayerSeekPolicy.seekTargetMs(dragged, displayedDurationMs)
@@ -388,7 +398,11 @@ internal fun PortraitPlayerScreen(
                 PlayerRoundButton(painterResource(R.drawable.ic_arrow_back), "Back", onBack)
                 // The approved largest-text layout drops the state to make room.
                 if (largestText) Spacer(Modifier.weight(1f)) else PlayerState(controller != null, Modifier.weight(1f))
-                PlayerRoundButton(painterResource(R.drawable.ic_fullscreen), "Fullscreen", { controlsVisible = true; fullscreen = true })
+                if (validated.audioOnly) {
+                    Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
+                } else {
+                    PlayerRoundButton(painterResource(R.drawable.ic_fullscreen), "Fullscreen", { controlsVisible = true; fullscreen = true })
+                }
             }
             // Everything above the choices. The video is measured last and takes what the rest leaves.
             Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -405,6 +419,8 @@ internal fun PortraitPlayerScreen(
                         .clip(RoundedCornerShape(VideoRadius))
                         .background(videoArtBrush()),
                 ) {
+                    // Behind the player view, which then draws only the subtitles.
+                    if (validated.audioOnly) AudioOnlyPanel(artworkPath, Modifier.fillMaxSize())
                     videoSurface(controller, Modifier.fillMaxSize())
                 }
                 Column(
@@ -549,7 +565,7 @@ internal fun PortraitPlayerScreen(
 /** Media3's PlayerView without its own controls; the app draws every control in Compose. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier) {
+private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier, audioOnly: Boolean) {
     // Media3 shows its shutter until the first frame renders; painting the soft art on
     // the shutter keeps the video area from being a black box before playback starts.
     val artColors = videoArtColors()
@@ -566,6 +582,11 @@ private fun PlayerVideoSurface(controller: MediaController?, modifier: Modifier)
                         android.graphics.drawable.GradientDrawable.Orientation.BL_TR,
                         artColors.map { it.toArgb() }.toIntArray(),
                     )
+                if (audioOnly) {
+                    videoSurfaceView?.visibility = android.view.View.GONE
+                    artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
+                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_shutter)?.background = null
+                }
                 player = controller
             }
         },
@@ -811,6 +832,25 @@ private fun videoArtColors(): List<Color> = listOf(Color(0xFF2B4F8C), Color(0xFF
 
 @Composable
 private fun videoArtBrush(): Brush = Brush.linearGradient(videoArtColors())
+
+/**
+ * What stands where the picture would be for an item with no video: its thumbnail, or a plain
+ * panel that says so.
+ */
+@Composable
+private fun AudioOnlyPanel(artworkPath: String?, modifier: Modifier) {
+    val artwork by produceState<Bitmap?>(null, artworkPath) {
+        value = artworkPath?.let { withContext(Dispatchers.IO) { decodeLibraryThumbnail(it) } }
+    }
+    Box(modifier.semantics { contentDescription = AudioOnlyLabel }, contentAlignment = Alignment.Center) {
+        val bitmap = artwork
+        if (bitmap == null) {
+            Text(AudioOnlyLabel, style = MaterialTheme.typography.titleMedium, color = Color.White)
+        } else {
+            Image(bitmap.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
 
 /** Where (and whether) the player starts the asset when it connects to the session. */
 internal object PlayerResumePolicy {

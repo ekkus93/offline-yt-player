@@ -154,6 +154,7 @@ internal fun CoreGatewayResult<List<CoreLibraryItem>>.toLibraryScreenState(
             storedAudio = playback?.takeIf { it.playable }?.storedAudioLanguages(libraryRoot, audio.orEmpty()) ?: StoredAudioLanguages(),
             audioInventory = audio,
             durationMs = item.durationMs,
+            audioOnly = playback?.audioOnly == true,
             // An invalid or missing thumbnail only drops the artwork, never the whole library.
             thumbnailPath = playback?.thumbnailRelativePath?.let { safeLocalPlaybackPath(libraryRoot, it) },
             totalBytes = playback?.totalBytes,

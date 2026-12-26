@@ -36,7 +36,7 @@ class SharedPreferencesAppSettingsStoreTest {
         val store = store()
 
         val result = store.update {
-            defaultQuality = "1080p"
+            defaultQuality = DefaultQualitySetting.AudioOnly
             wifiOnlyDownloads = false
             maxConcurrentDownloads = 5
             subtitleDefault = "English"
@@ -47,7 +47,7 @@ class SharedPreferencesAppSettingsStoreTest {
         }
 
         val expected = AppSettingsSnapshot(
-            defaultQuality = "1080p",
+            defaultQuality = DefaultQualitySetting.AudioOnly,
             wifiOnlyDownloads = false,
             maxConcurrentDownloads = 5,
             subtitleDefault = "English",
@@ -58,7 +58,7 @@ class SharedPreferencesAppSettingsStoreTest {
         )
         assertEquals(expected, result)
         assertEquals(expected, store.snapshot())
-        assertEquals("1080p", prefs.rawValue("download.default_quality"))
+        assertEquals("audio_only", prefs.rawValue("download.default_quality"))
         assertEquals(false, prefs.rawValue("download.wifi_only"))
         assertEquals(5, prefs.rawValue("download.max_concurrent"))
         assertEquals("English", prefs.rawValue("download.subtitle_default"))
@@ -73,13 +73,13 @@ class SharedPreferencesAppSettingsStoreTest {
     fun partialUpdateLeavesOtherSettingsUntouched() {
         val store = store()
         store.update {
-            defaultQuality = "720p"
+            defaultQuality = DefaultQualitySetting.AudioOnly
             appearance = AppearanceSetting.Light
         }
 
         val result = store.update { wifiOnlyDownloads = false }
 
-        assertEquals("720p", result.defaultQuality)
+        assertEquals(DefaultQualitySetting.AudioOnly, result.defaultQuality)
         assertEquals(AppearanceSetting.Light, result.appearance)
         assertFalse(result.wifiOnlyDownloads)
         assertEquals(AppSettingsDefaults.MaxConcurrentDownloads, result.maxConcurrentDownloads)
@@ -101,19 +101,14 @@ class SharedPreferencesAppSettingsStoreTest {
         val store = store()
 
         val blank = store.update {
-            defaultQuality = "   "
             subtitleDefault = ""
         }
-        assertEquals(AppSettingsDefaults.DefaultQuality, blank.defaultQuality)
         assertEquals(AppSettingsDefaults.SubtitleDefault, blank.subtitleDefault)
 
         val padded = store.update {
-            defaultQuality = "  480p  "
             subtitleDefault = "\tFrench\n"
         }
-        assertEquals("480p", padded.defaultQuality)
         assertEquals("French", padded.subtitleDefault)
-        assertEquals("480p", prefs.rawValue("download.default_quality"))
     }
 
     @Test
@@ -188,7 +183,7 @@ class SharedPreferencesAppSettingsStoreTest {
 
         assertEquals(AppearanceSetting.Light, snapshot.appearance)
         assertEquals(LibraryLayoutSetting.Grid, snapshot.libraryLayout)
-        assertEquals("audio only", snapshot.defaultQuality)
+        assertEquals(DefaultQualitySetting.AudioOnly, snapshot.defaultQuality)
     }
 
     @Test
@@ -206,8 +201,32 @@ class SharedPreferencesAppSettingsStoreTest {
     @Test
     fun snapshotDoesNotTrimOrNormaliseStoredStrings() {
         // Normalisation of strings happens only on update(); raw stored values are returned as-is.
-        prefs.seed("download.default_quality", "  ")
-        assertEquals("  ", store().snapshot().defaultQuality)
+        prefs.seed("download.subtitle_default", "  ")
+        assertEquals("  ", store().snapshot().subtitleDefault)
+    }
+
+    @Test
+    fun theDefaultQualityAnEarlierBuildStoredAsItsLabelIsKept() {
+        for ((stored, expected) in listOf(
+            "Best compatible" to DefaultQualitySetting.BestCompatible,
+            "Audio only" to DefaultQualitySetting.AudioOnly,
+            "best_compatible" to DefaultQualitySetting.BestCompatible,
+            "audio_only" to DefaultQualitySetting.AudioOnly,
+        )) {
+            prefs.seed("download.default_quality", stored)
+            assertEquals(stored, expected, store().snapshot().defaultQuality)
+        }
+        prefs.seed("download.default_quality", "Audio only")
+        store().update { wifiOnlyDownloads = false }
+        assertEquals("audio_only", prefs.rawValue("download.default_quality"))
+    }
+
+    @Test
+    fun anUnknownDefaultQualityReadsAsBestCompatible() {
+        for (stored in listOf("1080p", "", "  ", "Audio", "AUDIO_ONLY_V2")) {
+            prefs.seed("download.default_quality", stored)
+            assertEquals(stored, DefaultQualitySetting.BestCompatible, store().snapshot().defaultQuality)
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.MaxPlausibleDownloadBytes
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
@@ -41,7 +42,7 @@ class AudioLanguagePolicyTest {
             ),
             audioTracks = tracks.toList(),
         ),
-        defaultQuality = "1080p",
+        defaultQuality = DefaultQualitySetting.BestCompatible,
         subtitleDefault = "None",
     )
 
@@ -63,7 +64,7 @@ class AudioLanguagePolicyTest {
             audioOptions = formats.toList(),
             audioTracks = tracks,
         ),
-        defaultQuality = "1080p",
+        defaultQuality = DefaultQualitySetting.BestCompatible,
         subtitleDefault = "None",
     )
 

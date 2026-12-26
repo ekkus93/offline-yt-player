@@ -53,6 +53,7 @@ class AppLibraryPlaybackGatewayMappingTest {
         val audioLanguage: String? = null,
         val audioDisplayName: String? = null,
         val selectedAudioTrackId: String? = null,
+        val audioOnly: Boolean = false,
     )
 
     class ResultRecord(val assets: List<AssetRecord>, val errorMessage: String? = null)
@@ -122,6 +123,15 @@ class AppLibraryPlaybackGatewayMappingTest {
             result.value,
         )
         gateway.close()
+    }
+
+    @Test
+    fun anItemWithNoVideoIsMappedAsAudioOnly() {
+        val record = AssetRecord("item-3", "items/item-3/audio.m4a", null, true, null, audioOnly = true)
+        val asset = gateway(FakeService(ResultRecord(listOf(record)))).listPlaybackAssets().value!!.single()
+        assertTrue(asset.audioOnly)
+        assertEquals("items/item-3/audio.m4a", asset.videoRelativePath)
+        assertNull(asset.audioRelativePath)
     }
 
     @Test

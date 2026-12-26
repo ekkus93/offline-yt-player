@@ -71,7 +71,7 @@ class SettingsPagesRuntimeInstrumentedTest {
         compose.onNodeWithText("None").assertIsSelected()
 
         val reopened = reopenedSnapshot()
-        assertEquals("Audio only", reopened.defaultQuality)
+        assertEquals(DefaultQualitySetting.AudioOnly, reopened.defaultQuality)
         assertFalse(reopened.wifiOnlyDownloads)
         assertEquals(AppSettingsDefaults.MaxConcurrentDownloads + 1, reopened.maxConcurrentDownloads)
         assertEquals("None", reopened.subtitleDefault)

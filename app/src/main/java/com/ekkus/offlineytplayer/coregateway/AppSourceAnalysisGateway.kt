@@ -11,6 +11,10 @@ data class CoreSourceQualityChoice(
     val estimatedBytes: Long?,
     val choiceId: String = label,
     val separateAudio: Boolean = false,
+    /** Audio and no video. */
+    val audioOnly: Boolean = false,
+    /** The choice "Best compatible" stands for, as the core marks it. */
+    val recommended: Boolean = false,
 )
 
 data class CoreSourceSubtitleChoice(
@@ -93,6 +97,8 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
                 estimatedBytes = readSourceNullable(choice, "estimatedBytes", "estimated_bytes")?.let(::generatedSize),
                 choiceId = readSourceString(choice, "choiceId", "choice_id"),
                 separateAudio = readSourceRequired(choice, "separateAudio", "separate_audio") as Boolean,
+                audioOnly = readSourceRequired(choice, "audioOnly", "audio_only") as Boolean,
+                recommended = readSourceRequired(choice, "recommended") as Boolean,
             )
         })
         val sourceIdentity = readSourceRequired(media, "source")
@@ -104,7 +110,7 @@ class GeneratedUniffiSourceAnalysisGateway private constructor(
         )
         val audioTracks = readSourceList(media, "audioTracks", "audio_tracks").map(::mapSourceAudioTrack)
         val containerOptions = readRequiredSourceStringList(media, "containerOptions", "container_options")
-        val preferred = qualityOptions.firstOrNull()
+        val preferred = qualityOptions.firstOrNull { it.recommended } ?: qualityOptions.firstOrNull()
         return CoreGatewayResult(
             CoreSourceAnalysis(
                 sourceUrl = canonicalSourceUrl(media) ?: normalized,

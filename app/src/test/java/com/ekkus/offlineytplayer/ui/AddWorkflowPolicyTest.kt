@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -99,27 +101,32 @@ class AddWorkflowPolicyTest {
         assertEquals("720p (10000)", keys.last())
     }
 
+    private fun keyed(vararg choices: CoreSourceQualityChoice) = choices.map { it.label to it }
+
     @Test
-    fun preferredQualityHonorsConfiguredValueOnlyWhenAvailable() {
-        assertEquals(
-            "Audio only",
-            AddWorkflowPolicy.preferredQualityLabel(listOf("720p", "Audio only"), "audio ONLY", "720p"),
+    fun preferredQualityFollowsTheSettingAndTheCoresMarkRatherThanLabels() {
+        // Labels that happen to read like a setting mean nothing without the core's flags.
+        val options = keyed(
+            CoreSourceQualityChoice("Best compatible", 1),
+            CoreSourceQualityChoice("Audio only", 1),
+            CoreSourceQualityChoice("720p", 1, recommended = true),
+            CoreSourceQualityChoice("Original audio file", 1, audioOnly = true),
         )
         assertEquals(
             "720p",
-            AddWorkflowPolicy.preferredQualityLabel(listOf("720p"), "Audio only", "720p"),
+            AddWorkflowPolicy.preferredQualityLabel(options, DefaultQualitySetting.BestCompatible, "x"),
         )
+        assertEquals(
+            "Original audio file",
+            AddWorkflowPolicy.preferredQualityLabel(options, DefaultQualitySetting.AudioOnly, "x"),
+        )
+        assertEquals("x", AddWorkflowPolicy.preferredQualityLabel(emptyList(), DefaultQualitySetting.AudioOnly, "x"))
     }
 
     @Test
     fun providerQualityLabelsPreserveExecutableChoiceKeys() {
         val labels = AddWorkflowPolicy.qualityLabels(listOf(" 720p ", "Audio only"), "Best")
         assertEquals(listOf(" 720p ", "Audio only"), labels)
-        val choiceIds = mapOf(" 720p " to "format-720", "Audio only" to "audio")
-        val selected = AddWorkflowPolicy.preferredQualityLabel(labels, "720P", "Best")
-        assertEquals(" 720p ", selected)
-        assertEquals("format-720", choiceIds[selected])
-        assertEquals(" 720p ", AddWorkflowPolicy.preferredQualityLabel(labels, "Missing", "Best"))
     }
 
     @Test

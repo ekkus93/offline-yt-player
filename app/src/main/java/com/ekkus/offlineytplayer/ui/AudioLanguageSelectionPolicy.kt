@@ -77,7 +77,10 @@ internal fun DownloadSetupState.audioLanguageChoice(
 ): AudioLanguageChoice {
     val tracks = audioTracks.takeIf { it.size > 1 }.orEmpty()
     val reason = AudioLanguageSelectionPolicy.AudioInsideVideoReason
-        .takeIf { tracks.isNotEmpty() && qualitySeparateAudioByLabel[qualityLabel] != true }
+        .takeIf {
+            tracks.isNotEmpty() && qualitySeparateAudioByLabel[qualityLabel] != true &&
+                qualityAudioOnlyByLabel[qualityLabel] != true
+        }
     val wanted = selection.toSet()
     return AudioLanguageChoice(
         tracks = tracks,

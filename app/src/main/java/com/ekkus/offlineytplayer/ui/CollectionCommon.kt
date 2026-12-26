@@ -121,6 +121,8 @@ internal data class LibraryRowModel(
     val thumbnailPath: String? = null,
     val totalBytes: Long? = null,
     val quality: String? = null,
+    /** No video is stored: [videoPath] is the audio file itself. */
+    val audioOnly: Boolean = false,
     val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
     /** Every extra language stored or downloading, playable or not; null when it could not be read. */
     val audioInventory: List<CoreAudioInventoryTrack>? = emptyList(),

@@ -61,6 +61,8 @@ internal data class LocalPlaybackAsset(
     val audioTracks: List<LocalAudioTrack> = emptyList(),
     val itemId: String? = null,
     val storedAudio: StoredAudioLanguages = StoredAudioLanguages(),
+    /** There is no video: [videoPath], the primary media file, is the original audio. */
+    val audioOnly: Boolean = false,
 )
 
 internal data class LocalPlaybackSourcePlan(

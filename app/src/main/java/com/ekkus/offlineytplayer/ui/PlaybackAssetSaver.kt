@@ -30,6 +30,7 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                 asset.storedAudio.originalDisplayName,
                 ArrayList(asset.storedAudio.extraTracks.flatMap { listOf(it.trackId, it.path, it.language, it.displayName) }),
                 asset.storedAudio.rememberedTrackId,
+                if (asset.audioOnly) 1L else 0L,
             )
         }
     },
@@ -62,6 +63,7 @@ internal val LocalPlaybackAssetSaver: Saver<LocalPlaybackAsset?, Any> = listSave
                     },
                     rememberedTrackId = saved.getOrNull(10) as String?,
                 ),
+                audioOnly = saved.getOrNull(11) == 1L,
             )
         }
     },

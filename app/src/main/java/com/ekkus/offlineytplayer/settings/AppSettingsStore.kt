@@ -21,7 +21,7 @@ interface AppSettingsStore : Closeable {
 
 data class AppSettingsSnapshot(
     val schemaVersion: Int = APP_SETTINGS_SCHEMA_VERSION,
-    val defaultQuality: String = AppSettingsDefaults.DefaultQuality,
+    val defaultQuality: DefaultQualitySetting = AppSettingsDefaults.DefaultQuality,
     val wifiOnlyDownloads: Boolean = AppSettingsDefaults.WifiOnlyDownloads,
     val maxConcurrentDownloads: Int = AppSettingsDefaults.MaxConcurrentDownloads,
     val subtitleDefault: String = AppSettingsDefaults.SubtitleDefault,
@@ -32,7 +32,7 @@ data class AppSettingsSnapshot(
 )
 
 class AppSettingsMutation internal constructor(current: AppSettingsSnapshot) {
-    var defaultQuality: String = current.defaultQuality
+    var defaultQuality: DefaultQualitySetting = current.defaultQuality
     var wifiOnlyDownloads: Boolean = current.wifiOnlyDownloads
     var maxConcurrentDownloads: Int = current.maxConcurrentDownloads
     var subtitleDefault: String = current.subtitleDefault
@@ -42,7 +42,7 @@ class AppSettingsMutation internal constructor(current: AppSettingsSnapshot) {
     var libraryLayout: LibraryLayoutSetting = current.libraryLayout
 
     internal fun build(): AppSettingsSnapshot = AppSettingsSnapshot(
-        defaultQuality = defaultQuality.trim().ifEmpty { AppSettingsDefaults.DefaultQuality },
+        defaultQuality = defaultQuality,
         wifiOnlyDownloads = wifiOnlyDownloads,
         maxConcurrentDownloads = maxConcurrentDownloads.coerceIn(1, AppSettingsDefaults.MaxConcurrentDownloadsUpperBound),
         subtitleDefault = subtitleDefault.trim().ifEmpty { AppSettingsDefaults.SubtitleDefault },
@@ -51,6 +51,28 @@ class AppSettingsMutation internal constructor(current: AppSettingsSnapshot) {
         appearance = appearance,
         libraryLayout = libraryLayout,
     )
+}
+
+/**
+ * The quality Add preselects. [storedValue] is what the preferences hold, so renaming a label or
+ * a constant does not change a saved choice.
+ */
+enum class DefaultQualitySetting(val storedValue: String, val label: String) {
+    BestCompatible("best_compatible", "Best compatible"),
+    AudioOnly("audio_only", "Audio only");
+
+    companion object {
+        /**
+         * Reads a stored value. Earlier builds stored the label itself; anything else,
+         * including nothing, is Best compatible.
+         */
+        fun fromStored(value: String?): DefaultQualitySetting {
+            val text = value?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.storedValue == text || it.label.equals(text, ignoreCase = true)
+            } ?: BestCompatible
+        }
+    }
 }
 
 enum class AppearanceSetting { System, Light, Dark }
@@ -62,7 +84,7 @@ fun interface SettingsSubscription : Closeable {
 }
 
 object AppSettingsDefaults {
-    const val DefaultQuality = "Best compatible"
+    val DefaultQuality = DefaultQualitySetting.BestCompatible
     const val WifiOnlyDownloads = true
     const val MaxConcurrentDownloads = 2
     const val MaxConcurrentDownloadsUpperBound = 8
@@ -90,8 +112,9 @@ class SharedPreferencesAppSettingsStore internal constructor(
 
     override fun snapshot(): AppSettingsSnapshot = AppSettingsSnapshot(
         schemaVersion = preferences.intOr(Keys.SchemaVersion, APP_SETTINGS_SCHEMA_VERSION),
-        defaultQuality = preferences.stringOr(Keys.DefaultQuality, AppSettingsDefaults.DefaultQuality)
-            ?: AppSettingsDefaults.DefaultQuality,
+        defaultQuality = DefaultQualitySetting.fromStored(
+            preferences.stringOr(Keys.DefaultQuality, AppSettingsDefaults.DefaultQuality.storedValue),
+        ),
         wifiOnlyDownloads = preferences.booleanOr(Keys.WifiOnlyDownloads, AppSettingsDefaults.WifiOnlyDownloads),
         maxConcurrentDownloads = preferences
             .intOr(Keys.MaxConcurrentDownloads, AppSettingsDefaults.MaxConcurrentDownloads)
@@ -115,7 +138,7 @@ class SharedPreferencesAppSettingsStore internal constructor(
         val next = AppSettingsMutation(snapshot()).apply(mutator).build()
         preferences.edit()
             .putInt(Keys.SchemaVersion, APP_SETTINGS_SCHEMA_VERSION)
-            .putString(Keys.DefaultQuality, next.defaultQuality)
+            .putString(Keys.DefaultQuality, next.defaultQuality.storedValue)
             .putBoolean(Keys.WifiOnlyDownloads, next.wifiOnlyDownloads)
             .putInt(Keys.MaxConcurrentDownloads, next.maxConcurrentDownloads)
             .putString(Keys.SubtitleDefault, next.subtitleDefault)

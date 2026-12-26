@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.settings.DefaultQualitySetting
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.coregateway.CoreSourceSubtitleChoice
@@ -22,7 +23,7 @@ class SubtitleSizeTest {
             qualityOptions = listOf(CoreSourceQualityChoice("720p", videoBytes, choiceId = "q720")),
             subtitleOptions = subtitles.toList(),
         ),
-        defaultQuality = "720p",
+        defaultQuality = DefaultQualitySetting.BestCompatible,
         subtitleDefault = "Auto",
     )
 
