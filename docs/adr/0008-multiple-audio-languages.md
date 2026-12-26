@@ -101,7 +101,17 @@ Built in the Android app below the screens on 2026-12-24, with JVM unit tests on
 
 - An app-wide default or preferred language.
 - Saving a video's audio as a separate file (MP3 or M4A). It needs its own decision.
-- Any change to subtitles.
+- Any change to subtitles. Adding and removing them later was decided separately; see "Later: subtitles".
+
+## Later: subtitles (decided by the owner, 2026-12-25)
+
+Subtitles can be added to and removed from a saved video, following the design above for audio languages. The page and its wording are in `docs/UI_UX_SPEC_2026-12-23.md`, "Subtitles of a saved video".
+
+- **Storage.** A video keeps any number of subtitle tracks, one asset per language and track id. A track added later is stored under `subtitles/` beside the video, in a file named for its asset id, so two tracks of one language do not collide. The only schema change is the nullable `assets.track_auto_generated` column, added without a version bump; a track saved before it is not known to be generated and is shown without "(auto)".
+- **Adding and repairing** resolve the source afresh, so an expired link is not reused, and run as one small download per track (`subtitle:<language>:<track id>@<item>`), with the network rule, retry, cancel and restart behavior of an added audio language. A failure never changes the video. A track the source no longer offers fails only its own download.
+- **Removing** works offline, needs confirmation, and deletes only that track's file and record, under the path rules used for audio.
+- **Boundary.** New FFI calls `add_subtitle`, `repair_subtitle`, `remove_subtitle`, `library_subtitle_inventory` and `ffi_subtitle_download`; two new fields on the playback subtitle record.
+- **Limits.** Adding a video still downloads at most one subtitle track. A downloaded file is checked for being non-empty and, for WebVTT, for its signature, not for the validity of its cues. In the Player two tracks of one language are told apart by their names.
 
 ## Open points
 
