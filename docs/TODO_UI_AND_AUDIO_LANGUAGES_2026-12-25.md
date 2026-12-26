@@ -36,6 +36,7 @@ The work was pushed on 2026-12-25 (`b4b1c08`). CI had seen none of it before.
 - [ ] A dub longer than the video: playback ends when the audio ends, so the last frame stays up for the difference. Accept, or end at the video's length?
 - [ ] Seamless language switching: keep the reload, or build something smoother. Loading every audio file at once measured about 0.13 to 0.35 s on a bare player and still rebuffers. This also settles the "Player mechanism" open point in ADR 0008.
 - [ ] Whether a damaged library should offer "Retry recovery" as the mockup shows. The recovery rules give only export, support and reset for that case.
+  - 2026-12-26: decided, no. Retry is only for temporary conditions; a damaged library offers export, support and reset. The mockup's button is superseded (UI spec section 4, "Recovery").
 
 ## 4. Known gaps in the built screens
 
