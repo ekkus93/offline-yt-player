@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
+import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,13 +87,93 @@ class LibraryResumePositionInstrumentedTest : LibraryAudioLanguagesTestBase() {
         }
     }
 
+    /**
+     * An added language 4 s longer than the video, loaded beside the original: partway resumes
+     * there, while leaving in the extra audio or letting it end counts as finished.
+     */
+    @Test
+    fun aLongerDubResumesPartwayAndCountsAsFinishedAfterTheVideoEnds() {
+        val item = "resume-longer-added-dub"
+        val longFrench = planAsset(
+            item, "audio:fr:fr.1", "Audio", "lang_long_12k_24s.m4a", "audio/fr.1.m4a", "audio/mp4",
+            Triple("fr", "fr.1", "French"),
+        )
+        seedDownload(item, item, listOf(video(item), original(item), longFrench))
+        openApp().use {
+            awaitCompleted(item)
+            openPlayer()
+            compose.tapAudioControl("English")
+            awaitSampleRate(LongDubSampleRate)
+            leavePlayerFrom(6_000)
+            awaitStored(item, 6_000)
+        }
+        assertEquals(6_000L, storedColumn(item))
+
+        // Partway resumes there, then leaves while only the dub is left.
+        stopPlaybackServiceIfRunning()
+        openApp().use {
+            openPlayer()
+            awaitSampleRate(LongDubSampleRate)
+            val position = playerPosition()
+            assertTrue("resumed at $position", position in 6_000L..10_000L)
+            playFrom(19_000)
+            compose.waitUntil(15_000) { playerPosition() > 21_000 }
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitStored(item, 0)
+        }
+        assertEquals(0L, storedColumn(item))
+        assertPlaysFromTheStart()
+
+        stopPlaybackServiceIfRunning()
+        openApp().use {
+            openPlayer()
+            leavePlayerFrom(12_000)
+            awaitStored(item, 12_000)
+        }
+        // Playing to the dub's end saves the finished video before the Player is left.
+        stopPlaybackServiceIfRunning()
+        openApp().use {
+            openPlayer()
+            awaitSampleRate(LongDubSampleRate)
+            playFrom(19_000)
+            compose.waitUntil(20_000) { playerState() == Player.STATE_ENDED }
+            awaitStored(item, 0)
+            compose.onNodeWithContentDescription("Back").performClick()
+        }
+        assertEquals(0L, storedColumn(item))
+        assertPlaysFromTheStart()
+    }
+
+    private fun playFrom(positionMs: Long) = instrumentation.runOnMainSync {
+        requireNotNull(servicePlayer).seekTo(positionMs)
+        requireNotNull(servicePlayer).play()
+    }
+
+    /** The column itself: reading through the core would also turn a stored full length into 0. */
+    private fun storedColumn(item: String): Long =
+        SQLiteDatabase.openDatabase(database.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT playback_position_ms FROM library_items WHERE item_id=?", arrayOf(item)).use {
+                assertTrue(it.moveToFirst())
+                it.getLong(0)
+            }
+        }
+
     private fun assertPlaysFromTheStart() {
         openApp().use {
             compose.waitUntil(20_000) { exists(hasText("Play") and hasClickAction()) }
             assertEquals(false, exists(hasText("Continue", substring = true)))
             openPlayer()
-            assertEquals(Player.STATE_READY, playerState())
-            val position = playerPosition()
+            // The service may still hold the video as it was left, near or at its end, until the new load arrives.
+            var state = 0
+            var position = 0L
+            runCatching {
+                compose.waitUntil(10_000) {
+                    state = playerState()
+                    position = playerPosition()
+                    state == Player.STATE_READY && position <= 5_000L
+                }
+            }
+            assertEquals(Player.STATE_READY, state)
             assertTrue("started at $position", position in 0L..5_000L)
         }
     }
@@ -115,12 +196,21 @@ class LibraryResumePositionInstrumentedTest : LibraryAudioLanguagesTestBase() {
 
     private fun leavePlayerAt(positionMs: Long) {
         openPlayer()
+        leavePlayerFrom(positionMs)
+    }
+
+    /** Leaves the already open Player, paused at [positionMs]. */
+    private fun leavePlayerFrom(positionMs: Long) {
         instrumentation.runOnMainSync {
             requireNotNull(servicePlayer).pause()
             requireNotNull(servicePlayer).seekTo(positionMs)
         }
         compose.waitUntil(10_000) { exists(hasContentDescription("Position ${DisplayFormat.duration(positionMs)}")) }
         compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private companion object {
+        const val LongDubSampleRate = 12_000
     }
 
     private fun playerState(): Int {
