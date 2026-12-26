@@ -32,7 +32,7 @@ pub(crate) fn add_subtitle(
     track_id: &str,
     select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
 ) -> Result<Option<String>, CoreError> {
-    let item = completed_item(library, item_id)?;
+    let item = completed_item(library, item_id, "subtitles")?;
     if stored_subtitle(&item, track_id).is_some() {
         return Err(refusal(
             ErrorKind::InvalidInput,
@@ -61,7 +61,7 @@ pub(crate) fn repair_subtitle(
     track_id: &str,
     select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
 ) -> Result<Option<String>, CoreError> {
-    let item = completed_item(library, item_id)?;
+    let item = completed_item(library, item_id, "subtitles")?;
     let stored = stored_subtitle(&item, track_id);
     let earlier = earlier_downloads(library, item_id, track_id)?;
     match stored {

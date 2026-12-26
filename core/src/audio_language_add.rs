@@ -30,7 +30,7 @@ pub(crate) fn add_audio_language(
     track_id: &str,
     select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
 ) -> Result<Option<String>, CoreError> {
-    let item = completed_item(library, item_id)?;
+    let item = completed_item(library, item_id, "audio languages")?;
     let original = original_audio_beside(&item, track_id)?;
     if stored_language(&item, track_id).is_some() {
         return Err(refusal(
@@ -60,7 +60,7 @@ pub(crate) fn repair_audio_language(
     track_id: &str,
     select: impl FnOnce(&str) -> Result<Arc<dyn MediaSource>, CoreError>,
 ) -> Result<Option<String>, CoreError> {
-    let item = completed_item(library, item_id)?;
+    let item = completed_item(library, item_id, "audio languages")?;
     let original = original_audio_beside(&item, track_id)?;
     let stored = stored_language(&item, track_id);
     match stored {
@@ -87,6 +87,7 @@ pub(crate) fn repair_audio_language(
 pub(crate) fn completed_item(
     library: &LibraryStore,
     item_id: &str,
+    added: &str,
 ) -> Result<LibraryItem, CoreError> {
     let item = library
         .get(item_id)?
@@ -94,7 +95,7 @@ pub(crate) fn completed_item(
     if !item.completed {
         return Err(refusal(
             ErrorKind::InvalidInput,
-            "audio languages can only be added to a completed item",
+            &format!("{added} can only be added to a completed item"),
         ));
     }
     Ok(item)
