@@ -1,7 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,8 +29,11 @@ abstract class LibrarySubtitlesTestBase : LibraryAudioLanguagesTestBase() {
 
     protected fun openSubtitlesFromDetails(summary: String) {
         awaitDetailsRow(summary)
-        // At large text the details scroll, so bring the row into view first.
-        compose.onNodeWithText("Subtitles").performScrollTo().performClick()
+        // The row is fixed, except at the largest text, where the details scroll.
+        if (exists(hasText("Subtitles") and hasAnyAncestor(hasScrollAction()))) {
+            compose.onNodeWithText("Subtitles").performScrollTo()
+        }
+        compose.onNodeWithText("Subtitles").performClick()
         compose.waitUntil(10_000) { exists(hasText("Use these subtitles")) }
     }
 
