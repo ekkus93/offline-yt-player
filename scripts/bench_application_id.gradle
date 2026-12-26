@@ -1,0 +1,12 @@
+// Gradle init script: build the app under its own application id, com.ekkus.offlineytplayer.bench,
+// so that device acceptance and measurement never replace or uninstall an installed personal app.
+//
+//   ./gradlew --init-script scripts/bench_application_id.gradle assembleDebug assembleRelease
+//
+// The test APK follows as com.ekkus.offlineytplayer.bench.test. Code and class names are unchanged.
+gradle.beforeProject { project ->
+    project.plugins.withId('com.android.application') {
+        project.android.buildTypes.getByName('debug').applicationIdSuffix = '.bench'
+        project.android.buildTypes.getByName('release').applicationIdSuffix = '.bench'
+    }
+}

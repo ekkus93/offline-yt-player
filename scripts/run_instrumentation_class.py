@@ -12,6 +12,10 @@ Results are written as JUnit XML to the same directory Gradle uses, so
 assert_android_smoke_execution.py and summarize_android_test_failures.py work unchanged.
 An install failure prints "Failed to install APK" and writes no XML, which the drivers'
 opt-in local install retry relies on. The APKs must already be built.
+
+OYP_APPLICATION_ID_SUFFIX names the suffix the APKs were built with (see
+scripts/bench_application_id.gradle), so an isolated copy of the app can be tested beside an
+installed one. Only the packages with that suffix are then installed and uninstalled.
 """
 
 from __future__ import annotations
@@ -26,11 +30,11 @@ from pathlib import Path
 
 APP_PACKAGE = "com.ekkus.offlineytplayer"
 TEST_PACKAGE = "com.ekkus.offlineytplayer.test"
-RUNNER = f"{TEST_PACKAGE}/androidx.test.runner.AndroidJUnitRunner"
+RUNNER_CLASS = "androidx.test.runner.AndroidJUnitRunner"
+RUNNER = f"{TEST_PACKAGE}/{RUNNER_CLASS}"
 APP_APK = Path("app/build/outputs/apk/debug/app-debug.apk")
 TEST_APK = Path("app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")
 RESULTS_DIR = Path("app/build/outputs/androidTest-results/connected")
-ADDITIONAL_OUTPUT_DIR = f"/sdcard/Android/media/{APP_PACKAGE}/additional_test_output"
 
 # am instrument status codes (androidx.test InstrumentationResultPrinter).
 START, OK, FAILURE, ERROR, IGNORED, ASSUMPTION_FAILURE = 1, 0, -2, -1, -3, -4
@@ -129,8 +133,12 @@ def adb(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess
     )
 
 
+def app_package() -> str:
+    return APP_PACKAGE + os.environ.get("OYP_APPLICATION_ID_SUFFIX", "")
+
+
 def uninstall_both() -> None:
-    for package in (APP_PACKAGE, TEST_PACKAGE):
+    for package in (app_package(), f"{app_package()}.test"):
         adb("uninstall", package, timeout=120)
 
 
@@ -160,7 +168,8 @@ def main(argv: list[str]) -> int:
                 return 1
         command = (
             f"am instrument -r -w -e class {args.test_class} "
-            f"-e additionalTestOutputDir {ADDITIONAL_OUTPUT_DIR} {RUNNER}"
+            f"-e additionalTestOutputDir /sdcard/Android/media/{app_package()}/additional_test_output "
+            f"{app_package()}.test/{RUNNER_CLASS}"
         )
         transport_note = ""
         try:
