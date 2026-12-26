@@ -47,6 +47,7 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.Rmd1500AppPipelineFixtureTest \
     com.ekkus.offlineytplayer.ui.DiagnosticsPageInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryAudioLanguagesRealLibraryInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibrarySubtitlesRealLibraryInstrumentedTest \
     com.ekkus.offlineytplayer.ui.SettingsLargeTextReachInstrumentedTest
 do
     class_name=${base_class##*.}

@@ -264,6 +264,7 @@ abstract class LibraryAudioLanguagesTestBase {
 
     protected fun deleteLibrary() {
         AudioLanguageChanges.forgetProcessForTests(context, clearStorage = true)
+        SubtitleChanges.forgetProcessForTests()
         context.filesDir.listFiles()?.forEach { file ->
             if (file.name == "items" || file.name.startsWith(database.name)) file.deleteRecursively()
         }
