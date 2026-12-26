@@ -113,13 +113,19 @@ pub(crate) fn build_download_work_with_source_and_audio_tracks(
                     false,
                 )
             })?,
-        None => choices.into_iter().next().ok_or_else(|| {
-            CoreError::new(
-                ErrorKind::NoCompatibleFormat,
-                "source did not provide an executable download choice",
-                false,
-            )
-        })?,
+        None => {
+            let recommended = source.recommended_choice_id(&media, &choices);
+            choices
+                .into_iter()
+                .find(|choice| Some(&choice.choice_id) == recommended.as_ref())
+                .ok_or_else(|| {
+                    CoreError::new(
+                        ErrorKind::NoCompatibleFormat,
+                        "source did not provide an executable download choice",
+                        false,
+                    )
+                })?
+        }
     };
     let mut plan = block_on(source.download_plan_with_audio_tracks(
         &media,

@@ -6,8 +6,9 @@ use crate::resource_bounds::{
     truncate_provider_title,
 };
 use crate::youtube_extract::{
-    ExtractedAudioTrack, ExtractedStream, ExtractedSubtitle, ExtractedYouTubeMedia,
-    curate_quality_choices, normalize_extracted_media,
+    AUDIO_ONLY_CHOICE_ID, ExtractedAudioTrack, ExtractedStream, ExtractedSubtitle,
+    ExtractedYouTubeMedia, audio_only_choice, curate_quality_choices, normalize_extracted_media,
+    quality_choice, recommended_choice_id,
 };
 use crate::{
     Compatibility, CoreError, DownloadPlan, DownloadPlanAsset, ErrorKind, MediaInfo, MediaKind,
@@ -255,7 +256,8 @@ impl MediaSource for YouTubeSource {
 
     fn choices<'a>(&'a self, media: &'a MediaInfo) -> SourceFuture<'a, Vec<QualityChoice>> {
         Box::pin(async move {
-            let choices = curate_quality_choices(media);
+            let mut choices = curate_quality_choices(media);
+            choices.extend(audio_only_choice(media));
             if choices.is_empty() {
                 Err(CoreError::new(
                     ErrorKind::NoCompatibleFormat,
@@ -266,6 +268,14 @@ impl MediaSource for YouTubeSource {
                 Ok(choices)
             }
         })
+    }
+
+    fn recommended_choice_id(
+        &self,
+        media: &MediaInfo,
+        choices: &[QualityChoice],
+    ) -> Option<String> {
+        recommended_choice_id(media, choices)
     }
 
     fn download_plan<'a>(
@@ -301,41 +311,7 @@ impl MediaSource for YouTubeSource {
         extra_audio_track_ids: &'a [String],
     ) -> SourceFuture<'a, DownloadPlan> {
         Box::pin(async move {
-            let id = choice_id.strip_prefix("format:").ok_or_else(|| {
-                CoreError::new(
-                    ErrorKind::NoCompatibleFormat,
-                    "Unknown YouTube quality",
-                    false,
-                )
-            })?;
-            let selected = media
-                .formats
-                .iter()
-                .find(|f| f.format_id == id)
-                .ok_or_else(|| {
-                    CoreError::new(
-                        ErrorKind::NoCompatibleFormat,
-                        "Selected YouTube format is unavailable",
-                        false,
-                    )
-                })?;
-            let choice = curate_quality_choices(media)
-                .into_iter()
-                .find(|c| c.choice_id == choice_id)
-                .ok_or_else(|| {
-                    CoreError::new(
-                        ErrorKind::NoCompatibleFormat,
-                        "Selected YouTube quality is unavailable",
-                        false,
-                    )
-                })?;
-            if choice.compatibility == Compatibility::RequiresMuxing {
-                return Err(CoreError::new(
-                    ErrorKind::NoCompatibleFormat,
-                    "Selected YouTube format requires unsupported muxing",
-                    false,
-                ));
-            }
+            let (selected_format_id, choice) = selected_choice(media, choice_id)?;
             let canonical = media
                 .source
                 .canonical_url
@@ -344,7 +320,7 @@ impl MediaSource for YouTubeSource {
             let extracted = self.fetch(canonical)?;
             plan_download_assets_from_fresh_media(
                 media,
-                selected.format_id.as_str(),
+                selected_format_id.as_str(),
                 choice,
                 canonical,
                 &extracted,
@@ -397,6 +373,37 @@ impl MediaSource for YouTubeSource {
     }
 }
 
+/// The format and quality that `choice_id` names among `media`'s formats. "Audio only" names
+/// the original audio stream. A video format is accepted even when another one now stands for
+/// its height, so that a queued download can be planned again.
+fn selected_choice(
+    media: &MediaInfo,
+    choice_id: &str,
+) -> Result<(String, QualityChoice), CoreError> {
+    let refuse = |message: &str| CoreError::new(ErrorKind::NoCompatibleFormat, message, false);
+    if choice_id == AUDIO_ONLY_CHOICE_ID {
+        let none = || refuse("No separate YouTube audio stream is available");
+        let choice = audio_only_choice(media).ok_or_else(none)?;
+        let audio = crate::default_original_audio(&media.formats).ok_or_else(none)?;
+        return Ok((audio.format_id.clone(), choice));
+    }
+    let id = choice_id
+        .strip_prefix("format:")
+        .ok_or_else(|| refuse("Unknown YouTube quality"))?;
+    let selected = media
+        .formats
+        .iter()
+        .find(|format| format.format_id == id && format.video.is_some())
+        .ok_or_else(|| refuse("Selected YouTube format is unavailable"))?;
+    let choice = quality_choice(selected);
+    if choice.compatibility == Compatibility::RequiresMuxing {
+        return Err(refuse(
+            "Selected YouTube format requires unsupported muxing",
+        ));
+    }
+    Ok((selected.format_id.clone(), choice))
+}
+
 /// What the user chose beside the quality: a subtitle track, a specific format of the
 /// original audio, and extra audio languages by track id.
 #[derive(Debug, Clone, Copy, Default)]
@@ -423,25 +430,32 @@ fn plan_download_assets_from_fresh_media(
         extra_audio_track_ids,
     } = selection;
     let fresh = normalize_extracted_media(canonical, extracted)?;
-    let video = fresh
-        .formats
-        .iter()
-        .find(|f| f.format_id == selected_format_id)
-        .ok_or_else(|| source_changed("Selected YouTube format changed during planning"))?;
-    let video_stream = extracted
-        .streams
-        .iter()
-        .find(|stream| stream.id == video.format_id)
-        .ok_or_else(|| source_changed("Selected YouTube stream URL was absent"))?;
     // A source with one audio track has no language to name.
     let several_audio_tracks = has_several_audio_tracks(&fresh);
-    let mut assets = vec![asset(
-        video_stream,
-        "video",
-        MediaKind::Video,
-        &media.source.media_id,
-    )?];
-    if video.role == StreamRole::VideoOnly {
+    let mut assets = Vec::new();
+    // The video's own file, unless the choice is audio alone.
+    let video = if choice.audio_only {
+        None
+    } else {
+        let video = fresh
+            .formats
+            .iter()
+            .find(|f| f.format_id == selected_format_id)
+            .ok_or_else(|| source_changed("Selected YouTube format changed during planning"))?;
+        let video_stream = extracted
+            .streams
+            .iter()
+            .find(|stream| stream.id == video.format_id)
+            .ok_or_else(|| source_changed("Selected YouTube stream URL was absent"))?;
+        assets.push(asset(
+            video_stream,
+            "video",
+            MediaKind::Video,
+            &media.source.media_id,
+        )?);
+        Some(video)
+    };
+    if video.is_none_or(|video| video.role == StreamRole::VideoOnly) {
         let audio = match audio_format_id {
             Some(requested) => fresh
                 .formats

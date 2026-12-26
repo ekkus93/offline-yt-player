@@ -182,18 +182,82 @@ fn normalize_stream(stream: &ExtractedStream) -> Result<MediaFormat, CoreError> 
     })
 }
 
+/// Choice id of "Audio only": the original audio stream and no video. It names no format, so
+/// a later resolution picks the stream again by the same rule.
+pub(crate) const AUDIO_ONLY_CHOICE_ID: &str = "audio-only";
+
+/// "Best compatible" never picks above this many pixels on the video's shorter side.
+const MAX_RECOMMENDED_SHORT_SIDE: u32 = 1080;
+
+/// One choice per video height, best first. Only formats that can be downloaded and played as
+/// they are count: the app neither muxes nor converts (ADR 0004), and a video-only stream
+/// needs a playable original audio stream beside it.
 pub(crate) fn curate_quality_choices(media: &MediaInfo) -> Vec<QualityChoice> {
+    let has_audio = crate::default_original_audio(&media.formats).is_some();
     let mut formats = media
         .formats
         .iter()
-        .filter(|format| format.video.is_some())
+        .filter(|format| {
+            format.video.is_some()
+                && format.compatible_direct_play
+                && (format.role == StreamRole::Combined || has_audio)
+        })
         .collect::<Vec<_>>();
     formats.sort_by_key(|format| format_rank(format));
     formats.dedup_by_key(|format| format.video.as_ref().map(|video| video.height));
     formats.into_iter().map(quality_choice).collect()
 }
 
-fn quality_choice(format: &MediaFormat) -> QualityChoice {
+/// "Audio only", offered when the source has a separate audio stream that plays as it is. It is
+/// the stream a video quality would be paired with (`default_original_audio`).
+pub(crate) fn audio_only_choice(media: &MediaInfo) -> Option<QualityChoice> {
+    let audio = crate::default_original_audio(&media.formats)?;
+    Some(QualityChoice {
+        choice_id: AUDIO_ONLY_CHOICE_ID.into(),
+        label: "Audio only".into(),
+        estimated_bytes: audio.content_length,
+        video_height: None,
+        audio_only: true,
+        compatibility: Compatibility::Compatible,
+    })
+}
+
+/// "Best compatible": the highest H.264 MP4 quality up to 1080p; without one, the highest
+/// other playable quality up to 1080p; with only larger ones, the smallest of them. "Audio
+/// only" is picked only when there is no video at all.
+pub(crate) fn recommended_choice_id(
+    media: &MediaInfo,
+    choices: &[QualityChoice],
+) -> Option<String> {
+    // Curated choices are ordered highest first.
+    let videos = choices
+        .iter()
+        .filter_map(|choice| {
+            let id = choice.choice_id.strip_prefix("format:")?;
+            let format = media.formats.iter().find(|format| format.format_id == id)?;
+            let video = format.video.as_ref()?;
+            Some((choice, video.width.min(video.height), is_h264_mp4(format)))
+        })
+        .collect::<Vec<_>>();
+    let within = |short_side: u32| short_side <= MAX_RECOMMENDED_SHORT_SIDE;
+    videos
+        .iter()
+        .find(|(_, side, h264)| within(*side) && *h264)
+        .or_else(|| videos.iter().find(|(_, side, _)| within(*side)))
+        .or_else(|| videos.last())
+        .map(|(choice, _, _)| choice.choice_id.clone())
+        .or_else(|| choices.first().map(|choice| choice.choice_id.clone()))
+}
+
+fn is_h264_mp4(format: &MediaFormat) -> bool {
+    format.container == "mp4"
+        && format
+            .video
+            .as_ref()
+            .is_some_and(|video| video.codec == "h264")
+}
+
+pub(crate) fn quality_choice(format: &MediaFormat) -> QualityChoice {
     QualityChoice {
         choice_id: format!("format:{}", format.format_id),
         label: format
@@ -225,6 +289,7 @@ fn format_rank(
 ) -> (
     Reverse<u32>,
     u8,
+    bool,
     u8,
     Reverse<u64>,
     Reverse<u32>,
@@ -236,6 +301,7 @@ fn format_rank(
     (
         Reverse(video.map_or(0, |video| video.height)),
         compatibility_rank(format_compatibility(format)),
+        !is_h264_mp4(format),
         role_rank(format.role),
         Reverse(format.bitrate_bps.unwrap_or(0)),
         Reverse(video.and_then(|video| video.fps).unwrap_or(0)),
@@ -265,6 +331,7 @@ fn role_rank(value: StreamRole) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AudioFormat;
 
     fn fixture() -> ExtractedYouTubeMedia {
         ExtractedYouTubeMedia {
@@ -346,7 +413,33 @@ mod tests {
         }
     }
 
-    fn media_with_formats(formats: Vec<MediaFormat>) -> MediaInfo {
+    fn audio(id: &str, codec: &str, container: &str, bitrate: u64) -> MediaFormat {
+        MediaFormat {
+            format_id: id.into(),
+            container: container.into(),
+            mime_type: None,
+            role: StreamRole::AudioOnly,
+            bitrate_bps: Some(bitrate),
+            content_length: Some(bitrate * 2),
+            video: None,
+            audio: Some(AudioFormat {
+                codec: codec.into(),
+                bitrate_bps: Some(bitrate),
+                channels: Some(2),
+                language: None,
+                track: None,
+            }),
+            compatible_direct_play: true,
+        }
+    }
+
+    /// The formats beside an audio stream, without which no video-only stream is a choice.
+    fn media_with_formats(mut formats: Vec<MediaFormat>) -> MediaInfo {
+        formats.push(audio("140", "aac", "m4a", 128_000));
+        media_without_audio(formats)
+    }
+
+    fn media_without_audio(formats: Vec<MediaFormat>) -> MediaInfo {
         MediaInfo {
             source: SourceIdentity::new("youtube", "dQw4w9WgXcQ"),
             title: "Example".into(),
@@ -372,9 +465,10 @@ mod tests {
 
     #[test]
     fn curates_provider_independent_quality_choices() {
-        let media =
+        let mut media =
             normalize_extracted_media("https://www.youtube.com/watch?v=dQw4w9WgXcQ", &fixture())
                 .unwrap();
+        media.formats.push(audio("140", "aac", "m4a", 128_000));
         let choices = curate_quality_choices(&media);
         assert_eq!(choices.len(), 2);
         assert_eq!(choices[0].label, "1080p");
@@ -384,6 +478,195 @@ mod tests {
         );
         assert_eq!(choices[1].label, "720p");
         assert_eq!(choices[1].compatibility, Compatibility::Preferred);
+    }
+
+    /// A listed quality must be one the planner accepts (ADR 0004: nothing is muxed).
+    #[test]
+    fn a_quality_that_would_need_muxing_is_not_offered() {
+        let media = media_with_formats(vec![
+            stream(
+                "av1-only",
+                2160,
+                StreamRole::VideoOnly,
+                false,
+                9_000_000,
+                60,
+                "av1",
+            ),
+            stream(
+                "vp8-muxed",
+                480,
+                StreamRole::Combined,
+                false,
+                900_000,
+                30,
+                "vp8",
+            ),
+            stream(
+                "h264",
+                720,
+                StreamRole::VideoOnly,
+                true,
+                2_500_000,
+                30,
+                "h264",
+            ),
+        ]);
+        let choices = curate_quality_choices(&media);
+        assert_eq!(
+            choices
+                .iter()
+                .map(|choice| choice.label.as_str())
+                .collect::<Vec<_>>(),
+            ["720p"]
+        );
+    }
+
+    #[test]
+    fn a_video_only_stream_needs_an_audio_stream_to_be_a_choice() {
+        let media = media_without_audio(vec![
+            stream(
+                "137",
+                1080,
+                StreamRole::VideoOnly,
+                true,
+                3_000_000,
+                30,
+                "h264",
+            ),
+            stream("22", 720, StreamRole::Combined, true, 1_500_000, 30, "h264"),
+        ]);
+        let choices = curate_quality_choices(&media);
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].choice_id, "format:22");
+        assert_eq!(audio_only_choice(&media), None);
+    }
+
+    #[test]
+    fn audio_only_is_the_stream_a_video_would_be_paired_with() {
+        let media = media_with_formats(vec![
+            stream(
+                "137",
+                1080,
+                StreamRole::VideoOnly,
+                true,
+                3_000_000,
+                30,
+                "h264",
+            ),
+            audio("251", "opus", "webm", 160_000),
+        ]);
+        let choice = audio_only_choice(&media).unwrap();
+        assert_eq!(choice.choice_id, "audio-only");
+        assert_eq!(choice.label, "Audio only");
+        assert!(choice.audio_only);
+        assert_eq!(choice.video_height, None);
+        assert_eq!(choice.estimated_bytes, Some(320_000));
+    }
+
+    fn recommended(formats: Vec<MediaFormat>) -> Option<String> {
+        let media = media_with_formats(formats);
+        let mut choices = curate_quality_choices(&media);
+        choices.extend(audio_only_choice(&media));
+        recommended_choice_id(&media, &choices)
+    }
+
+    #[test]
+    fn best_compatible_is_the_highest_h264_up_to_1080p() {
+        let video = |id: &str, height, codec: &str| {
+            stream(
+                id,
+                height,
+                StreamRole::VideoOnly,
+                true,
+                2_000_000,
+                30,
+                codec,
+            )
+        };
+        assert_eq!(
+            recommended(vec![
+                video("vp9-2160", 2160, "vp9"),
+                video("h264-1440", 1440, "h264"),
+                video("vp9-1080", 1080, "vp9"),
+                video("h264-720", 720, "h264"),
+                video("h264-480", 480, "h264"),
+            ]),
+            Some("format:h264-720".into()),
+            "H.264 comes before a larger VP9, and nothing above 1080p"
+        );
+        assert_eq!(
+            recommended(vec![
+                video("vp9-2160", 2160, "vp9"),
+                video("vp9-1080", 1080, "vp9")
+            ]),
+            Some("format:vp9-1080".into())
+        );
+        assert_eq!(
+            recommended(vec![
+                video("vp9-2160", 2160, "vp9"),
+                video("vp9-1440", 1440, "vp9")
+            ]),
+            Some("format:vp9-1440".into()),
+            "with only larger ones, the smallest"
+        );
+        assert_eq!(recommended(Vec::new()), Some("audio-only".into()));
+    }
+
+    /// An upright 1080 by 1920 video is 1080p in the sense the cap means.
+    #[test]
+    fn the_cap_is_on_the_shorter_side() {
+        let mut upright = stream(
+            "h264-up",
+            1920,
+            StreamRole::VideoOnly,
+            true,
+            3_000_000,
+            30,
+            "h264",
+        );
+        upright.video.as_mut().unwrap().width = 1080;
+        let mut small = stream(
+            "h264-small",
+            1280,
+            StreamRole::VideoOnly,
+            true,
+            2_000_000,
+            30,
+            "h264",
+        );
+        small.video.as_mut().unwrap().width = 720;
+        assert_eq!(
+            recommended(vec![small, upright]),
+            Some("format:h264-up".into())
+        );
+    }
+
+    #[test]
+    fn at_one_height_h264_mp4_is_preferred_to_a_higher_bitrate_vp9() {
+        let mut vp9 = stream(
+            "vp9",
+            1080,
+            StreamRole::VideoOnly,
+            true,
+            4_000_000,
+            30,
+            "vp9",
+        );
+        vp9.container = "webm".into();
+        let choices = curate_quality_choices(&media_with_formats(vec![
+            vp9,
+            stream(
+                "h264",
+                1080,
+                StreamRole::VideoOnly,
+                true,
+                3_000_000,
+                30,
+                "h264",
+            ),
+        ]));
+        assert_eq!(choices[0].choice_id, "format:h264");
     }
 
     #[test]

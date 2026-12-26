@@ -89,10 +89,11 @@ impl FfiSourceService {
     ) -> FfiChoiceListResult {
         match self.resolve_inner(&url, &cancel).and_then(|media| {
             cancel.check()?;
-            block_on(self.source.choices(&media))
+            let choices = block_on(self.source.choices(&media))?;
+            Ok(ffi_choices(&self.source, &media, &choices))
         }) {
             Ok(choices) => FfiChoiceListResult {
-                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                choices,
                 error: None,
             },
             Err(error) => FfiChoiceListResult {
@@ -162,10 +163,11 @@ impl FfiYouTubeSourceService {
     ) -> FfiChoiceListResult {
         match resolve_source(&self.source, &url, &cancel).and_then(|media| {
             cancel.check()?;
-            block_on(self.source.choices(&media))
+            let choices = block_on(self.source.choices(&media))?;
+            Ok(ffi_choices(&self.source, &media, &choices))
         }) {
             Ok(choices) => FfiChoiceListResult {
-                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                choices,
                 error: None,
             },
             Err(error) => FfiChoiceListResult {
@@ -223,10 +225,11 @@ impl FfiProductionSourceService {
             .resolve_media(&url, &cancel)
             .and_then(|(source, media)| {
                 cancel.check()?;
-                block_on(source.choices(&media))
+                let choices = block_on(source.choices(&media))?;
+                Ok(ffi_choices(source.as_ref(), &media, &choices))
             }) {
             Ok(choices) => FfiChoiceListResult {
-                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                choices,
                 error: None,
             },
             Err(error) => FfiChoiceListResult {
@@ -246,11 +249,12 @@ impl FfiProductionSourceService {
                 cancel.check()?;
                 let choices = block_on(source.choices(&media))?;
                 cancel.check()?;
+                let choices = ffi_choices(source.as_ref(), &media, &choices);
                 Ok((media, choices))
             }) {
             Ok((media, choices)) => FfiAnalyzeResult {
                 media: Some(FfiMediaSummary::from(&media)),
-                choices: choices.iter().map(FfiQualityChoice::from).collect(),
+                choices,
                 error: None,
             },
             Err(error) => FfiAnalyzeResult {
@@ -274,6 +278,22 @@ impl FfiProductionSourceService {
         cancel.check()?;
         Ok((source, media))
     }
+}
+
+/// The choices as they cross the FFI, with the source's recommended one marked.
+fn ffi_choices<S: MediaSource + ?Sized>(
+    source: &S,
+    media: &crate::MediaInfo,
+    choices: &[crate::QualityChoice],
+) -> Vec<FfiQualityChoice> {
+    let recommended = source.recommended_choice_id(media, choices);
+    choices
+        .iter()
+        .map(|choice| FfiQualityChoice {
+            recommended: recommended.as_ref() == Some(&choice.choice_id),
+            ..FfiQualityChoice::from(choice)
+        })
+        .collect()
 }
 
 fn resolve_source<S: MediaSource>(
@@ -432,6 +452,30 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_links_only_choice_is_recommended_and_audio_only_when_it_is_audio() {
+        let source = crate::direct_link_source::DirectLinkSource::default();
+        let media = crate::MediaInfo {
+            source: crate::SourceIdentity::new("direct-link", "one"),
+            title: "Talk".into(),
+            duration_ms: None,
+            thumbnail_url: None,
+            formats: Vec::new(),
+            subtitles: Vec::new(),
+        };
+        let choice = crate::QualityChoice {
+            choice_id: "original".into(),
+            label: "Original audio file".into(),
+            estimated_bytes: Some(10),
+            video_height: None,
+            audio_only: true,
+            compatibility: crate::Compatibility::Compatible,
+        };
+        let listed = ffi_choices(&source, &media, &[choice]);
+        assert!(listed[0].audio_only && listed[0].recommended);
+        assert_eq!(listed[0].label, "Original audio file");
+    }
+
+    #[test]
     fn resolves_and_lists_choices_through_coarse_ffi_records() {
         let service = service();
         let token = FfiCancellationToken::new();
@@ -452,6 +496,7 @@ mod tests {
         assert!(listed.error.is_none());
         assert_eq!(listed.choices.len(), 1);
         assert_eq!(listed.choices[0].label, "720p");
+        assert!(listed.choices[0].recommended);
     }
 
     #[test]

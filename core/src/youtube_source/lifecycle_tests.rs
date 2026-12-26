@@ -89,7 +89,19 @@ impl MediaSource for DubbedSource {
     }
 
     fn choices<'a>(&'a self, media: &'a MediaInfo) -> SourceFuture<'a, Vec<QualityChoice>> {
-        Box::pin(async move { Ok(curate_quality_choices(media)) })
+        Box::pin(async move {
+            let mut choices = curate_quality_choices(media);
+            choices.extend(audio_only_choice(media));
+            Ok(choices)
+        })
+    }
+
+    fn recommended_choice_id(
+        &self,
+        media: &MediaInfo,
+        choices: &[QualityChoice],
+    ) -> Option<String> {
+        recommended_choice_id(media, choices)
     }
 
     fn download_plan<'a>(
@@ -109,13 +121,10 @@ impl MediaSource for DubbedSource {
         extra_audio_track_ids: &'a [String],
     ) -> SourceFuture<'a, DownloadPlan> {
         Box::pin(async move {
-            let choice = curate_quality_choices(media)
-                .into_iter()
-                .find(|choice| choice.choice_id == choice_id)
-                .unwrap();
+            let (selected_format_id, choice) = selected_choice(media, choice_id)?;
             plan_download_assets_from_fresh_media(
                 media,
-                choice_id.strip_prefix("format:").unwrap(),
+                &selected_format_id,
                 choice,
                 URL,
                 &self.extracted,
@@ -248,4 +257,204 @@ fn a_dubbed_video_keeps_its_languages_from_enqueue_through_adding_and_removing()
     assert_eq!(asset.selected_audio_track_id, None);
     assert_eq!(extras(root, &asset), [german]);
     library.validate_item_assets(root, URL).unwrap();
+}
+
+/// Every file under `root`, by name.
+fn stored_files(root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.join("items")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                found.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn an_audio_only_item_is_whole_without_a_video_file() {
+    let server = serve();
+    let source = DubbedSource::new(&server);
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let database_path = root.join("library.sqlite3");
+    let database = database_path.to_string_lossy().into_owned();
+    let library = LibraryStore::open(&database_path).unwrap();
+
+    let work = crate::ffi_download_enqueue_work::build_download_work_with_source_and_audio_tracks(
+        URL,
+        source.as_ref(),
+        Some("audio-only"),
+        None,
+        None,
+        &["fr.4".to_owned()],
+    )
+    .unwrap();
+    assert_eq!(work.plan.quality.label, "Audio only");
+    assert!(work.plan.quality.audio_only);
+    assert_eq!(
+        work.plan.quality.estimated_bytes,
+        Some(body("/ko").len() as u64)
+    );
+    assert_eq!(
+        work.plan
+            .assets
+            .iter()
+            .map(|asset| (asset.asset_id.as_str(), asset.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("audio", MediaKind::Audio),
+            ("audio:fr:fr.4", MediaKind::Audio)
+        ]
+    );
+    assert!(
+        DurableDownloadWorkStore::open(&database_path)
+            .unwrap()
+            .enqueue_if_absent(&work)
+            .unwrap()
+    );
+    let worker = FfiDownloadWorkerService::open(database.clone()).unwrap();
+    let result = worker.execute_job(URL.into(), 10_000, 1);
+    assert!(result.completed && result.error.is_none(), "{result:?}");
+
+    let french = ("fr".to_owned(), "French".to_owned(), body("/fr"));
+    let asset = playback(&database);
+    assert!(asset.playable && asset.audio_only, "{asset:?}");
+    assert_eq!(asset.audio_relative_path, None);
+    let primary = root.join(asset.video_relative_path.as_deref().unwrap());
+    assert_eq!(std::fs::read(&primary).unwrap(), body("/ko"));
+    assert_eq!(asset.audio_display_name.as_deref(), Some("Korean"));
+    assert_eq!(extras(root, &asset), std::slice::from_ref(&french));
+    assert_eq!(
+        asset.total_bytes,
+        (body("/ko").len() + body("/fr").len()) as u64
+    );
+    let item = library.get(URL).unwrap().unwrap();
+    assert_eq!(item.quality_label, "Audio only");
+
+    // A restart finds nothing wrong with an item that has no video file.
+    let report = crate::reconcile_startup_with_library_root(&library, root).unwrap();
+    assert_eq!(report.asset_mismatches_reported, 0, "{report:?}");
+    library.validate_item_assets(root, URL).unwrap();
+    assert!(playback(&database).playable);
+
+    // A language added later, then one removed.
+    let selected: Arc<dyn MediaSource> = source;
+    let job = crate::audio_language_add::add_audio_language(
+        &library,
+        &database_path,
+        URL,
+        "de.4",
+        |_| Ok(selected),
+    )
+    .unwrap()
+    .expect("queued");
+    let result = worker.execute_job(job, 40_000, 1);
+    assert!(result.completed && result.error.is_none(), "{result:?}");
+    let german = ("de".to_owned(), "German".to_owned(), body("/de"));
+    assert_eq!(extras(root, &playback(&database)), [german.clone(), french]);
+    let removals = FfiLibraryRemoveService::open(database.clone()).unwrap();
+    let removed = removals.remove_audio_language(
+        root.to_string_lossy().into_owned(),
+        URL.into(),
+        "fr.4".into(),
+        true,
+    );
+    assert!(removed.removed, "{removed:?}");
+    assert_eq!(extras(root, &playback(&database)), [german]);
+
+    // Removing the item leaves no file behind.
+    let removed =
+        removals.remove_library_item(root.to_string_lossy().into_owned(), URL.into(), true);
+    assert!(removed.removed, "{removed:?}");
+    assert_eq!(library.get(URL).unwrap(), None);
+    assert_eq!(stored_files(root), Vec::<String>::new());
+}
+
+#[test]
+fn fresh_links_for_an_audio_only_download_keep_its_container() {
+    let source = DubbedSource::new("http://127.0.0.1:9/old");
+    let media = futures::executor::block_on(source.resolve(URL)).unwrap();
+    let plan = futures::executor::block_on(source.download_plan_with_audio_tracks(
+        &media,
+        "audio-only",
+        None,
+        None,
+        &["fr.4".to_owned()],
+    ))
+    .unwrap();
+
+    // Later the source also has a higher-bitrate Opus original, which would now be the
+    // default. The file already being downloaded is M4A, so that stays.
+    let mut fresh = DubbedSource::new("http://127.0.0.1:9/new");
+    let opus = json!({
+        "itag": 251, "url": "http://127.0.0.1:9/new/ko-opus",
+        "mimeType": "audio/webm; codecs=\"opus\"", "contentLength": "999", "bitrate": 160_000,
+        "audioTrack": {"id": "ko.2", "displayName": "Korean original", "audioIsDefault": true}
+    });
+    let player = json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"title": "Dubbed", "lengthSeconds": "300"},
+        "streamingData": {"adaptiveFormats": [opus]},
+    });
+    let added = parse_player(&player).unwrap().streams;
+    Arc::get_mut(&mut fresh)
+        .unwrap()
+        .extracted
+        .streams
+        .extend(added);
+    let media = futures::executor::block_on(fresh.resolve(URL)).unwrap();
+    let refreshed =
+        futures::executor::block_on(fresh.refresh_download_plan(&media, &plan)).unwrap();
+
+    let urls = refreshed
+        .into_iter()
+        .map(|asset| asset.expect("still offered").url)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        urls,
+        ["http://127.0.0.1:9/new/ko", "http://127.0.0.1:9/new/fr"]
+    );
+}
+
+#[test]
+fn an_enqueue_that_names_no_quality_takes_the_recommended_one() {
+    let source = DubbedSource::new("http://127.0.0.1:9");
+    let work = crate::ffi_download_enqueue_work::build_download_work_with_source_and_options(
+        URL,
+        source.as_ref(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(work.plan.quality.label, "1080p");
+}
+
+#[test]
+fn an_audio_only_download_holds_the_audio_and_the_thumbnail() {
+    let mut source = DubbedSource::new("http://127.0.0.1:9");
+    Arc::get_mut(&mut source).unwrap().extracted.thumbnail_url =
+        Some("http://127.0.0.1:9/thumb.jpg".into());
+    let work = crate::ffi_download_enqueue_work::build_download_work_with_source_and_options(
+        URL,
+        source.as_ref(),
+        Some("audio-only"),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        work.plan
+            .assets
+            .iter()
+            .map(|asset| asset.kind)
+            .collect::<Vec<_>>(),
+        [MediaKind::Audio, MediaKind::Thumbnail]
+    );
 }

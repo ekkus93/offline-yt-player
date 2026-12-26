@@ -1580,3 +1580,50 @@ fn a_named_audio_format_in_another_container_takes_the_languages_with_it() {
     assert_eq!(planned_bytes(&plan), [100_000_000, 3_000_000, 2_500_000]);
     assert_eq!(shown_sizes(&media, &["fr.4"]).2, [4_000_000]);
 }
+
+#[test]
+fn an_audio_only_plan_holds_the_original_audio_and_the_chosen_extras_only() {
+    let (media, extracted, _, url) = dubbed_plan_fixture();
+    let (format_id, choice) = selected_choice(&media, "audio-only").unwrap();
+    assert_eq!(choice.estimated_bytes, Some(4_000_000));
+    let extras = ["fr.4".to_owned()];
+    let plan = plan_download_assets_from_fresh_media(
+        &media,
+        &format_id,
+        choice,
+        url,
+        &extracted,
+        PlanSelection {
+            subtitle_track_id: None,
+            audio_format_id: None,
+            extra_audio_track_ids: &extras,
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.assets.len(), 2);
+    assert_eq!(plan.assets[0].asset_id, "audio");
+    assert_eq!(plan.assets[0].kind, MediaKind::Audio);
+    assert_eq!(plan.assets[0].relative_path, "items/dQw4w9WgXcQ/audio.m4a");
+    assert_eq!(plan.assets[0].url, "https://media.example/a-en?sig=PRIVATE");
+    assert_eq!(plan.assets[0].expected_bytes, Some(4_000_000));
+    assert_eq!(plan.assets[1].asset_id, "audio:fr:fr.4");
+    assert_eq!(plan.assets[1].expected_bytes, Some(9_000_000));
+
+    let summary = crate::FfiMediaSummary::from(&media);
+    let shown = summary
+        .audio_options
+        .iter()
+        .find(|option| option.is_default)
+        .unwrap();
+    assert_eq!(shown.estimated_bytes, plan.quality.estimated_bytes);
+}
+
+#[test]
+fn a_quality_listed_for_a_video_without_separate_audio_has_no_audio_only() {
+    let extracted = parse_player(&fixture("combined")).unwrap();
+    let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    let media = normalize_extracted_media(url, &extracted).unwrap();
+    assert_eq!(audio_only_choice(&media), None);
+    let error = selected_choice(&media, "audio-only").unwrap_err();
+    assert_eq!(error.kind, ErrorKind::NoCompatibleFormat);
+}

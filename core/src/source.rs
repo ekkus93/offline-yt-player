@@ -31,6 +31,20 @@ pub trait MediaSource: Send + Sync {
         choice_id: &'a str,
     ) -> SourceFuture<'a, DownloadPlan>;
 
+    /// The choice "Best compatible" stands for, among `choices` as `choices()` listed them.
+    /// By default the first one with video.
+    fn recommended_choice_id(
+        &self,
+        _media: &MediaInfo,
+        choices: &[QualityChoice],
+    ) -> Option<String> {
+        choices
+            .iter()
+            .find(|choice| !choice.audio_only)
+            .or_else(|| choices.first())
+            .map(|choice| choice.choice_id.clone())
+    }
+
     fn download_plan_with_options<'a>(
         &'a self,
         media: &'a MediaInfo,

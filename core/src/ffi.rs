@@ -76,6 +76,9 @@ pub struct FfiQualityChoice {
     pub video_height: Option<u32>,
     pub audio_only: bool,
     pub separate_audio: bool,
+    /// The choice "Best compatible" stands for. At most one choice of a list has it.
+    #[uniffi(default = false)]
+    pub recommended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -394,6 +397,7 @@ impl From<&QualityChoice> for FfiQualityChoice {
             video_height: value.video_height,
             audio_only: value.audio_only,
             separate_audio: value.compatibility == crate::Compatibility::RequiresSeparateAssets,
+            recommended: false,
         }
     }
 }

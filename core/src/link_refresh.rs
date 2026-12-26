@@ -116,21 +116,29 @@ async fn plan_whole_download<S: MediaSource + ?Sized>(
     // A separate original audio file may have been a format the viewer's choice named.
     // The plan does not keep its id, so it is found again by container and size.
     let has_video = previous.assets.iter().any(|a| a.kind == MediaKind::Video);
-    let original = previous
-        .assets
-        .iter()
-        .find(|asset| has_video && asset.asset_id == crate::ORIGINAL_AUDIO_ASSET_ID);
+    let audio_only = previous.quality.audio_only;
+    let original = previous.assets.iter().find(|asset| {
+        (has_video || audio_only) && asset.asset_id == crate::ORIGINAL_AUDIO_ASSET_ID
+    });
     let audio_format = original.and_then(|asset| {
-        media
-            .formats
-            .iter()
-            .find(|format| {
+        let same_container = || {
+            media.formats.iter().filter(|format| {
                 format.role == StreamRole::AudioOnly
                     && format.compatible_direct_play
                     && crate::is_original_audio(format)
                     && format.container == extension(&asset.relative_path)
-                    && asset.expected_bytes.is_some()
-                    && format.content_length == asset.expected_bytes
+            })
+        };
+        same_container()
+            .find(|format| {
+                asset.expected_bytes.is_some() && format.content_length == asset.expected_bytes
+            })
+            // With no video this file is the whole item: a stream in its container is
+            // better than the default in another one, which would not replace it.
+            .or_else(|| {
+                same_container()
+                    .max_by_key(|format| format.bitrate_bps.unwrap_or(0))
+                    .filter(|_| audio_only)
             })
             .map(|format| format.format_id.as_str())
     });

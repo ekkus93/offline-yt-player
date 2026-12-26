@@ -52,6 +52,10 @@ pub struct FfiLibraryPlaybackAsset {
     /// Track id of the extra language the viewer chose; absent for the original.
     #[uniffi(default = None)]
     pub selected_audio_track_id: Option<String>,
+    /// The item stores audio and no video. `video_relative_path` is then the original audio
+    /// file, the primary media, and `audio_relative_path` is absent.
+    #[uniffi(default = false)]
+    pub audio_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -226,26 +230,23 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
 
     // An extra language whose stored path is unsafe is left out; the item still plays
     // with its original audio.
-    let extra_audio_tracks = if video.is_some() {
-        item.assets
-            .iter()
-            .filter_map(|asset| {
-                let identity = crate::local_audio_track_identity(asset)?;
-                validate_relative_library_path(&asset.relative_path).ok()?;
-                Some(FfiLibraryPlaybackAudioTrack {
-                    relative_path: asset.relative_path.clone(),
-                    language: identity.language,
-                    track_id: identity.track_id,
-                    display_name: asset
-                        .audio_label
-                        .as_ref()
-                        .map(|label| label.display_name.clone()),
-                })
+    let extra_audio_tracks = item
+        .assets
+        .iter()
+        .filter_map(|asset| {
+            let identity = crate::local_audio_track_identity(asset)?;
+            validate_relative_library_path(&asset.relative_path).ok()?;
+            Some(FfiLibraryPlaybackAudioTrack {
+                relative_path: asset.relative_path.clone(),
+                language: identity.language,
+                track_id: identity.track_id,
+                display_name: asset
+                    .audio_label
+                    .as_ref()
+                    .map(|label| label.display_name.clone()),
             })
-            .collect()
-    } else {
-        Vec::new()
-    };
+        })
+        .collect();
 
     let original_label = audio.and_then(|asset| asset.audio_label.as_ref());
 
@@ -266,6 +267,7 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
         audio_language: original_label.map(|label| label.language.clone()),
         audio_display_name: original_label.map(|label| label.display_name.clone()),
         selected_audio_track_id: None,
+        audio_only: video.is_none(),
     }
 }
 
@@ -283,6 +285,7 @@ fn unavailable(item: &LibraryItem, reason: &str) -> FfiLibraryPlaybackAsset {
         audio_language: None,
         audio_display_name: None,
         selected_audio_track_id: None,
+        audio_only: false,
     }
 }
 

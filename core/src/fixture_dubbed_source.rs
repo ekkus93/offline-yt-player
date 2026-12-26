@@ -99,6 +99,14 @@ fn refused(message: &str) -> CoreError {
     CoreError::new(ErrorKind::SourceChanged, message, false)
 }
 
+fn nothing_to_download() -> CoreError {
+    CoreError::new(
+        ErrorKind::NoCompatibleFormat,
+        "The fixture source downloads audio only",
+        false,
+    )
+}
+
 fn unavailable() -> CoreError {
     CoreError::new(
         ErrorKind::NetworkUnavailable,
@@ -248,31 +256,83 @@ impl MediaSource for DubbedFixtureSource {
         })
     }
 
-    /// Analysis needs one choice. There is nothing to download through it.
-    fn choices<'a>(&'a self, _media: &'a MediaInfo) -> SourceFuture<'a, Vec<QualityChoice>> {
-        Box::pin(async {
-            Ok(vec![QualityChoice {
+    /// "720p" stands for a video and has nothing to download. "Audio only" downloads the
+    /// original track, with the chosen languages and subtitles.
+    fn choices<'a>(&'a self, media: &'a MediaInfo) -> SourceFuture<'a, Vec<QualityChoice>> {
+        Box::pin(async move {
+            let mut choices = vec![QualityChoice {
                 choice_id: "fixture".into(),
                 label: "720p".into(),
                 estimated_bytes: None,
                 video_height: Some(720),
                 audio_only: false,
                 compatibility: Compatibility::Preferred,
-            }])
+            }];
+            choices.extend(crate::youtube_extract::audio_only_choice(media));
+            Ok(choices)
         })
     }
 
     fn download_plan<'a>(
         &'a self,
-        _media: &'a MediaInfo,
-        _choice_id: &'a str,
+        media: &'a MediaInfo,
+        choice_id: &'a str,
     ) -> SourceFuture<'a, DownloadPlan> {
-        Box::pin(async {
-            Err(CoreError::new(
-                ErrorKind::NoCompatibleFormat,
-                "The fixture source only adds audio languages and subtitles",
-                false,
-            ))
+        self.download_plan_with_audio_tracks(media, choice_id, None, None, &[])
+    }
+
+    fn download_plan_with_audio_tracks<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        choice_id: &'a str,
+        subtitle_track_id: Option<&'a str>,
+        _audio_format_id: Option<&'a str>,
+        extra_audio_track_ids: &'a [String],
+    ) -> SourceFuture<'a, DownloadPlan> {
+        Box::pin(async move {
+            let quality = crate::youtube_extract::audio_only_choice(media)
+                .filter(|choice| choice.choice_id == choice_id)
+                .ok_or_else(nothing_to_download)?;
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| refused("missing fixture manifest link"))?;
+            let (manifest_url, manifest) = Self::fetch(canonical)?;
+            let track = manifest
+                .audio_tracks
+                .iter()
+                .find(|track| track.original)
+                .ok_or_else(nothing_to_download)?;
+            let file = track_file(&manifest_url, &track.file)?;
+            let mut assets = vec![DownloadPlanAsset {
+                asset_id: crate::ORIGINAL_AUDIO_ASSET_ID.into(),
+                kind: MediaKind::Audio,
+                url: file.url.into(),
+                relative_path: format!("items/fixture/audio.{}", file.container),
+                expected_bytes: Some(track.bytes),
+                expected_sha256: None,
+                mime_type: Some(file.mime_type.into()),
+                audio_label: Some(AudioTrackLabel {
+                    language: track.language.clone(),
+                    track_id: track.track_id.clone(),
+                    display_name: track.name.clone(),
+                    auto_generated: false,
+                }),
+            }];
+            for extra in extra_audio_track_ids {
+                assets.push(self.plan_extra_audio_language(media, extra, "").await?);
+            }
+            if let Some(track_id) = subtitle_track_id {
+                assets.push(self.plan_subtitle(media, track_id).await?);
+            }
+            Ok(DownloadPlan {
+                source: media.source.clone(),
+                title: media.title.clone(),
+                duration_ms: media.duration_ms,
+                quality,
+                assets,
+            })
         })
     }
 
