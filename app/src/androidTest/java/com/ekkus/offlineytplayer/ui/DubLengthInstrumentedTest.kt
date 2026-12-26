@@ -6,7 +6,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
@@ -99,7 +98,7 @@ class DubLengthInstrumentedTest {
         setPlaying(true)
         // The service player reports the real position; the screen's controller stops at 20 s.
         await("past the video's end") { currentPosition > 21_000 && playbackState == Player.STATE_READY }
-        compose.onNodeWithContentDescription("Audio: French").performClick()
+        compose.tapAudioControl("French")
         compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
         await("ended on the original") { playbackState == Player.STATE_ENDED }
         assertNull(player { playerError })
@@ -113,12 +112,12 @@ class DubLengthInstrumentedTest {
     @Test
     fun switchingPastAShorterDubsEndPlaysTheRestOfTheVideo() {
         open(Short16s, switched = true)
-        compose.onNodeWithContentDescription("Audio: French").performClick()
+        compose.tapAudioControl("French")
         awaitRate(OriginalRate)
         setPlaying(false)
         seek(18_000)
         await("at 18 s") { playbackState == Player.STATE_READY && currentPosition == 18_000L }
-        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.tapAudioControl("English")
         compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
         await("short dub ready at 18 s") {
             playingAudioPath()?.endsWith(Short16s.file) == true && playbackState == Player.STATE_READY &&
@@ -268,7 +267,7 @@ class DubLengthInstrumentedTest {
             )
         }
         if (switched) {
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
             awaitRate(audio.rate)
         }

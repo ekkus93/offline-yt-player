@@ -88,7 +88,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             compose.onNodeWithContentDescription("Back to video details").performClick()
             compose.onNodeWithText("Play").performClick()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
             awaitSampleRate(GermanSampleRate)
         }
@@ -110,7 +110,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             compose.onNodeWithContentDescription("Back to video details").performClick()
             play()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             awaitSampleRate(GermanSampleRate)
             compose.waitUntil(10_000) { playback(manifestUrl).selectedAudioTrackId == "de.1" }
         }
@@ -200,7 +200,7 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
             assertEquals(listOf("audio", "audio:de:de.1", "video"), assetIds(manifestUrl))
             play()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             awaitSampleRate(GermanSampleRate)
         }
     }

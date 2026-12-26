@@ -153,7 +153,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithContentDescription("Back to video details").performClick()
             compose.onNodeWithText("Play").performClick()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
             awaitSampleRate(GermanSampleRate)
         }
@@ -313,7 +313,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
         compose.onNode(hasClickAction() and (hasText("Play") or hasText("Continue at", substring = true))).performClick()
         compose.waitUntil(10_000) { exists(hasContentDescription("Audio: English")) }
         awaitSampleRate(OriginalSampleRate)
-        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.tapAudioControl("English")
         compose.onNodeWithContentDescription("Audio: $language").assertIsDisplayed()
         awaitSampleRate(sampleRate)
     }
@@ -361,14 +361,14 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithContentDescription("Back to video details").performClick()
             compose.onNodeWithText("Play").performClick()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             awaitSampleRate(GermanSampleRate)
-            compose.onNodeWithContentDescription("Audio: German").performClick()
+            compose.tapAudioControl("German")
             awaitSampleRate(FrenchSampleRate)
-            compose.onNodeWithContentDescription("Audio: French").performClick()
+            compose.tapAudioControl("French")
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
-            compose.onNodeWithContentDescription("Audio: German").performClick()
+            compose.tapAudioControl("English")
+            compose.tapAudioControl("German")
             awaitSampleRate(FrenchSampleRate)
             awaitRemembered(item, "original")
         }
@@ -448,7 +448,7 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
 
             compose.onNodeWithText("Play").performClick()
             awaitSampleRate(OriginalSampleRate)
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             compose.onNodeWithContentDescription("Audio: $second").assertIsDisplayed()
             awaitSampleRate(GermanSampleRate)
         }

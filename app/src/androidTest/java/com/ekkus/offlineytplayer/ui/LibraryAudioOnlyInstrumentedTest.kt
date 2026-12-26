@@ -75,7 +75,7 @@ class LibraryAudioOnlyInstrumentedTest : LibrarySubtitlesTestBase() {
             awaitTextTracks("en")
             saveScreen("player-$suffix")
 
-            compose.onNodeWithContentDescription("Audio: English").performClick()
+            compose.tapAudioControl("English")
             awaitSampleRate(GermanSampleRate)
             compose.waitUntil(10_000) { exists(hasContentDescription("Audio only")) }
         }

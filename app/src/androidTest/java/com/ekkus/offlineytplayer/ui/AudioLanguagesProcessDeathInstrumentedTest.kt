@@ -290,7 +290,7 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
         var shown = "English"
         repeat(3) {
             if (shown == language) return
-            compose.onNodeWithContentDescription("Audio: $shown").performClick()
+            compose.tapAudioControl("$shown")
             compose.waitForIdle()
             shown = listOf("English", "French", "German").first { exists(hasContentDescription("Audio: $it")) }
         }
