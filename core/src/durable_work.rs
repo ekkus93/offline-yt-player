@@ -63,7 +63,8 @@ impl DurableDownloadWorkStore {
                 asset.kind,
                 crate::MediaKind::Video | crate::MediaKind::Audio
             )
-        }) {
+        }) && crate::parse_subtitle_job_id(&work.job_id).is_none()
+        {
             return Err(CoreError::new(
                 ErrorKind::NoCompatibleFormat,
                 "download plan contains no playable media assets",
@@ -142,7 +143,8 @@ impl DurableDownloadWorkStore {
                 asset.kind,
                 crate::MediaKind::Video | crate::MediaKind::Audio
             )
-        }) {
+        }) && crate::parse_subtitle_job_id(&work.job_id).is_none()
+        {
             return Err(CoreError::new(
                 ErrorKind::NoCompatibleFormat,
                 "download plan contains no playable media assets",

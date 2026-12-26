@@ -70,9 +70,13 @@ struct World {
 impl World {
     fn body(&self, name: &str) -> Vec<u8> {
         let version = self.version.get(name).copied().unwrap_or(0);
-        (0..self.sizes[name])
+        let mut body: Vec<u8> = (0..self.sizes[name])
             .map(|i| (i % 251) as u8 ^ (name.len() as u8) ^ version.wrapping_mul(97))
-            .collect()
+            .collect();
+        if name == SUBS {
+            body[..6].copy_from_slice(b"WEBVTT");
+        }
+        body
     }
 }
 
@@ -288,6 +292,7 @@ impl Source {
             language: language.into(),
             track_id: track_id.into(),
             display_name: track_id.into(),
+            auto_generated: false,
         };
         let size = self.fixture.world().sizes[id] as u64;
         DownloadPlanAsset {
@@ -447,6 +452,14 @@ impl MediaSource for Source {
         })
     }
 
+    fn plan_subtitle<'a>(
+        &'a self,
+        _media: &'a MediaInfo,
+        _track_id: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async move { self.offered(SUBS) })
+    }
+
     fn plan_extra_audio_language<'a>(
         &'a self,
         _media: &'a MediaInfo,
@@ -477,11 +490,15 @@ impl App {
     }
 
     fn enqueue(&self, ids: &[&str]) {
+        self.enqueue_job(JOB, ids);
+    }
+
+    fn enqueue_job(&self, job: &str, ids: &[&str]) {
         let source = Source {
             fixture: self.fixture.clone(),
         };
         let work = DurableDownloadWorkItem {
-            job_id: JOB.into(),
+            job_id: job.into(),
             plan: source.plan(ids).unwrap(),
             created_at_epoch_ms: 1,
         };
@@ -1221,4 +1238,41 @@ fn a_saved_thumbnail_is_kept_when_links_are_replaced() {
     assert_eq!(app.fixture.resolves(), 1);
     assert_eq!(app.fixture.requests_for(ART), [0], "fetched once");
     assert_eq!(app.fixture.requests_for(VIDEO), [0, 100_000, 100_000]);
+}
+
+const SUBS_JOB: &str = "subtitle:en:.en@job";
+
+/// A saved video, then a queued download of its subtitles alone.
+fn queued_subtitles() -> App {
+    let app = App::queued(4, &[VIDEO, AUDIO]);
+    app.run(JOB, 1_000);
+    app.assert_completed();
+    app.enqueue_job(SUBS_JOB, &[SUBS]);
+    app
+}
+
+#[test]
+fn a_subtitle_download_replaces_an_expired_link_and_joins_the_video() {
+    let app = queued_subtitles();
+    app.fixture.expire();
+
+    app.run(SUBS_JOB, 2_000);
+
+    assert_eq!(app.state(SUBS_JOB), DownloadState::Completed);
+    assert_eq!(app.fixture.resolves(), 1);
+    app.assert_files(&[VIDEO, AUDIO, SUBS]);
+}
+
+#[test]
+fn subtitles_dropped_by_the_source_fail_only_their_own_download() {
+    let app = queued_subtitles();
+    app.fixture.world().removed.insert(SUBS.into());
+    app.fixture.expire();
+
+    app.run(SUBS_JOB, 2_000);
+
+    let error = app.assert_failed(SUBS_JOB, ErrorKind::NoCompatibleFormat);
+    assert_eq!(error.message, "The source no longer offers these subtitles");
+    app.assert_completed();
+    app.assert_files(&[VIDEO, AUDIO]);
 }

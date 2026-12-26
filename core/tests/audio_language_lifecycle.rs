@@ -82,6 +82,7 @@ fn asset(server: &Server, asset_id: &str, kind: MediaKind, file: &str) -> Downlo
         language: language.into(),
         track_id: track_id.into(),
         display_name: display_name.into(),
+        auto_generated: false,
     };
     DownloadPlanAsset {
         audio_label: match asset_id {

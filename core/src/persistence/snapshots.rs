@@ -49,7 +49,7 @@ impl LibraryStore {
     /// plan stores. The file may not exist yet. `None` rather than an error, because
     /// artwork must never hide the queue.
     pub(crate) fn download_thumbnail_path(&self, job_id: &str) -> Option<String> {
-        let language = crate::parse_audio_language_job_id(job_id);
+        let language = crate::subtitle::parse_attached_job_id(job_id);
         let item_id = language.as_ref().map_or(job_id, |job| job.item_id.as_str());
         let stored = self.get(item_id).ok().flatten().and_then(|item| {
             crate::offline_thumbnail_asset(&item).map(|asset| asset.relative_path.clone())

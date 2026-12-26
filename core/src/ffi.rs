@@ -494,6 +494,24 @@ pub fn ffi_audio_language_download(job_id: String) -> Option<FfiAudioLanguageDow
     })
 }
 
+/// Which video and subtitle track a download adds.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSubtitleDownload {
+    pub item_id: String,
+    pub language: String,
+    pub track_id: String,
+}
+
+/// `None` unless the download adds subtitles to a video already in the Library.
+#[uniffi::export]
+pub fn ffi_subtitle_download(job_id: String) -> Option<FfiSubtitleDownload> {
+    crate::parse_subtitle_job_id(&job_id).map(|job| FfiSubtitleDownload {
+        item_id: job.item_id,
+        language: job.language,
+        track_id: job.track_id,
+    })
+}
+
 #[uniffi::export]
 pub fn ffi_core_identity() -> String {
     crate::core_identity().to_owned()

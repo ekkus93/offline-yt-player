@@ -23,10 +23,15 @@ fn serve() -> String {
                 format!(
                     r#"{{"title":"Dubbed","duration_ms":20000,"audio_tracks":[
                     {{"track_id":"en.1","language":"en","name":"English","original":true,"file":"en.m4a","bytes":{size}}},
-                    {{"track_id":"de.1","language":"de","name":"German","original":false,"file":"de.webm","bytes":{size}}}]}}"#,
+                    {{"track_id":"de.1","language":"de","name":"German","original":false,"file":"de.webm","bytes":{size}}}],
+                    "subtitles":[
+                    {{"track_id":".de","language":"de","name":"German","file":"de.vtt","bytes":7}},
+                    {{"track_id":"a.de","language":"de","name":"German","auto_generated":true,"file":"de-auto.vtt","bytes":7}}]}}"#,
                     size = BODY.len()
                 )
                 .into_bytes()
+            } else if request.url().ends_with(".vtt") {
+                b"WEBVTT\n".to_vec()
             } else {
                 BODY.to_vec()
             };
@@ -151,6 +156,78 @@ fn a_language_added_through_the_ffi_is_downloaded_beside_the_original() {
     assert_eq!(
         std::fs::read(dir.path().join(&german.relative_path)).unwrap(),
         BODY
+    );
+}
+
+#[test]
+fn subtitles_added_through_the_ffi_are_downloaded_beside_the_video() {
+    let server = serve();
+    let item = format!("{server}/video.oyp-dubbed.mp4");
+    let directory = format!("items/by-job-{:x}", Sha256::digest(item.as_bytes()));
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("library.sqlite3");
+    let path = database.to_string_lossy().into_owned();
+    let library = LibraryStore::open(&database).unwrap();
+    let work = DurableDownloadWorkItem {
+        job_id: item.clone(),
+        created_at_epoch_ms: 1_000,
+        plan: DownloadPlan {
+            source: SourceIdentity::new("fixture", "dubbed"),
+            title: "Dubbed".into(),
+            duration_ms: Some(20_000),
+            quality: QualityChoice {
+                choice_id: "fixture".into(),
+                label: "720p".into(),
+                estimated_bytes: None,
+                video_height: Some(720),
+                audio_only: false,
+                compatibility: Compatibility::Preferred,
+            },
+            assets: vec![DownloadPlanAsset {
+                audio_label: None,
+                asset_id: "video".into(),
+                kind: MediaKind::Video,
+                url: format!("{server}/video.mp4"),
+                relative_path: format!("{directory}/video.mp4"),
+                expected_bytes: Some(BODY.len() as u64),
+                expected_sha256: None,
+                mime_type: None,
+            }],
+        },
+    };
+    let queue = DurableDownloadWorkStore::open(&database).unwrap();
+    assert!(queue.enqueue_if_absent(&work).unwrap());
+    let worker = FfiDownloadWorkerService::open(path.clone()).unwrap();
+    assert!(worker.execute_job(item.clone(), 10_000, 1).completed);
+
+    let analysis =
+        FfiProductionSourceService::new().analyze(item.clone(), FfiCancellationToken::new());
+    let offered: Vec<_> = analysis
+        .media
+        .unwrap()
+        .subtitle_options
+        .into_iter()
+        .map(|track| (track.track_id, track.auto_generated))
+        .collect();
+    assert_eq!(offered, [(".de".into(), false), ("a.de".into(), true)]);
+
+    let control = FfiDownloadControlService::open(path).unwrap();
+    for (track, now) in [(".de", 20_000), ("a.de", 30_000)] {
+        let added = control.add_subtitle(item.clone(), track.into());
+        assert!(added.error.is_none(), "{:?}", added.error);
+        let job = added.job_id.unwrap();
+        assert_eq!(job, format!("subtitle:de:{track}@{item}"));
+        let result = worker.execute_job(job, now, 1);
+        assert!(result.completed && result.error.is_none(), "{result:?}");
+    }
+    let stored = library.get(&item).unwrap().unwrap();
+    assert_eq!(
+        stored
+            .assets
+            .iter()
+            .filter(|asset| asset.kind == MediaKind::Subtitle)
+            .count(),
+        2
     );
 }
 

@@ -31,6 +31,7 @@ fn item(languages: &[&str]) -> LibraryItem {
         language: "ko".into(),
         track_id: "ko.2".into(),
         display_name: "Korean".into(),
+        auto_generated: false,
     });
     for language in languages {
         assets.push(asset(

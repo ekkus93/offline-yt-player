@@ -1064,6 +1064,7 @@ fn a_version_1_database_migrates_and_its_items_load_without_audio_names() {
         language: "ko".into(),
         track_id: "ko.2".into(),
         display_name: "Korean".into(),
+        auto_generated: false,
     });
     labeled.assets.push(LocalAsset {
         audio_label: None,

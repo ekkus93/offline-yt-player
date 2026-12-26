@@ -357,6 +357,22 @@ impl MediaSource for YouTubeSource {
         })
     }
 
+    fn plan_subtitle<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        track_id: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| source_changed("Missing canonical YouTube URL"))?;
+            let extracted = self.fetch(canonical)?;
+            plan_subtitle_from_fresh_media(media, canonical, &extracted, track_id)
+        })
+    }
+
     fn plan_extra_audio_language<'a>(
         &'a self,
         media: &'a MediaInfo,
@@ -530,6 +546,32 @@ fn plan_download_assets_from_fresh_media(
     })
 }
 
+fn plan_subtitle_from_fresh_media(
+    media: &MediaInfo,
+    canonical: &str,
+    extracted: &ExtractedYouTubeMedia,
+    track_id: &str,
+) -> Result<DownloadPlanAsset, CoreError> {
+    let fresh = normalize_extracted_media(canonical, extracted)?;
+    let track = fresh
+        .subtitles
+        .iter()
+        .find(|track| track.track_id == track_id)
+        .ok_or_else(|| {
+            CoreError::new(
+                ErrorKind::NoCompatibleFormat,
+                "The source no longer offers these subtitles",
+                false,
+            )
+        })?;
+    let extracted_track = extracted
+        .subtitles
+        .iter()
+        .find(|track| track.id == track_id)
+        .ok_or_else(|| source_changed("Selected YouTube subtitle URL was absent"))?;
+    subtitle_download_asset(&media.source.media_id, track, &extracted_track.url)
+}
+
 fn select_extra_audio<'a>(
     fresh: &'a MediaInfo,
     track_id: &str,
@@ -614,6 +656,7 @@ fn audio_label(format: &crate::MediaFormat) -> Option<crate::AudioTrackLabel> {
             .unwrap_or_else(|| track.track_id.clone()),
         track_id: track.track_id.clone(),
         display_name: track.display_name.clone(),
+        auto_generated: false,
     })
 }
 

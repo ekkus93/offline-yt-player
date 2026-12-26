@@ -11,6 +11,12 @@ pub struct FfiLibraryPlaybackSubtitleTrack {
     pub format: String,
     pub track_id: String,
     pub mime_type: String,
+    /// The source's name for the track; absent when none was stored.
+    #[uniffi(default = None)]
+    pub display_name: Option<String>,
+    /// True only when the source marked the track as automatically generated.
+    #[uniffi(default = false)]
+    pub auto_generated: bool,
 }
 
 /// An extra audio language stored with the item (ADR 0008). The original audio is
@@ -106,6 +112,29 @@ impl FfiLibraryPlaybackService {
         }
     }
 
+    /// What every item stores of its subtitles and the state of each file, including
+    /// downloads still under way. Needs no network. A track listed by
+    /// `library_playback_assets` is only safe to play while its state here is `Present`.
+    pub fn library_subtitle_inventory(
+        &self,
+        library_root: String,
+    ) -> crate::FfiLibrarySubtitleInventoryResult {
+        match crate::subtitle_inventory::library_subtitle_inventory(
+            &self.library,
+            &self.database_path,
+            std::path::Path::new(&library_root),
+        ) {
+            Ok(items) => crate::FfiLibrarySubtitleInventoryResult {
+                items,
+                error_message: None,
+            },
+            Err(error) => crate::FfiLibrarySubtitleInventoryResult {
+                items: Vec::new(),
+                error_message: Some(crate::security::redact_sensitive(&error.message)),
+            },
+        }
+    }
+
     pub fn library_playback_assets(&self) -> FfiLibraryPlaybackAssetsResult {
         let assets = self.library.list(None).and_then(|items| {
             items
@@ -182,6 +211,15 @@ fn playback_asset(item: &LibraryItem) -> FfiLibraryPlaybackAsset {
                 format: identity.format,
                 track_id: identity.track_id,
                 mime_type: asset.mime_type.clone()?,
+                display_name: asset
+                    .audio_label
+                    .as_ref()
+                    .map(|label| label.display_name.clone())
+                    .filter(|name| !name.is_empty()),
+                auto_generated: asset
+                    .audio_label
+                    .as_ref()
+                    .is_some_and(|label| label.auto_generated),
             })
         })
         .collect();

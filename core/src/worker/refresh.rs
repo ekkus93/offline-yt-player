@@ -49,8 +49,8 @@ impl DownloadWorker {
         if self.library.link_refreshes(&item.job_id)? >= MAX_LINK_REFRESHES_PER_JOB {
             return Ok(false);
         }
-        // The link the viewer gave, which for a language download is its video's.
-        let language_job = crate::parse_audio_language_job_id(&item.job_id);
+        // The link the viewer gave, which for a language or subtitle download is its video's.
+        let language_job = crate::subtitle::parse_attached_job_id(&item.job_id);
         let job_url = language_job
             .as_ref()
             .map_or(item.job_id.as_str(), |job| job.item_id.as_str());
@@ -193,7 +193,9 @@ impl DownloadWorker {
 }
 
 pub(super) fn no_longer_offered(asset: &crate::DownloadPlanAsset) -> CoreError {
-    let message = if crate::extra_audio_identity(asset.kind, &asset.asset_id).is_some() {
+    let message = if asset.kind == crate::MediaKind::Subtitle {
+        "The source no longer offers these subtitles"
+    } else if crate::extra_audio_identity(asset.kind, &asset.asset_id).is_some() {
         "The source no longer offers this audio language"
     } else {
         "The source no longer offers the requested format"

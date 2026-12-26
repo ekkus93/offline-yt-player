@@ -99,6 +99,39 @@ impl FfiLibraryRemoveService {
             },
         }
     }
+
+    /// Removes one subtitle file from an item; the item itself stays. Needs no network.
+    pub fn remove_subtitle(
+        &self,
+        library_root: String,
+        item_id: String,
+        track_id: String,
+        confirmed: bool,
+    ) -> FfiLibraryRemoveResult {
+        let outcome = if confirmed {
+            crate::delete_library_item_subtitle(
+                &self.library,
+                Path::new(&library_root),
+                &item_id,
+                &track_id,
+            )
+            .map_err(|error| error.message)
+        } else {
+            Err("Destructive subtitle removal requires explicit confirmation".into())
+        };
+        match outcome {
+            Ok(()) => FfiLibraryRemoveResult {
+                removed: true,
+                item_id: Some(item_id),
+                error_message: None,
+            },
+            Err(message) => FfiLibraryRemoveResult {
+                removed: false,
+                item_id: None,
+                error_message: Some(message),
+            },
+        }
+    }
 }
 
 fn remove_item(

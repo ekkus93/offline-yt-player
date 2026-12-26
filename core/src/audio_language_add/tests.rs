@@ -128,6 +128,7 @@ fn label(language: &str, track_id: &str, name: &str) -> AudioTrackLabel {
         language: language.into(),
         track_id: track_id.into(),
         display_name: name.into(),
+        auto_generated: false,
     }
 }
 

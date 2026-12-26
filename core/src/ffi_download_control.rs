@@ -24,7 +24,7 @@ pub struct FfiDownloadControlResult {
     pub error: Option<crate::ffi::FfiError>,
 }
 
-/// The outcome of adding an audio language. The job id is what the app schedules.
+/// The outcome of adding an audio language or a subtitle file. The job id is what the app schedules.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAudioLanguageAddResult {
     pub updated: bool,
@@ -183,6 +183,37 @@ impl FfiDownloadControlService {
         track_id: String,
     ) -> FfiAudioLanguageAddResult {
         audio_language_result(crate::audio_language_add::repair_audio_language(
+            &self.library,
+            &self.database_path,
+            std::path::Path::new(&library_root),
+            &item_id,
+            &track_id,
+            |url| crate::SourceRegistry::production().select(url),
+        ))
+    }
+
+    /// Queue a download of one more subtitle file for a video in the Library. The source is
+    /// resolved again for a fresh link. Asking again while it is in Downloads returns that
+    /// download and queues nothing.
+    pub fn add_subtitle(&self, item_id: String, track_id: String) -> FfiAudioLanguageAddResult {
+        audio_language_result(crate::subtitle_add::add_subtitle(
+            &self.library,
+            &self.database_path,
+            &item_id,
+            &track_id,
+            |url| crate::SourceRegistry::production().select(url),
+        ))
+    }
+
+    /// Fetch again stored subtitles whose file is missing or damaged, with a fresh link. Also
+    /// retries a failed or canceled download of subtitles that are not stored.
+    pub fn repair_subtitle(
+        &self,
+        library_root: String,
+        item_id: String,
+        track_id: String,
+    ) -> FfiAudioLanguageAddResult {
+        audio_language_result(crate::subtitle_add::repair_subtitle(
             &self.library,
             &self.database_path,
             std::path::Path::new(&library_root),

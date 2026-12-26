@@ -57,6 +57,24 @@ pub(crate) async fn plan_again<S: MediaSource + ?Sized>(
             }
         }
         planned
+    } else if previous
+        .assets
+        .iter()
+        .all(|asset| asset.kind == MediaKind::Subtitle)
+    {
+        // A download of subtitles alone adds them to a video saved earlier.
+        let mut planned = Vec::new();
+        for asset in &previous.assets {
+            let track_id = crate::subtitle::subtitle_track_of(&asset.asset_id)
+                .map(|(_, track_id)| track_id)
+                .unwrap_or_default();
+            match source.plan_subtitle(media, track_id).await {
+                Ok(fresh) => planned.push(fresh),
+                Err(error) if error.kind == ErrorKind::NoCompatibleFormat => {}
+                Err(error) => return Err(error),
+            }
+        }
+        planned
     } else {
         plan_whole_download(source, media, previous).await?.assets
     };

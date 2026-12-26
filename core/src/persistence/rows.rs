@@ -73,8 +73,8 @@ pub(super) fn insert_asset(
     transaction
         .execute(
             "INSERT INTO assets(item_id, asset_id, kind_json, relative_path, bytes, sha256, mime_type,
-                 audio_language, audio_track_id, audio_display_name)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 audio_language, audio_track_id, audio_display_name, track_auto_generated)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 item_id,
                 asset.asset_id,
@@ -85,7 +85,8 @@ pub(super) fn insert_asset(
                 asset.mime_type,
                 asset.audio_label.as_ref().map(|label| &label.language),
                 asset.audio_label.as_ref().map(|label| &label.track_id),
-                asset.audio_label.as_ref().map(|label| &label.display_name)
+                asset.audio_label.as_ref().map(|label| &label.display_name),
+                asset.audio_label.as_ref().map(|label| label.auto_generated)
             ],
         )
         .map_err(db_error)?;
@@ -138,7 +139,7 @@ pub(super) fn load_assets(
     let mut statement = connection
         .prepare(
             "SELECT asset_id, kind_json, relative_path, bytes, sha256, mime_type,
-                    audio_language, audio_track_id, audio_display_name
+                    audio_language, audio_track_id, audio_display_name, track_auto_generated
              FROM assets WHERE item_id=?1 ORDER BY asset_id",
         )
         .map_err(db_error)?;
@@ -164,6 +165,7 @@ pub(super) fn load_assets(
                         language,
                         track_id,
                         display_name,
+                        auto_generated: row.get::<_, Option<bool>>(9)?.unwrap_or(false),
                     }),
                     _ => None,
                 },

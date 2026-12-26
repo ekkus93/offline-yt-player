@@ -84,7 +84,10 @@ pub(crate) fn repair_audio_language(
     )
 }
 
-fn completed_item(library: &LibraryStore, item_id: &str) -> Result<LibraryItem, CoreError> {
+pub(crate) fn completed_item(
+    library: &LibraryStore,
+    item_id: &str,
+) -> Result<LibraryItem, CoreError> {
     let item = library
         .get(item_id)?
         .ok_or_else(|| refusal(ErrorKind::MissingAsset, "Library item was not found"))?;
@@ -311,11 +314,11 @@ fn earlier_downloads(
         .collect()
 }
 
-fn refusal(kind: ErrorKind, message: &str) -> CoreError {
+pub(crate) fn refusal(kind: ErrorKind, message: &str) -> CoreError {
     CoreError::new(kind, message, false)
 }
 
-fn current_epoch_ms() -> Result<u64, CoreError> {
+pub(crate) fn current_epoch_ms() -> Result<u64, CoreError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

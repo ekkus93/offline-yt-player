@@ -253,8 +253,8 @@ pub(crate) fn validate_url_job_asset_ownership(
     job_id: &str,
     assets: &[crate::DownloadPlanAsset],
 ) -> Result<(), crate::CoreError> {
-    // An audio language download writes into the directory of the item it belongs to.
-    let language_job = crate::parse_audio_language_job_id(job_id);
+    // A language or subtitle download writes into the directory of the item it belongs to.
+    let language_job = crate::subtitle::parse_attached_job_id(job_id);
     let job_id = language_job
         .as_ref()
         .map_or(job_id, |job| job.item_id.as_str());

@@ -1,5 +1,5 @@
 use crate::{
-    CoreError, DownloadPlanAsset, ErrorKind, LocalAsset, MediaInfo, MediaKind,
+    AudioTrackLabel, CoreError, DownloadPlanAsset, ErrorKind, LocalAsset, MediaInfo, MediaKind,
     SubtitleAssetIdentity, SubtitleTrack,
 };
 
@@ -77,7 +77,13 @@ pub fn subtitle_download_asset(
     crate::validate_http_url(url)?;
     let plan = subtitle_asset_plan(item_id, track)?;
     Ok(DownloadPlanAsset {
-        audio_label: None,
+        // The names a saved file needs to be told apart without asking the source again.
+        audio_label: Some(AudioTrackLabel {
+            language: plan.language.clone(),
+            track_id: plan.track_id.clone(),
+            display_name: track.format.label.clone().unwrap_or_default(),
+            auto_generated: track.format.auto_generated,
+        }),
         asset_id: format!("subtitle:{}:{}", plan.language, plan.track_id),
         kind: MediaKind::Subtitle,
         url: url.to_owned(),
@@ -125,6 +131,88 @@ pub fn local_subtitle_asset_identity(asset: &LocalAsset) -> Option<SubtitleAsset
         format: format.into(),
         track_id: track_id.into(),
     })
+}
+
+/// Language and track id in a subtitle asset id, `subtitle:{language}:{track id}`.
+#[must_use]
+pub(crate) fn subtitle_track_of(asset_id: &str) -> Option<(&str, &str)> {
+    let (language, track_id) = asset_id.strip_prefix("subtitle:")?.split_once(':')?;
+    (!language.is_empty() && !track_id.is_empty()).then_some((language, track_id))
+}
+
+/// A download of one subtitle file for a video that is already in the Library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitleJob {
+    pub item_id: String,
+    pub asset_id: String,
+    pub language: String,
+    pub track_id: String,
+}
+
+/// Job id of a subtitle download: the asset id, `@`, then the item id, as for an audio
+/// language.
+#[must_use]
+pub fn subtitle_job_id(item_id: &str, asset_id: &str) -> String {
+    format!("{asset_id}@{item_id}")
+}
+
+#[must_use]
+pub fn parse_subtitle_job_id(job_id: &str) -> Option<SubtitleJob> {
+    let (asset_id, item_id) = job_id.split_once('@')?;
+    let (language, track_id) = subtitle_track_of(asset_id)?;
+    let token = |value: &str| {
+        value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    };
+    if item_id.is_empty() || !token(language) || !token(track_id) {
+        return None;
+    }
+    Some(SubtitleJob {
+        item_id: item_id.into(),
+        asset_id: asset_id.into(),
+        language: language.into(),
+        track_id: track_id.into(),
+    })
+}
+
+/// The Library item and asset that a one-file download adds to: an extra audio language or
+/// a subtitle file. `None` for the download of a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttachedJob {
+    pub item_id: String,
+    pub asset_id: String,
+    pub kind: MediaKind,
+}
+
+pub(crate) fn parse_attached_job_id(job_id: &str) -> Option<AttachedJob> {
+    if let Some(job) = crate::parse_audio_language_job_id(job_id) {
+        return Some(AttachedJob {
+            item_id: job.item_id,
+            asset_id: job.asset_id,
+            kind: MediaKind::Audio,
+        });
+    }
+    parse_subtitle_job_id(job_id).map(|job| AttachedJob {
+        item_id: job.item_id,
+        asset_id: job.asset_id,
+        kind: MediaKind::Subtitle,
+    })
+}
+
+/// Whether a subtitle file starts as its format requires. Only WebVTT has a signature.
+pub(crate) fn subtitle_file_is_readable(path: &std::path::Path, mime_type: Option<&str>) -> bool {
+    use std::io::Read;
+    let mut start = Vec::with_capacity(9);
+    let read = std::fs::File::open(path).and_then(|file| file.take(9).read_to_end(&mut start));
+    if read.is_err() || start.is_empty() {
+        return false;
+    }
+    mime_type != Some("text/vtt")
+        || start
+            .strip_prefix(b"\xef\xbb\xbf")
+            .unwrap_or(&start)
+            .starts_with(b"WEBVTT")
 }
 
 fn subtitle_format_from_mime(mime_type: &str) -> Option<&'static str> {

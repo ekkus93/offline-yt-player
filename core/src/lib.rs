@@ -40,6 +40,8 @@ pub mod source;
 pub mod startup_reconciliation;
 pub mod state;
 pub mod subtitle;
+mod subtitle_add;
+mod subtitle_inventory;
 pub mod thumbnail;
 pub mod worker;
 pub mod worker_pause;
@@ -99,6 +101,9 @@ pub use source::*;
 pub use startup_reconciliation::*;
 pub use state::*;
 pub use subtitle::*;
+pub use subtitle_inventory::{
+    FfiLibrarySubtitleInventory, FfiLibrarySubtitleInventoryResult, FfiSubtitleInventoryTrack,
+};
 pub use thumbnail::*;
 pub use worker::*;
 pub use worker_pause::*;

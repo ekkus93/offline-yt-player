@@ -149,6 +149,10 @@ pub struct AudioTrackLabel {
     pub language: String,
     pub track_id: String,
     pub display_name: String,
+    /// Set only for a subtitle file the source marked as automatically generated. A subtitle
+    /// file keeps its track's names here too.
+    #[serde(default)]
+    pub auto_generated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

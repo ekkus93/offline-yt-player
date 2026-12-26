@@ -78,6 +78,22 @@ pub trait MediaSource: Send + Sync {
         Box::pin(crate::link_refresh::plan_again(self, media, previous))
     }
 
+    /// The one asset that adds a subtitle file to a video downloaded earlier, with a freshly
+    /// resolved link.
+    fn plan_subtitle<'a>(
+        &'a self,
+        _media: &'a MediaInfo,
+        _track_id: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async {
+            Err(CoreError::new(
+                ErrorKind::NoCompatibleFormat,
+                "The source no longer offers these subtitles",
+                false,
+            ))
+        })
+    }
+
     /// The one asset that adds an extra audio language to a video downloaded earlier
     /// (ADR 0008), with a freshly resolved link. `original_container` is that of the stored
     /// original audio, so the added language matches it where the source offers that.

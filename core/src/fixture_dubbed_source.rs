@@ -1,4 +1,4 @@
-//! Test-only source of a video with several audio languages, compiled only with the
+//! Test-only source of a video with several audio languages and subtitles, compiled only with the
 //! `fixture-sources` cargo feature (off by default).
 //!
 //! Only YouTube offers extra audio languages, so without this nothing but a live request
@@ -19,7 +19,7 @@ use crate::security::{sanitize_filename, sanitize_title, validate_http_url};
 use crate::{
     AudioFormat, AudioTrackIdentity, AudioTrackLabel, Compatibility, CoreError, DownloadPlan,
     DownloadPlanAsset, ErrorKind, MediaFormat, MediaInfo, MediaKind, MediaSource, QualityChoice,
-    SourceFuture, SourceIdentity, StreamRole, extra_audio_asset_id,
+    SourceFuture, SourceIdentity, StreamRole, SubtitleFormat, SubtitleTrack, extra_audio_asset_id,
 };
 use reqwest::blocking::Client;
 use serde::Deserialize;
@@ -35,6 +35,35 @@ struct Manifest {
     title: String,
     duration_ms: u64,
     audio_tracks: Vec<Track>,
+    #[serde(default)]
+    subtitles: Vec<Subtitle>,
+}
+
+#[derive(Deserialize)]
+struct Subtitle {
+    track_id: String,
+    language: String,
+    name: String,
+    #[serde(default)]
+    auto_generated: bool,
+    /// Relative to the manifest's URL; WebVTT.
+    file: String,
+    bytes: u64,
+}
+
+impl Subtitle {
+    fn track(&self) -> SubtitleTrack {
+        SubtitleTrack {
+            track_id: self.track_id.clone(),
+            format: SubtitleFormat {
+                language: self.language.clone(),
+                label: Some(self.name.clone()),
+                format: "vtt".into(),
+                auto_generated: self.auto_generated,
+            },
+            estimated_bytes: Some(self.bytes),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -188,7 +217,7 @@ impl MediaSource for DubbedFixtureSource {
                 duration_ms: Some(manifest.duration_ms),
                 thumbnail_url: None,
                 formats,
-                subtitles: Vec::new(),
+                subtitles: manifest.subtitles.iter().map(Subtitle::track).collect(),
             })
         })
     }
@@ -215,9 +244,44 @@ impl MediaSource for DubbedFixtureSource {
         Box::pin(async {
             Err(CoreError::new(
                 ErrorKind::NoCompatibleFormat,
-                "The fixture source only adds audio languages",
+                "The fixture source only adds audio languages and subtitles",
                 false,
             ))
+        })
+    }
+
+    fn plan_subtitle<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        track_id: &'a str,
+    ) -> SourceFuture<'a, DownloadPlanAsset> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| refused("missing fixture manifest link"))?;
+            let (manifest_url, manifest) = Self::fetch(canonical)?;
+            let subtitle = manifest
+                .subtitles
+                .iter()
+                .find(|subtitle| subtitle.track_id == track_id)
+                .ok_or_else(|| {
+                    CoreError::new(
+                        ErrorKind::NoCompatibleFormat,
+                        "The source no longer offers these subtitles",
+                        false,
+                    )
+                })?;
+            let url = manifest_url
+                .join(&subtitle.file)
+                .map_err(|_| refused("fixture subtitles have no usable link"))?;
+            if url.origin() != manifest_url.origin() {
+                return Err(refused(
+                    "fixture subtitles are not on the manifest's server",
+                ));
+            }
+            crate::subtitle_download_asset("fixture", &subtitle.track(), url.as_str())
         })
     }
 
@@ -262,6 +326,7 @@ impl MediaSource for DubbedFixtureSource {
                     language: track.language.clone(),
                     track_id: track.track_id.clone(),
                     display_name: track.name.clone(),
+                    auto_generated: false,
                 }),
             })
         })

@@ -98,6 +98,7 @@ fn asset(
             language: "fr".into(),
             track_id: "fr.4".into(),
             display_name: "French".into(),
+            auto_generated: false,
         }),
         asset_id: asset_id.into(),
         kind,

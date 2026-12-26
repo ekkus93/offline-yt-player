@@ -75,20 +75,94 @@ pub fn delete_library_item_audio_language(
         ));
     }
 
-    let (targets, kept): (Vec<_>, Vec<_>) = item.assets.iter().partition(|asset| {
-        crate::local_audio_track_identity(asset)
-            .is_some_and(|identity| identity.track_id == track_id)
-    });
+    delete_added_track(
+        store,
+        library_root,
+        &item,
+        |asset| {
+            crate::local_audio_track_identity(asset)
+                .is_some_and(|identity| identity.track_id == track_id)
+        },
+        |job_id| {
+            crate::parse_audio_language_job_id(job_id)
+                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
+        },
+        &AUDIO_REMOVAL,
+    )
+}
+
+/// Removes one subtitle file from a completed item: the file, its partial and resume
+/// sidecar, its record and any download of it that is not running. A subtitle that only has
+/// such a download (it failed) is removed the same way. No other asset is ever touched.
+pub fn delete_library_item_subtitle(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+    track_id: &str,
+) -> Result<(), CoreError> {
+    let item = store
+        .get(item_id)?
+        .ok_or_else(|| not_found("Library item was not found"))?;
+    if !item.completed {
+        return Err(CoreError::new(
+            ErrorKind::InvalidInput,
+            "subtitles can only be removed from a completed item",
+            false,
+        ));
+    }
+    delete_added_track(
+        store,
+        library_root,
+        &item,
+        |asset| {
+            asset.kind == crate::MediaKind::Subtitle
+                && crate::subtitle::subtitle_track_of(&asset.asset_id)
+                    .is_some_and(|(_, track)| track == track_id)
+        },
+        |job_id| {
+            crate::parse_subtitle_job_id(job_id)
+                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
+        },
+        &SUBTITLE_REMOVAL,
+    )
+}
+
+struct RemovalWording {
+    missing: &'static str,
+    busy: &'static str,
+    shared_path: &'static str,
+}
+
+const AUDIO_REMOVAL: RemovalWording = RemovalWording {
+    missing: "Audio language was not found",
+    busy: "this audio language is downloading; cancel its download first",
+    shared_path: "audio language path belongs to another asset of the item",
+};
+
+const SUBTITLE_REMOVAL: RemovalWording = RemovalWording {
+    missing: "These subtitles were not found",
+    busy: "these subtitles are downloading; cancel the download first",
+    shared_path: "subtitle path belongs to another asset of the item",
+};
+
+fn delete_added_track(
+    store: &LibraryStore,
+    library_root: &Path,
+    item: &crate::LibraryItem,
+    is_target: impl Fn(&crate::LocalAsset) -> bool,
+    is_its_download: impl Fn(&str) -> bool,
+    wording: &RemovalWording,
+) -> Result<(), CoreError> {
+    let item_id = item.item_id.as_str();
+    let busy = || CoreError::new(ErrorKind::InvalidInput, wording.busy, true);
+    let (targets, kept): (Vec<_>, Vec<_>) = item.assets.iter().partition(|asset| is_target(asset));
     let downloads: Vec<_> = store
         .load_download_snapshots()?
         .into_iter()
-        .filter(|snapshot| {
-            crate::parse_audio_language_job_id(&snapshot.job_id)
-                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
-        })
+        .filter(|snapshot| is_its_download(&snapshot.job_id))
         .collect();
     if targets.is_empty() && downloads.is_empty() {
-        return Err(not_found("Audio language was not found"));
+        return Err(not_found(wording.missing));
     }
     // A running transfer would write its file again, or add it back to the item.
     if downloads.iter().any(|snapshot| {
@@ -97,7 +171,7 @@ pub fn delete_library_item_audio_language(
             DownloadState::Resolving | DownloadState::Downloading | DownloadState::Verifying
         )
     }) {
-        return Err(language_download_busy());
+        return Err(busy());
     }
 
     let mut relative_paths: Vec<String> = targets
@@ -122,7 +196,7 @@ pub fn delete_library_item_audio_language(
         if kept.contains(&normalized(relative_path)) {
             return Err(CoreError::new(
                 ErrorKind::InvalidInput,
-                "audio language path belongs to another asset of the item",
+                wording.shared_path,
                 false,
             ));
         }
@@ -135,7 +209,7 @@ pub fn delete_library_item_audio_language(
     // The queue row goes first, so no worker can claim a download whose files are going.
     for snapshot in &downloads {
         if !store.discard_download_records_if_state(&snapshot.job_id, snapshot.state)? {
-            return Err(language_download_busy());
+            return Err(busy());
         }
     }
     for path in &files {
@@ -152,7 +226,7 @@ pub fn delete_library_item_audio_language(
     Ok(())
 }
 
-/// Drops every audio language download of an item that has left the Library, in whatever
+/// Drops every audio language and subtitle download of an item that has left the Library, in whatever
 /// state, with its partial file and resume sidecar. A running one is stopped by its worker,
 /// which finds the item gone and clears anything it wrote after this.
 ///
@@ -167,7 +241,7 @@ pub(crate) fn discard_removed_item_language_downloads(
         return;
     };
     for snapshot in snapshots {
-        let belongs = crate::parse_audio_language_job_id(&snapshot.job_id)
+        let belongs = crate::subtitle::parse_attached_job_id(&snapshot.job_id)
             .is_some_and(|job| job.item_id == item_id);
         if belongs {
             let _ = discard_language_download(store, library_root, item_id, snapshot);
@@ -220,14 +294,6 @@ pub(crate) fn delete_language_download_files(
 
 fn not_found(message: &str) -> CoreError {
     CoreError::new(ErrorKind::MissingAsset, message, false)
-}
-
-fn language_download_busy() -> CoreError {
-    CoreError::new(
-        ErrorKind::InvalidInput,
-        "this audio language is downloading; cancel its download first",
-        true,
-    )
 }
 
 fn canonical_library_root(library_root: &Path) -> Result<PathBuf, CoreError> {

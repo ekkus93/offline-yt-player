@@ -56,6 +56,7 @@ fn label(asset_id: &str) -> Option<AudioTrackLabel> {
         language: language.into(),
         track_id: track_id.into(),
         display_name: display_name.into(),
+        auto_generated: false,
     })
 }
 
