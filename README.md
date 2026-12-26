@@ -96,7 +96,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 Run a single Rust integration test with `cargo test -p offline-yt-core --test <file_stem> [name]` (files are in `core/tests/`).
 
-Device tests need an emulator or phone. Run one class with:
+Device tests run on an emulator. **Do not run them on a phone that has the app installed:** they uninstall it, which deletes its Library, and there is no backup. (For a phone, `scripts/run_a54_acceptance.sh` runs selected tests on a separate copy of the app.) Run one class with:
 
 ```bash
 ./gradlew --no-daemon connectedDebugAndroidTest \
@@ -106,7 +106,7 @@ Device tests need an emulator or phone. Run one class with:
 The full device suite runs one class per fresh install, as CI does:
 
 ```bash
-ANDROID_SERIAL=<serial> sh scripts/run_local_device_smoke.sh
+ANDROID_SERIAL=<emulator serial> sh scripts/run_local_device_smoke.sh
 ```
 
 ## Install on your phone

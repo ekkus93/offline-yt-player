@@ -56,6 +56,7 @@ The work was pushed on 2026-12-25 (`b4b1c08`). CI had seen none of it before.
 - [ ] Run `LibraryAddAudioLanguageFixtureSourceInstrumentedTest` in CI. It needs a lane that builds the Android core with `--features fixture-sources`; on a default build the class skips.
 - [ ] Decide which existing device classes join CI's smoke lists (longer CI). Not listed today, for example: `PlaybackServiceMediaButtonStartInstrumentedTest`, the download-service stop-race test, `PlayerAudioLanguageInstrumentedTest`, `CollectionScreensInstrumentedTest`.
 - [ ] Rerun on the A54 (Android 17) the two changes that have only run on emulators: the Diagnostics list fix (`eba6d0e`) and the fixture-source test split (`999a923`).
+  - 2026-12-26: use `scripts/run_a54_acceptance.sh`, without and with `--fixture-core`. The other runners uninstall the real app and delete its Library.
 - [ ] Audio languages across Android process death. The end-to-end test covers everything else.
 - [ ] Diagnostics: dragging the list while a video's details load, and a TalkBack scroll during load. Both untested.
 - [ ] Measure the Player's first frame on a release build. Debug build on the A54: about 490 ms against 440 ms before the rebuild.

@@ -1,5 +1,7 @@
 # Android Analyze-button fix: sideload QA build (2026-10-24)
 
+**2026-12-26:** do not uninstall the app from a phone that has a Library to keep, as the text below suggests for a signature mismatch. Uninstalling deletes the Library, and the app has no backup. Ask the owner first.
+
 ## Reason for this build
 
 On a Samsung A54, the Add screen displayed a correctly formed

@@ -7,7 +7,7 @@ found three problems the CI emulator had not:
 | Phone finding | Why the CI emulator missed it | Emulator check below |
 | --- | --- | --- |
 | Compose screen tests timed out with the phone lying sideways (auto-rotate on, landscape app in front) | The CI emulator is always portrait | Step 3, forced-landscape pass |
-| Gradle "Failed to install APK" although the install finished | Emulator installs are instant; Samsung verification takes ~4.5 s | `run_local_device_smoke.sh` retries install-only failures |
+| Gradle "Failed to install APK" although the install finished | Emulator installs are instant; Samsung verification takes ~4.5 s | `run_local_device_smoke.sh` retried install-only failures (emulator only now, see below) |
 | Every Analyze failed (YouTube served streaming-only formats) | No automated test talks to live YouTube, by design | Step 5, manual live check |
 
 ## Emulators
@@ -63,8 +63,21 @@ Only these need the A54 after the list above passes:
 - Real-world feel: install time, touch targets, rotation from the sensor, the final download and
   offline playback check.
 
-Phone runs use the same wrapper: `ANDROID_SERIAL=<phone serial> sh scripts/run_local_device_smoke.sh`.
-It locks the rotation for the run, presses Home so a landscape app cannot rotate the display, and
-puts the phone's rotation settings back afterwards. `connectedDebugAndroidTest` uninstalls the app
-when it finishes, which deletes its data, so check for user data on the phone first.
+**Never run instrumented tests against the real app (`com.ekkus.offlineytplayer`) on a phone.**
+`connectedDebugAndroidTest`, `scripts/run_instrumentation_class.py`, `scripts/run_local_device_smoke.sh`
+and the base and required smoke scripts uninstall the app, which deletes its Library. There is no
+backup (`allowBackup=false`).
+Coming with a separate change: the instrumentation runner and local smoke script refuse to uninstall on a physical device unless `--allow-uninstall-on-physical-device` is passed.
+
+Ask the owner before using the phone, and pin its serial (`ANDROID_SERIAL` or `adb -s`). These are
+safe, because they use a separate application id:
+
+- `ANDROID_SERIAL=<phone serial> sh scripts/run_a54_acceptance.sh` runs selected instrumented classes
+  on a `.bench` copy. `--fixture-core` selects the two successful-add classes. See the script's header
+  for what each form needs. It does not run the required smoke suite.
+- `python3 scripts/owner_check.py` installs a `.ownercheck` "TEST COPY" for the owner to try by hand.
+  Its header lists the commands.
+- `python3 scripts/measure_first_frame.py` times a `.bench` release build made by
+  `scripts/build_measurement_apks.sh`.
+
 Hardware checklist items still need a person to sign off the results.

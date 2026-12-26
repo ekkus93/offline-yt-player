@@ -1,5 +1,7 @@
 # Offline YT Player — Risk-Based Test Coverage Expansion TODO
 
+**2026-12-26:** the A54 runs recorded below used commands that uninstall the app and delete its Library. Do not repeat them on a phone; current phone guidance is in `docs/PRE_PHONE_EMULATOR_CHECKLIST.md`.
+
 **Created:** 2026-11-19  
 **Status:** In progress; checked items have exact-commit evidence, and every unchecked item remains actionable or requires documented external validation.  
 **Spec:** `docs/TEST_COVERAGE_EXPANSION_SPEC_2026-11-19.md`  
