@@ -170,19 +170,26 @@ internal object DownloadPresentationPolicy {
         SourceMetadataPolicy.diagnostic(row.etaLabel).takeUnless { it == EtaUnavailable }
 
     /**
-     * Plain-language reason for a failure. Unknown messages fall back to the redacted raw
-     * message so no diagnostic detail is lost and no secret is shown.
+     * The row's line for a failure. Only recognized failures are named; any other reads as the
+     * generic line, and [unrecognizedReason] keeps its text for the row's details.
      */
-    fun friendlyError(raw: String?): String {
-        if (raw.isNullOrBlank()) return "Stopped: something went wrong"
-        val redacted = SourceMetadataPolicy.diagnostic(raw).trim()
+    fun friendlyError(raw: String?): String =
+        raw?.let { recognizedFailure(redactedReason(it)) } ?: "Stopped: something went wrong"
+
+    /** The redacted text of a failure the row could not name; null when there is nothing to add. */
+    fun unrecognizedReason(raw: String?): String? =
+        raw?.takeIf { it.isNotBlank() }?.let(::redactedReason)?.takeIf { it.isNotEmpty() && recognizedFailure(it) == null }
+
+    private fun redactedReason(raw: String) = SourceMetadataPolicy.diagnostic(raw).trim()
+
+    private fun recognizedFailure(redacted: String): String? {
         val lower = redacted.lowercase()
         return when {
             "not enough" in lower && ("storage" in lower || "space" in lower) ||
                 "no space left" in lower || "disk full" in lower -> "Stopped: not enough storage space"
             "network" in lower || "connection" in lower || "timed out" in lower || "timeout" in lower ||
                 "unreachable" in lower || "offline" in lower -> "Stopped: no connection"
-            else -> "Stopped: $redacted"
+            else -> null
         }
     }
 }

@@ -5,6 +5,7 @@ import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadPresentationPolicyTest {
@@ -135,9 +136,35 @@ class DownloadPresentationPolicyTest {
         assertEquals("Stopped: no connection", DownloadPresentationPolicy.friendlyError("Network lost"))
         assertEquals("Stopped: something went wrong", DownloadPresentationPolicy.friendlyError("  "))
         assertEquals("Stopped: something went wrong", DownloadPresentationPolicy.friendlyError(null))
-        assertEquals("Stopped: Disk write failure", DownloadPresentationPolicy.friendlyError("Disk write failure"))
+        assertEquals("Stopped: something went wrong", DownloadPresentationPolicy.friendlyError("Disk write failure"))
         val fallback = DownloadPresentationPolicy.friendlyError("Authorization: Bearer SECRET_TOKEN_123")
-        assertFalse(fallback, fallback.contains("SECRET_TOKEN_123"))
+        assertEquals("Stopped: something went wrong", fallback)
+    }
+
+    @Test
+    fun anUnrecognizedFailureGivesItsRedactedReasonInDetailsOnly() {
+        val failed = row(DownloadUiState.Failed).copy(error = "Disk write failure")
+        assertEquals("Stopped: something went wrong", DownloadPresentationPolicy.statusLine(failed))
+        assertTrue(DownloadScreenPolicy.detail(failed).endsWith(" · Reason: Disk write failure"))
+
+        val language = failed.copy(audioLanguage = DownloadRowAudioLanguage("item", "en", "en.0", "English"))
+        assertEquals("English audio stopped: something went wrong", DownloadPresentationPolicy.statusLine(language))
+        assertTrue(DownloadScreenPolicy.detail(language).endsWith(" · Reason: Disk write failure"))
+
+        val secret = DownloadScreenPolicy.detail(failed.copy(error = "Authorization: Bearer SECRET_TOKEN_123"))
+        assertTrue(secret, secret.endsWith(" · Reason: Authorization: [REDACTED]"))
+        assertFalse(secret, secret.contains("SECRET_TOKEN_123"))
+    }
+
+    @Test
+    fun detailsAddNoReasonToARecognizedOrAbsentFailure() {
+        listOf("Network lost", "Not enough free storage for this download", "  ", null).forEach { error ->
+            val detail = DownloadScreenPolicy.detail(row(DownloadUiState.Failed).copy(error = error))
+            assertFalse(detail, detail.contains("Reason"))
+        }
+        // A row that is moving again may still carry its last error.
+        val active = DownloadScreenPolicy.detail(row(DownloadUiState.Active).copy(error = "Disk write failure"))
+        assertFalse(active, active.contains("Reason"))
     }
 
     @Test

@@ -392,7 +392,7 @@ class ProductionComposeLayoutAccessibilityTest {
             )
         }
 
-        compose.onNodeWithText("Stopped: Fixture failure").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: something went wrong").assertIsDisplayed()
         compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 

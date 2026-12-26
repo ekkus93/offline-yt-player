@@ -86,6 +86,9 @@ internal object DownloadScreenPolicy {
         row.size.takeIf { it.isNotEmpty() }?.let(SourceMetadataPolicy::diagnostic),
         SourceMetadataPolicy.diagnostic(row.speedLabel),
         SourceMetadataPolicy.diagnostic(row.etaLabel),
+        // A failure the row's own line cannot name.
+        row.error.takeIf { row.state == DownloadUiState.Failed }
+            ?.let(DownloadPresentationPolicy::unrecognizedReason)?.let { "Reason: $it" },
     ).filterNotNull().joinToString(" · ")
 }
 

@@ -159,7 +159,11 @@ class ProductionRedactionBehaviorTest {
                 ),
             )))
         } }
-        compose.onNodeWithText("Stopped: Authorization: [REDACTED]").assertIsDisplayed()
+        compose.onNodeWithText("Stopped: something went wrong").assertIsDisplayed()
+        compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
+        // The reason is one tap away, in the row's details, still redacted.
+        compose.onNodeWithText("Fixture failed download").performClick()
+        compose.onNodeWithText("Reason: Authorization: [REDACTED]", substring = true).assertIsDisplayed()
         compose.onNodeWithText(secret, substring = true).assertDoesNotExist()
 
         compose.runOnIdle { screen.value = {
