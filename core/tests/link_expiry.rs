@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const JOB: &str = "job";
 const DUB_JOB: &str = "audio:fr:fr.4@job";
@@ -618,6 +618,15 @@ fn control(database: &Path) -> Arc<FfiDownloadControlService> {
     FfiDownloadControlService::open(database.to_string_lossy().into_owned()).unwrap()
 }
 
+/// Waits for another thread's writes to reach `path`.
+fn wait_for_length(path: &Path, length: u64) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while std::fs::metadata(path).map_or(0, |file| file.len()) < length {
+        assert!(Instant::now() < deadline, "{path:?} never reached {length}");
+        thread::yield_now();
+    }
+}
+
 const ALL: &[&str] = &[VIDEO, AUDIO, DUB, SUBS];
 const LATER: u64 = 1_000_000;
 
@@ -659,20 +668,25 @@ fn delayed_retry_after_expiry_resolves_again() {
 fn paused_download_resumed_after_expiry_continues_where_it_stopped() {
     let app = App::queued(4, &[VIDEO, AUDIO]);
     let database = app.database();
+    let partial = app.root().join("items/job/.video.mp4.partial");
+    let written = partial.clone();
     app.fixture.once(
         VIDEO,
         Once::Then(
             150_000,
-            Box::new(move || assert!(control(&database).pause(JOB.into()).updated)),
+            Box::new(move || {
+                // Sending is not receiving: pause only once the download holds these bytes.
+                wait_for_length(&written, 150_000);
+                assert!(control(&database).pause(JOB.into()).updated);
+            }),
         ),
     );
     app.run(JOB, 10);
     assert_eq!(app.state(JOB), DownloadState::Paused);
     app.fixture.expire();
 
-    let partial = app.root().join("items/job/.video.mp4.partial");
     let stopped_at = std::fs::metadata(&partial).unwrap().len();
-    assert!(stopped_at > 0);
+    assert!(stopped_at >= 150_000);
 
     assert!(app.control().resume(JOB.into()).updated);
     app.run(JOB, 20);

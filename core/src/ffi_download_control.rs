@@ -396,25 +396,46 @@ impl FfiDownloadControlService {
     }
 
     fn transition_inner(&self, job_id: &str, next: DownloadState) -> Result<bool, CoreError> {
-        let mut snapshots = self.library.load_download_snapshots()?;
-        let snapshot = snapshots
-            .iter_mut()
-            .find(|snapshot| snapshot.job_id == job_id)
-            .ok_or_else(|| {
-                CoreError::new(
-                    ErrorKind::InvalidInput,
-                    "download job does not exist",
-                    false,
-                )
-            })?;
-        if snapshot.state == next {
-            return Ok(false);
+        self.transition_observed(job_id, next, || {})
+    }
+
+    /// A running worker rewrites the row with its progress, so the row can change between
+    /// the read and the write. The request is then decided again from the newer row rather
+    /// than reported as a failure. `after_read` lets a test make that change.
+    fn transition_observed(
+        &self,
+        job_id: &str,
+        next: DownloadState,
+        mut after_read: impl FnMut(),
+    ) -> Result<bool, CoreError> {
+        for _ in 0..CONTROL_WRITE_ATTEMPTS {
+            let mut snapshots = self.library.load_download_snapshots()?;
+            let snapshot = snapshots
+                .iter_mut()
+                .find(|snapshot| snapshot.job_id == job_id)
+                .ok_or_else(|| {
+                    CoreError::new(
+                        ErrorKind::InvalidInput,
+                        "download job does not exist",
+                        false,
+                    )
+                })?;
+            after_read();
+            if snapshot.state == next {
+                return Ok(false);
+            }
+            let previous = snapshot.clone();
+            let mut machine = DownloadStateMachine::new(snapshot.state);
+            machine.transition(next)?;
+            snapshot.state = machine.state();
+            if self
+                .library
+                .replace_download_snapshot_if_unchanged(&previous, snapshot)?
+            {
+                return Ok(true);
+            }
         }
-        let previous = snapshot.clone();
-        let mut machine = DownloadStateMachine::new(snapshot.state);
-        machine.transition(next)?;
-        snapshot.state = machine.state();
-        self.save_if_unchanged(&previous, snapshot)
+        Err(control_conflict())
     }
 
     /// Control requests race with worker progress, completion, and recovery.
@@ -430,11 +451,7 @@ impl FfiDownloadControlService {
         {
             Ok(true)
         } else {
-            Err(CoreError::new(
-                ErrorKind::Internal,
-                "download state changed during control action; refresh and retry",
-                true,
-            ))
+            Err(control_conflict())
         }
     }
 
@@ -473,6 +490,17 @@ impl FfiDownloadControlService {
         }
         Ok(saved)
     }
+}
+
+/// Reads and writes a control request makes before reporting that the row keeps changing.
+const CONTROL_WRITE_ATTEMPTS: u32 = 16;
+
+fn control_conflict() -> CoreError {
+    CoreError::new(
+        ErrorKind::Internal,
+        "download state changed during control action; refresh and retry",
+        true,
+    )
 }
 
 #[cfg(test)]
@@ -690,6 +718,55 @@ mod stale_control_tests {
 
         assert!(service.save_if_unchanged(&failed, &stale_retry).is_err());
         assert_eq!(other.load_download_snapshots().unwrap(), vec![reclaimed]);
+    }
+
+    /// A worker saving progress between a control's read and its write must not turn the
+    /// viewer's Pause or Cancel into an error.
+    #[test]
+    fn a_progress_write_during_a_control_does_not_fail_it() {
+        for next in [DownloadState::Paused, DownloadState::Canceled] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("progress.sqlite3");
+            let service =
+                FfiDownloadControlService::open(path.to_string_lossy().into_owned()).unwrap();
+            let worker = LibraryStore::open(&path).unwrap();
+            let mut row = fixture(DownloadState::Downloading);
+            worker.save_download_snapshot(&row).unwrap();
+
+            let mut reads = 0;
+            let updated = service.transition_observed(&row.job_id.clone(), next, || {
+                reads += 1;
+                if reads == 1 {
+                    row.bytes_downloaded = 64;
+                    worker.save_download_snapshot(&row).unwrap();
+                }
+            });
+
+            assert!(updated.unwrap(), "{next:?}");
+            assert_eq!(reads, 2);
+            row.state = next;
+            assert_eq!(worker.load_download_snapshots().unwrap(), vec![row]);
+        }
+    }
+
+    /// The newer row decides: a download that finished in between cannot be paused.
+    #[test]
+    fn a_completion_during_a_control_refuses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("completion.sqlite3");
+        let service = FfiDownloadControlService::open(path.to_string_lossy().into_owned()).unwrap();
+        let worker = LibraryStore::open(&path).unwrap();
+        let mut row = fixture(DownloadState::Verifying);
+        worker.save_download_snapshot(&row).unwrap();
+        let job_id = row.job_id.clone();
+
+        let result = service.transition_observed(&job_id, DownloadState::Paused, || {
+            row.state = DownloadState::Completed;
+            worker.save_download_snapshot(&row).unwrap();
+        });
+
+        assert!(result.is_err());
+        assert_eq!(worker.load_download_snapshots().unwrap(), vec![row]);
     }
 
     #[test]
