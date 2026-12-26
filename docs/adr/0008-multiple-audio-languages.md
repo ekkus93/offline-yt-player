@@ -102,7 +102,7 @@ Built in the Android app below the screens on 2026-12-24, with JVM unit tests on
 ## Out of scope
 
 - An app-wide default or preferred language.
-- Saving a video's audio as a separate file (MP3 or M4A). It needs its own decision.
+- Saving a video's audio as a separate file (MP3 or M4A). It needs its own decision. (2026-12-25: partly decided in ADR 0009; not built.)
 - Any change to subtitles. Adding and removing them later was decided separately; see "Later: subtitles".
 
 ## Later: subtitles (decided by the owner, 2026-12-25)

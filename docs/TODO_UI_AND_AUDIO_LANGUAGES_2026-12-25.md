@@ -31,6 +31,7 @@ The work was pushed on 2026-12-25 (`b4b1c08`). CI had seen none of it before.
 ## 3. Decisions for the owner
 
 - [ ] Audio export (spec section 8, item 3). The app already offers an "Audio only" quality. Is saving audio as a file still wanted, must it be MP3, and where does the file go?
+  - 2026-12-25: partly decided (`docs/adr/0009-audio-export.md`). Export is wanted, as MP3 or the original format, saved where the viewer picks. The MP3 encoder waits on the owner's listening test and a run on the A54. Nothing is built.
 - [ ] Whether the spec replaces sections 2 to 7 of the original spec or sits beside them (spec section 8, item 6), and whether it leaves draft status.
   - 2026-12-26: the owner decided that `docs/UI_UX_SPEC_2026-12-23.md` is no longer a draft and is the reference for the UI; where it and older documents disagree, it wins. Sections 1 to 7 were rewritten to match the built app.
 - [ ] A dub longer than the video: playback ends when the audio ends, so the last frame stays up for the difference. Accept, or end at the video's length?
