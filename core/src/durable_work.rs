@@ -295,7 +295,8 @@ fn to_i64(value: u64) -> Result<i64, CoreError> {
 }
 
 fn db_error(error: rusqlite::Error) -> CoreError {
-    CoreError::new(ErrorKind::Persistence, error.to_string(), false)
+    let retryable = crate::persistence::is_temporary(&error);
+    CoreError::new(ErrorKind::Persistence, error.to_string(), retryable)
 }
 
 fn json_error(error: serde_json::Error) -> CoreError {

@@ -15,6 +15,7 @@ mod tests;
 
 pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
 pub(crate) use link_refresh::RefreshRecord;
+pub(crate) use rows::is_temporary;
 use rows::*;
 
 pub const SCHEMA_VERSION: i64 = 2;

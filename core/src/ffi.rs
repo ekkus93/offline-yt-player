@@ -149,6 +149,20 @@ pub struct FfiError {
 pub enum FfiCoreServiceOpenError {
     #[error("persistence error: {details}")]
     Persistence { details: String },
+    /// The database is in use elsewhere (SQLite busy or locked): trying again can succeed.
+    #[error("persistence error: {details}")]
+    Busy { details: String },
+}
+
+impl From<CoreError> for FfiCoreServiceOpenError {
+    fn from(error: CoreError) -> Self {
+        let details = crate::security::redact_sensitive(&error.message);
+        if error.retryable {
+            Self::Busy { details }
+        } else {
+            Self::Persistence { details }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -186,9 +200,7 @@ impl FfiCoreService {
     pub fn open(database_path: String) -> Result<Arc<Self>, FfiCoreServiceOpenError> {
         LibraryStore::open(&database_path)
             .map(|library| Arc::new(Self { library }))
-            .map_err(|error| FfiCoreServiceOpenError::Persistence {
-                details: crate::security::redact_sensitive(&error.message),
-            })
+            .map_err(FfiCoreServiceOpenError::from)
     }
 
     pub fn library_list(&self, query: Option<String>) -> FfiLibraryListResult {

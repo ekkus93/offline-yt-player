@@ -32,9 +32,7 @@ impl FfiStartupReconciliationService {
                     library_root,
                 })
             })
-            .map_err(|error| FfiCoreServiceOpenError::Persistence {
-                details: error.message,
-            })
+            .map_err(FfiCoreServiceOpenError::from)
     }
 
     pub fn startup_reconcile(&self) -> FfiStartupReconciliationResult {
@@ -144,5 +142,55 @@ mod tests {
         };
         assert_eq!(ffi.error.as_ref().unwrap().message, "database unavailable");
         assert!(ffi.error.as_ref().unwrap().retryable);
+    }
+}
+
+#[cfg(test)]
+mod busy_tests {
+    use super::*;
+    use crate::{FfiCoreService, LibraryStore};
+
+    /// Another connection holding the write lock, past the 5 s SQLite waits for it.
+    fn lock(path: &std::path::Path) -> rusqlite::Connection {
+        let holder = rusqlite::Connection::open(path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        holder
+    }
+
+    #[test]
+    fn a_locked_database_is_reported_as_temporary_and_opens_once_released() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        let service = FfiCoreService::open(path.to_string_lossy().into_owned()).unwrap();
+        let holder = lock(&path);
+
+        let error = LibraryStore::open(&path).unwrap_err();
+        assert!(error.retryable, "{}", error.message);
+        assert!(service.library_list(None).error.unwrap().retryable);
+        assert!(matches!(
+            FfiCoreService::open(path.to_string_lossy().into_owned()),
+            Err(FfiCoreServiceOpenError::Busy { .. })
+        ));
+        assert!(matches!(
+            FfiStartupReconciliationService::open(path.to_string_lossy().into_owned()),
+            Err(FfiCoreServiceOpenError::Busy { .. })
+        ));
+
+        drop(holder);
+        assert!(LibraryStore::open(&path).is_ok());
+        assert!(service.library_list(None).error.is_none());
+    }
+
+    #[test]
+    fn a_damaged_database_is_not_temporary() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        std::fs::write(&path, "not a database. ".repeat(500)).unwrap();
+
+        assert!(!LibraryStore::open(&path).unwrap_err().retryable);
+        assert!(matches!(
+            FfiCoreService::open(path.to_string_lossy().into_owned()),
+            Err(FfiCoreServiceOpenError::Persistence { .. })
+        ));
     }
 }

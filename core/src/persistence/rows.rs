@@ -202,10 +202,19 @@ pub(super) fn from_i64(value: i64) -> rusqlite::Result<u64> {
 }
 
 pub(super) fn db_error(error: rusqlite::Error) -> CoreError {
+    let retryable = is_temporary(&error);
     CoreError::new(
         ErrorKind::Persistence,
         format!("database error: {error}"),
-        false,
+        retryable,
+    )
+}
+
+/// The database being in use elsewhere passes by itself; every other failure needs help.
+pub(crate) fn is_temporary(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
     )
 }
 
