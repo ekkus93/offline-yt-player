@@ -50,7 +50,11 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.LibrarySubtitlesRealLibraryInstrumentedTest \
     com.ekkus.offlineytplayer.ui.SettingsLargeTextReachInstrumentedTest \
     com.ekkus.offlineytplayer.ui.AddDefaultQualityInstrumentedTest \
-    com.ekkus.offlineytplayer.ui.LibraryAudioOnlyInstrumentedTest
+    com.ekkus.offlineytplayer.ui.LibraryAudioOnlyInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.PlayerAudioLanguageInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DubLengthInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibraryResumePositionInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibraryDamagedDatabaseRecoveryInstrumentedTest
 do
     class_name=${base_class##*.}
     report_dir="app/build/reports/androidSmokeLogs/base-${class_name}-results"
