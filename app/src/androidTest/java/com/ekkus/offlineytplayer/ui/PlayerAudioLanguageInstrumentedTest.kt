@@ -439,7 +439,7 @@ class PlayerAudioLanguageInstrumentedTest {
     }
 
     @Test
-    fun moreThanEightAudioFilesSwitchByReloadingAndSayWhileTheyDo() {
+    fun moreThanEightAudioFilesSwitchByReloading() {
         val french = File(copy("lang_aac_32k_20s.m4a"))
         val extras = (1..8).map { number ->
             val file = File(context.cacheDir, "lang-many-$number.m4a").also { french.copyTo(it, overwrite = true); fixtures += it }
@@ -447,7 +447,7 @@ class PlayerAudioLanguageInstrumentedTest {
         }
         val asset = asset(extras = extras)
         connectObserver()
-        compose.setContent { Screen(asset, AppSettingsSnapshot(), hintDelayMs = 0) }
+        compose.setContent { Screen(asset, AppSettingsSnapshot()) }
         awaitLanguage(Original)
         assertFalse(player { isMerged() })
         val recorder = Recorder()
@@ -456,7 +456,6 @@ class PlayerAudioLanguageInstrumentedTest {
 
         compose.onNodeWithContentDescription("Audio: English").performClick()
 
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Switching audio…")).fetchSemanticsNodes().isNotEmpty() }
         awaitLanguage(Track(extras[0].path, 32_000, MimeTypes.AUDIO_AAC))
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Switching audio…")).fetchSemanticsNodes().isEmpty() }
         assertTrue(recorder.reloads > 0)
@@ -557,6 +556,26 @@ class PlayerAudioLanguageInstrumentedTest {
         }
         assertTrue(!player { playWhenReady })
         assertNull(player { playerError })
+    }
+
+    /** A reload is named only once it has taken noticeably long. */
+    @Test
+    fun theSwitchingHintWaitsForASlowSwitch() {
+        var switching by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            androidx.compose.material3.Text(if (rememberLastingLongerThan(switching, SwitchingHintDelayMs)) "slow" else "quick")
+        }
+        fun after(milliseconds: Long, shown: String) {
+            compose.mainClock.advanceTimeBy(milliseconds)
+            compose.onNodeWithText(shown).assertExists()
+        }
+        after(0, "quick")
+        onMain { switching = true }
+        after(250, "quick")
+        after(150, "slow")
+        onMain { switching = false }
+        after(32, "quick")
     }
 
     @Test
@@ -736,7 +755,6 @@ class PlayerAudioLanguageInstrumentedTest {
         asset: LocalPlaybackAsset,
         settings: AppSettingsSnapshot,
         remembered: String? = null,
-        hintDelayMs: Long = 300,
         librarySubtitles: List<LocalSubtitleTrack>? = null,
     ) {
         hostView = LocalView.current
@@ -747,7 +765,6 @@ class PlayerAudioLanguageInstrumentedTest {
             positionGatewayFactory = { NoopPositionGateway },
             rememberedAudioLanguageId = remembered?.let(AudioTrackKey::of),
             onAudioLanguageSelected = { item, entry -> hooked += item to entry },
-            switchingHintDelayMs = hintDelayMs,
             librarySubtitles = librarySubtitles,
             onBack = {},
         )
@@ -770,12 +787,18 @@ class PlayerAudioLanguageInstrumentedTest {
     private fun ExoPlayer.selectedTextLanguage(): String? = currentTracks.groups
         .firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.language
 
-    private fun awaitLanguage(track: Track) = await("audio $track") {
-        playingAudioPath() == track.path &&
-            playbackState == Player.STATE_READY &&
-            audioFormat?.sampleRate == track.sampleRate &&
-            audioFormat?.sampleMimeType == track.mimeType &&
-            videoFormat != null
+    private fun awaitLanguage(track: Track) {
+        await("audio $track") {
+            playingAudioPath() == track.path &&
+                playbackState == Player.STATE_READY &&
+                audioFormat?.sampleRate == track.sampleRate &&
+                audioFormat?.sampleMimeType == track.mimeType &&
+                videoFormat != null
+        }
+        // The controls wait until the screen has settled on that track.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Play/Pause") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync { block() }

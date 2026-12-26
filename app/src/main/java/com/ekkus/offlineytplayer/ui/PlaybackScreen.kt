@@ -129,8 +129,6 @@ internal fun PortraitPlayerScreen(
     quality: String? = null,
     // What the Library stores of the video's subtitles now; null when it cannot say.
     librarySubtitles: List<LocalSubtitleTrack>? = null,
-    // How long a reload may take before the screen says it is switching; tests shorten it.
-    switchingHintDelayMs: Long = SwitchingHintDelayMs,
     onBack: () -> Unit,
 ) {
     val validated = remember(asset, librarySubtitles) {
@@ -201,6 +199,8 @@ internal fun PortraitPlayerScreen(
     var started by rememberSaveable(asset) { mutableStateOf(false) }
     var playbackEnded by remember(asset) { mutableStateOf(false) }
 
+    // True while a merged item is held paused for its language; a tap then would be undone.
+    var awaitingSelection by remember(asset) { mutableStateOf(false) }
     // The effect below owns the player, so it supplies what the Audio control does.
     val languageChange = remember(asset) { AudioLanguageChange() }
     DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.storedAudio, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
@@ -226,7 +226,7 @@ internal fun PortraitPlayerScreen(
         var lastSavedPositionMs = configuredStartPositionMs
         // A merged item is held paused until the wanted language is the selected track:
         // left to itself Media3 may start with another one.
-        var awaitingSelection = false
+        awaitingSelection = false
         var playAfterSelection = false
 
         fun persistPlaybackPosition(finalTransition: Boolean) {
@@ -287,9 +287,10 @@ internal fun PortraitPlayerScreen(
         /** Today's way of changing language, and the way out of a merged source that failed. */
         fun reload(player: MediaController, change: AudioSwitch.Reload) {
             awaitingSelection = false
-            switchingAudio = true
             player.clearAudioOverrides()
             player.reload(change)
+            // After the player has been told, so that its old ready state cannot clear this.
+            switchingAudio = true
         }
 
         fun reloadSelected(player: MediaController, positionMs: Long, play: Boolean) {
@@ -433,15 +434,9 @@ internal fun PortraitPlayerScreen(
     }
 
     // Only a switch that takes noticeably long says so; the last frame stays up meanwhile.
-    var switchingIsSlow by remember(asset) { mutableStateOf(false) }
-    LaunchedEffect(switchingAudio) {
-        switchingIsSlow = false
-        if (switchingAudio) {
-            delay(switchingHintDelayMs)
-            switchingIsSlow = true
-        }
-    }
+    val showSwitchingHint = rememberLastingLongerThan(switchingAudio, SwitchingHintDelayMs)
 
+    val controlsReady = controller != null && !awaitingSelection
     val largeText = isLargeText()
     val largestText = isLargestText()
     val mediaBytes = remember(validated) { PlayerSeekPolicy.mediaBytesOnDevice(validated) }
@@ -502,11 +497,11 @@ internal fun PortraitPlayerScreen(
         FullscreenPlayerLayout(
             title = displayedTitle,
             controlsVisible = controlsVisible,
-            controllerReady = controller != null,
+            controllerReady = controlsReady,
             isPlaying = isPlaying,
             seekValue = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
             seekRangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
-            seekEnabled = controller != null && seekable,
+            seekEnabled = controlsReady && seekable,
             spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
             positionLabel = PlayerSeekPolicy.formatClock(shownPositionMs),
             remainingLabel = PlayerSeekPolicy.remainingLabel(shownPositionMs, displayedDurationMs),
@@ -519,7 +514,7 @@ internal fun PortraitPlayerScreen(
             onSeekFinished = { onSeekFinished(); controlsInteraction++ },
             video = { modifier ->
                 videoSurface(controller, modifier)
-                if (switchingAudio && switchingIsSlow) SwitchingAudioHint()
+                if (showSwitchingHint) SwitchingAudioHint()
             },
         )
     } else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -542,7 +537,7 @@ internal fun PortraitPlayerScreen(
             ) {
                 PlayerRoundButton(painterResource(R.drawable.ic_arrow_back), "Back", onBack)
                 // The approved largest-text layout drops the state to make room.
-                if (largestText) Spacer(Modifier.weight(1f)) else PlayerState(controller != null, Modifier.weight(1f))
+                if (largestText) Spacer(Modifier.weight(1f)) else PlayerState(controlsReady, Modifier.weight(1f))
                 if (validated.audioOnly) {
                     Spacer(Modifier.size(MidnightTransit.MinimumTouchTarget))
                 } else {
@@ -567,7 +562,7 @@ internal fun PortraitPlayerScreen(
                     // Behind the player view, which then draws only the subtitles.
                     if (validated.audioOnly) AudioOnlyPanel(artworkPath, Modifier.fillMaxSize())
                     videoSurface(controller, Modifier.fillMaxSize())
-                    if (switchingAudio && switchingIsSlow) SwitchingAudioHint(Modifier.align(Alignment.TopCenter))
+                    if (showSwitchingHint) SwitchingAudioHint(Modifier.align(Alignment.TopCenter))
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(start = side, end = side, top = when { largestText -> 6.dp; largeText -> 14.dp; else -> 28.dp }),
@@ -606,7 +601,7 @@ internal fun PortraitPlayerScreen(
                         PlayerSeekSlider(
                             value = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
                             rangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
-                            enabled = controller != null && seekable,
+                            enabled = controlsReady && seekable,
                             spokenProgress = PlayerSeekPolicy.spokenProgress(shownPositionMs, displayedDurationMs),
                             colors = SliderDefaults.colors(
                                 thumbColor = seekColor,
@@ -641,9 +636,9 @@ internal fun PortraitPlayerScreen(
                 val playPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() }; Unit }
                 val seekForward = { controller?.seekForward(); Unit }
                 if (largeText) {
-                    ProgramCompactTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controller != null)
+                    ProgramCompactTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
                 } else {
-                    ProgramTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controller != null)
+                    ProgramTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
                 }
             }
             val choices = listOf(
@@ -651,7 +646,7 @@ internal fun PortraitPlayerScreen(
                     label = "Speed",
                     value = speedText,
                     description = "Speed $speedText",
-                    enabled = controller != null,
+                    enabled = controlsReady,
                     weight = 0.8f,
                     onClick = { val speed = DisplayFormat.nextSpeed(settings.playbackSpeed); controller?.setPlaybackSpeed(speed); onUpdateSettings { playbackSpeed = speed } },
                 ),
@@ -659,7 +654,7 @@ internal fun PortraitPlayerScreen(
                     label = "Subtitles",
                     value = when { subtitleLabels.isEmpty() -> "None"; subtitleSelected -> subtitleLabels[selectedSubtitleIndex]; else -> "Off" },
                     description = subtitleLabel,
-                    enabled = controller != null && subtitleLabels.isNotEmpty(),
+                    enabled = controlsReady && subtitleLabels.isNotEmpty(),
                     onClick = {
                         val next = LocalPlaybackPolicy.nextSubtitleSelection(selectedSubtitleIndex, subtitleLabels.size)
                         selectedSubtitlePath = validated.subtitleTracks.getOrNull(next)?.path
@@ -670,7 +665,7 @@ internal fun PortraitPlayerScreen(
                     label = "Audio",
                     value = audioLabels.getOrNull(shownAudioIndex) ?: "Default",
                     description = audioLabel,
-                    enabled = controller != null && audioLabels.size > 1,
+                    enabled = controlsReady && audioLabels.size > 1,
                     weight = 1.2f,
                     onClick = {
                         if (hasLanguages) {
@@ -932,7 +927,21 @@ private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, se
 }
 private class AudioLanguageChange(var value: (() -> Unit)? = null)
 
-private const val SwitchingHintDelayMs = 300L
+internal const val SwitchingHintDelayMs = 300L
+
+/** True once [condition] has held for [delayMs], and until it stops holding. */
+@Composable
+internal fun rememberLastingLongerThan(condition: Boolean, delayMs: Long): Boolean {
+    var lasted by remember { mutableStateOf(false) }
+    LaunchedEffect(condition) {
+        lasted = false
+        if (condition) {
+            delay(delayMs)
+            lasted = true
+        }
+    }
+    return condition && lasted
+}
 
 private fun hasContent(path: String): Boolean = java.io.File(path).let { it.isFile && it.canRead() && it.length() > 0L }
 
