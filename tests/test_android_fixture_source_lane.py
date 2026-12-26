@@ -15,16 +15,20 @@ DRIVER = REPO / "scripts/run_fixture_source_android_test.sh"
 GUARD_CHECK = REPO / "scripts/assert_release_guard_rejects_fixture_libraries.sh"
 CHECKER = REPO / "scripts/assert_android_smoke_execution.py"
 GRADLE = REPO / "app/build.gradle.kts"
-TEST_SOURCE = (
-    REPO / "app/src/androidTest/java/com/ekkus/offlineytplayer/ui"
-    / "LibraryAddAudioLanguageFixtureSourceInstrumentedTest.kt"
-)
-TEST_CLASS = "com.ekkus.offlineytplayer.ui.LibraryAddAudioLanguageFixtureSourceInstrumentedTest"
+TEST_SOURCES = REPO / "app/src/androidTest/java/com/ekkus/offlineytplayer/ui"
+UI = "com.ekkus.offlineytplayer.ui"
+# The lane's classes, in the order it runs them, with their method counts.
+CLASSES = {
+    "LibraryAddAudioLanguageFixtureSourceInstrumentedTest": 4,
+    "LibraryAddSubtitlesFixtureSourceInstrumentedTest": 2,
+    "AddRefusedLinkFixtureSourceInstrumentedTest": 3,
+}
 GUARD_TASK = "verifyReleaseRustLibrariesHaveNoFixtureSources"
 
 
-def test_methods() -> list[str]:
-    return re.findall(r"@Test\s+fun (\w+)\(", TEST_SOURCE.read_text(encoding="utf-8"))
+def test_methods(name: str) -> list[str]:
+    source = (TEST_SOURCES / f"{name}.kt").read_text(encoding="utf-8")
+    return re.findall(r"@Test\s+fun (\w+)\(", source)
 
 
 def run_script(script: Path, gradlew: str, runner: str = ""):
@@ -43,66 +47,86 @@ def run_script(script: Path, gradlew: str, runner: str = ""):
         )
 
 
-def fake_runner(outcomes: dict[str, str], exit_code: int = 0) -> str:
+def fake_runner(outcomes: dict[str, dict[str, str]], failing: str | None = None) -> str:
     return f"""
 import pathlib, sys
 import xml.etree.ElementTree as ET
-assert sys.argv[1:] == ['--class', {TEST_CLASS!r}], sys.argv
+assert len(sys.argv) == 3 and sys.argv[1] == '--class', sys.argv
+test_class = sys.argv[2]
+name = test_class.removeprefix({UI + "."!r})
+with pathlib.Path('class-calls.log').open('a') as out:
+    out.write(name + '\\n')
 suite = ET.Element('testsuite')
-for method, outcome in {outcomes!r}.items():
-    case = ET.SubElement(suite, 'testcase', classname={TEST_CLASS!r}, name=method)
+for method, outcome in {outcomes!r}[name].items():
+    case = ET.SubElement(suite, 'testcase', classname=test_class, name=method)
     if outcome != 'passed':
         ET.SubElement(case, outcome)
 root = pathlib.Path('app/build/outputs/androidTest-results/connected')
 root.mkdir(parents=True, exist_ok=True)
+assert not list(root.iterdir()), 'the previous class left its report behind'
 ET.ElementTree(suite).write(root / 'TEST-mock.xml', encoding='unicode')
-sys.exit({exit_code})
+sys.exit(1 if name == {failing!r} else 0)
 """
 
 
 class FixtureSourceDriverTests(unittest.TestCase):
     def setUp(self):
-        self.passing = {method: "passed" for method in test_methods()}
-        self.assertEqual(4, len(self.passing))
+        self.passing = {name: {method: "passed" for method in test_methods(name)} for name in CLASSES}
+        self.assertEqual(CLASSES, {name: len(methods) for name, methods in self.passing.items()})
 
-    def run_driver(self, outcomes, exit_code=0):
-        return run_script(DRIVER, "exit 0\n", fake_runner(outcomes, exit_code))
+    def run_driver(self, outcomes, failing=None):
+        return run_script(DRIVER, "exit 0\n", fake_runner(outcomes, failing))
 
-    def test_the_driver_requires_exactly_the_methods_of_the_class(self):
-        named = re.findall(r'--required-test "\$test_class#(\w+)"', DRIVER.read_text())
-        self.assertEqual(sorted(test_methods()), sorted(named))
+    def with_methods(self, name, methods):
+        return self.passing | {name: methods}
+
+    def test_the_driver_requires_exactly_the_methods_of_each_class(self):
+        text = DRIVER.read_text()
+        for name in CLASSES:
+            with self.subTest(name):
+                named = re.search(rf'{name}\) methods="([^"]*)"', text).group(1).split()
+                self.assertEqual(sorted(test_methods(name)), sorted(named))
 
     def test_all_methods_passing_passes(self):
         result = self.run_driver(self.passing)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn(f"{TEST_CLASS} passed=4 skipped=0 failed=0 missing=0", result.stdout)
+        for name, count in CLASSES.items():
+            self.assertIn(f"{UI}.{name} passed={count} skipped=0 failed=0 missing=0", result.stdout)
 
-    def test_a_default_core_where_every_method_skips_fails(self):
-        result = self.run_driver({method: "skipped" for method in self.passing})
+    def test_a_default_core_where_every_method_skips_fails_and_every_class_still_runs(self):
+        result = self.run_driver(
+            {name: {method: "skipped" for method in methods} for name, methods in self.passing.items()}
+        )
         self.assertNotEqual(0, result.returncode)
-        self.assertIn(f"{TEST_CLASS} passed=0 skipped=4 failed=0 missing=0", result.stdout)
+        for name, count in CLASSES.items():
+            self.assertIn(f"{UI}.{name} passed=0 skipped={count} failed=0 missing=0", result.stdout)
 
     def test_any_one_skipped_method_fails(self):
-        for method in self.passing:
-            with self.subTest(method=method):
-                result = self.run_driver(self.passing | {method: "skipped"})
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(f"ANDROID_SMOKE_NOT_PASSED {TEST_CLASS}#{method}", result.stdout)
+        for name, methods in self.passing.items():
+            for method in methods:
+                with self.subTest(method=method):
+                    result = self.run_driver(self.with_methods(name, methods | {method: "skipped"}))
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(f"ANDROID_SMOKE_NOT_PASSED {UI}.{name}#{method}", result.stdout)
 
     def test_a_missing_method_fails(self):
-        outcomes = dict(list(self.passing.items())[1:])
-        result = self.run_driver(outcomes)
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn("passed=3 skipped=0 failed=0 missing=1", result.stdout)
+        for name, methods in self.passing.items():
+            with self.subTest(name):
+                result = self.run_driver(self.with_methods(name, dict(list(methods.items())[1:])))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"passed={len(methods) - 1} skipped=0 failed=0 missing=1", result.stdout)
 
     def test_a_new_method_that_skips_fails(self):
-        result = self.run_driver(self.passing | {"aNewMethod": "skipped"})
-        self.assertNotEqual(0, result.returncode)
-        self.assertIn(f"ANDROID_SMOKE_NOT_PASSED {TEST_CLASS}#aNewMethod", result.stdout)
+        for name, methods in self.passing.items():
+            with self.subTest(name):
+                result = self.run_driver(self.with_methods(name, methods | {"aNewMethod": "skipped"}))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"ANDROID_SMOKE_NOT_PASSED {UI}.{name}#aNewMethod", result.stdout)
 
     def test_a_failed_instrumentation_run_fails_even_if_the_named_methods_passed(self):
-        result = self.run_driver(self.passing, exit_code=1)
-        self.assertNotEqual(0, result.returncode)
+        for name in CLASSES:
+            with self.subTest(name):
+                self.assertNotEqual(0, self.run_driver(self.passing, failing=name).returncode)
 
 
 class ReleaseGuardCheckTests(unittest.TestCase):

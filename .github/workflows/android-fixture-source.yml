@@ -24,7 +24,7 @@ env:
 
 jobs:
   api29-fixture-source:
-    name: API 29 fixture-source audio languages
+    name: API 29 fixture-source classes
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -82,7 +82,7 @@ jobs:
           else
             echo "KVM device unavailable; emulator TCG fallback explicitly permitted"
           fi
-      - name: Run the fixture-source class
+      - name: Run the fixture-source classes
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29

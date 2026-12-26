@@ -10,6 +10,10 @@
 # report proving at least one executed, non-skipped test. A class that could
 # pass that way without its main test also names the methods that must pass.
 #
+# AudioSwitchTimingInstrumentedTest is deliberately not in the list: its timing thresholds fail when
+# the host is busy, so it is a local and phone measurement
+# (tests/test_android_instrumentation_coverage.py records the exclusion).
+#
 # Every class runs even after a failure so one CI run reports all failing
 # classes; the script exits non-zero if any class failed or did not execute.
 #
@@ -57,7 +61,28 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.PlayerAudioLanguageInstrumentedTest \
     com.ekkus.offlineytplayer.ui.DubLengthInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryResumePositionInstrumentedTest \
-    com.ekkus.offlineytplayer.ui.LibraryDamagedDatabaseRecoveryInstrumentedTest
+    com.ekkus.offlineytplayer.ui.LibraryDamagedDatabaseRecoveryInstrumentedTest \
+    com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGatewayInstrumentedTest \
+    com.ekkus.offlineytplayer.downloads.DownloadConnectivityInstrumentationTest \
+    com.ekkus.offlineytplayer.downloads.DownloadForegroundStopRaceInstrumentedTest \
+    com.ekkus.offlineytplayer.downloads.DownloadRebootReceiverInstrumentedTest \
+    com.ekkus.offlineytplayer.downloads.DownloadSchedulerExtrasInstrumentedTest \
+    com.ekkus.offlineytplayer.NetworkCapabilitySmokeTest \
+    com.ekkus.offlineytplayer.playback.PlaybackServiceMediaButtonStartInstrumentedTest \
+    com.ekkus.offlineytplayer.settings.AppSettingsStoreInstrumentedTest \
+    com.ekkus.offlineytplayer.settings.SettingsPagesRuntimeInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.AddKeyboardInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.AddPasteComposeTest \
+    com.ekkus.offlineytplayer.ui.AddThumbnailInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.AudioLanguageSummaryRowInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.CollectionScreensInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DownloadsBadgeInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DownloadsDetailsMessageInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DownloadsQueuedRowInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DownloadsRemoveInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.DownloadsThumbnailInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibraryDetailsNoticeInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.LibraryFeaturedLineInstrumentedTest
 do
     class_name=${base_class##*.}
     report_dir="app/build/reports/androidSmokeLogs/base-${class_name}-results"
@@ -76,7 +101,15 @@ do
 
     # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
     rm -rf app/build/outputs/androidTest-results/connected "$report_dir"
-    if ! python3 scripts/run_instrumentation_class.py --class "$base_class" "$@" > "$log" 2>&1
+    status=0
+    python3 scripts/run_instrumentation_class.py --class "$base_class" "$@" > "$log" 2>&1 || status=$?
+    # This class turns a device setting on, which outlives the uninstall and would put the
+    # on-screen keyboard up in later classes and lanes.
+    if [ "$class_name" = AddKeyboardInstrumentedTest ]; then
+        "${ADB:-adb}" shell settings delete secure show_ime_with_hard_keyboard > /dev/null 2>&1 \
+            || echo "ANDROID_BASE_SMOKE_SETTING_NOT_RESTORED show_ime_with_hard_keyboard"
+    fi
+    if [ "$status" -ne 0 ]
     then
         echo "ANDROID_BASE_SMOKE_FAILED $base_class"
         tail -n 80 "$log" || true

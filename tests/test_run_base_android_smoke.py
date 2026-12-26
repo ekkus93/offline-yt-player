@@ -1,5 +1,6 @@
 """Exercise the base Android smoke driver without an emulator or Gradle download."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -111,9 +112,13 @@ class BaseSmokeDriverTests(unittest.TestCase):
                 .replace("__MALFORMED__", str(malformed)),
                 encoding="utf-8",
             )
+            # Never the real adb: a connected device's settings must not be touched.
+            (root / "adb").write_text('#!/bin/sh\necho "$@" >> adb-calls.log\n')
+            (root / "adb").chmod(0o755)
             result = subprocess.run(
                 ["sh", "scripts/run_base_android_smoke.sh"],
                 cwd=root,
+                env=os.environ | {"ADB": str(root / "adb")},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -121,32 +126,40 @@ class BaseSmokeDriverTests(unittest.TestCase):
             calls = (root / "gradle-calls.log").read_text().splitlines()
             self.assertEqual(["build"], (root / "build-calls.log").read_text().splitlines())
             kept = list((root / "app/build/reports/androidSmokeLogs").rglob("TEST-mock.xml"))
+            adb_log = root / "adb-calls.log"
+            self.adb_calls = adb_log.read_text().splitlines() if adb_log.exists() else []
             return result, calls, kept
 
     def test_every_base_class_runs_in_its_own_invocation_and_keeps_evidence(self):
         result, calls, kept = self.run_driver()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(driver_classes(), calls)
-        self.assertEqual(30, len(set(calls)))
+        self.assertEqual(51, len(set(calls)))
         self.assertIn("com.ekkus.offlineytplayer.playback.PlaybackSessionBehaviorInstrumentedTest", calls)
-        self.assertEqual(30, len(kept))
+        self.assertEqual(51, len(kept))
         self.assertIn("ANDROID_BASE_SMOKE_OK", result.stdout)
+
+    def test_the_keyboard_setting_is_removed_once_even_when_its_class_fails(self):
+        for failing in ("NONE", "AddKeyboardInstrumentedTest"):
+            with self.subTest(failing=failing):
+                self.run_driver(failing=failing)
+                self.assertEqual(["shell settings delete secure show_ime_with_hard_keyboard"], self.adb_calls)
 
     def test_a_failing_class_does_not_stop_later_classes_but_fails_the_run(self):
         result, calls, _ = self.run_driver(failing="Rmd1501AndroidRuntimeFixtureInstrumentedTest")
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual(30, len(calls), "later classes must still run after a failure")
+        self.assertEqual(51, len(calls), "later classes must still run after a failure")
         self.assertIn("ANDROID_BASE_SMOKE_FAILURES Rmd1501AndroidRuntimeFixtureInstrumentedTest", result.stdout)
 
     def test_a_class_that_executes_no_tests_fails_the_run(self):
         result, calls, _ = self.run_driver(no_xml="ProductionRedactionBehaviorTest")
         self.assertNotEqual(0, result.returncode)
-        self.assertEqual(30, len(calls))
+        self.assertEqual(51, len(calls))
         self.assertIn("ANDROID_BASE_SMOKE_NOT_EXECUTED com.ekkus.offlineytplayer.ui.ProductionRedactionBehaviorTest", result.stdout)
 
     def assert_split_av_fails(self, result, calls):
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(30, len(calls))
+        self.assertEqual(51, len(calls))
         self.assertIn("Rmd1502SplitAvOfflineInstrumentedTest", result.stdout.split("ANDROID_BASE_SMOKE_FAILURES")[1])
         self.assertNotIn("ANDROID_BASE_SMOKE_OK", result.stdout)
 
