@@ -46,6 +46,14 @@ class PlayerSeekPolicyTest {
     }
 
     @Test
+    fun theShownPositionNeverPassesTheLength() {
+        assertEquals(20_000L, PlayerSeekPolicy.shownPositionMs(24_100, 20_000))
+        assertEquals(12_000L, PlayerSeekPolicy.shownPositionMs(12_000, 20_000))
+        assertEquals(24_100L, PlayerSeekPolicy.shownPositionMs(24_100, null))
+        assertEquals(0L, PlayerSeekPolicy.shownPositionMs(-5, 20_000))
+    }
+
+    @Test
     fun spokenProgressIsReadable() {
         assertEquals(
             "7 minutes 12 seconds of 42 minutes 10 seconds",

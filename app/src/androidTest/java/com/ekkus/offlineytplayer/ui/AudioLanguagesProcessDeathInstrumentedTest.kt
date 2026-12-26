@@ -21,6 +21,7 @@ import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
+import com.ekkus.offlineytplayer.playback.playingAudioPath
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
@@ -309,7 +310,7 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
         val path = File(context.filesDir, "items/$Item/$file").canonicalPath
         await("$file at $sampleRate Hz") {
             servicePlayer != null && player {
-                val playing = currentMediaItem?.let(LocalPlaybackPolicy::splitAudioPathFrom)
+                val playing = playingAudioPath()
                 playbackState == Player.STATE_READY && playing != null && File(playing).canonicalPath == path &&
                     audioFormat?.sampleRate == sampleRate
             }

@@ -139,7 +139,7 @@ class AudioLanguagePolicyTest {
     }
 
     @Test
-    fun switchingReloadsAtTheSamePositionAndPlayState() {
+    fun switchingToAFileThatIsNotLoadedReloadsAtTheSamePositionAndPlayState() {
         val asset = asset(english)
 
         val paused = AudioLanguagePolicy.switchTo(asset, Original, extra("en.4"), 41_500, playWhenReady = false)
@@ -158,6 +158,39 @@ class AudioLanguagePolicyTest {
 
         assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, extra("en.4"), extra("en.4"), 10, true))
         assertEquals(AudioSwitch.Keep, AudioLanguagePolicy.switchTo(asset, Original, extra("gone"), 10, true))
+    }
+
+    @Test
+    fun aLoadedLanguageIsSelectedWithoutReloading() {
+        val asset = asset(english, spanish)
+        val loaded = listOf(Original, extra("en.4"))
+
+        assertEquals(
+            AudioSwitch.Select(extra("en.4")),
+            AudioLanguagePolicy.switchTo(asset, Original, extra("en.4"), 41_500, playWhenReady = true, loaded = loaded),
+        )
+        assertEquals(
+            AudioSwitch.Keep,
+            AudioLanguagePolicy.switchTo(asset, extra("en.4"), extra("en.4"), 10, true, loaded = loaded),
+        )
+        // A language whose file was left out of the merged source still needs a reload.
+        assertEquals(
+            AudioSwitch.Reload(extra("es.3"), asset.copy(audioPath = spanish.path, startPositionMs = 10), play = false),
+            AudioLanguagePolicy.switchTo(asset, extra("en.4"), extra("es.3"), 10, false, loaded = loaded),
+        )
+    }
+
+    @Test
+    fun upToEightAudioFilesAreLoadedTogether() {
+        fun extras(count: Int) = Array(count) { LocalExtraAudioTrack("x.$it", "/lib/a/x$it.m4a", "en") }
+
+        assertEquals(2, AudioLanguagePolicy.loadedTogether(entries(asset(english))).size)
+        assertEquals(8, AudioLanguagePolicy.loadedTogether(entries(asset(*extras(7)))).size)
+        assertEquals(emptyList<AudioLanguageEntry>(), AudioLanguagePolicy.loadedTogether(entries(asset(*extras(8)))))
+        // One file needs no merging, and two entries cannot share a file.
+        assertEquals(emptyList<AudioLanguageEntry>(), AudioLanguagePolicy.loadedTogether(entries(asset())))
+        val twin = LocalExtraAudioTrack("es.9", english.path, "es")
+        assertEquals(emptyList<AudioLanguageEntry>(), AudioLanguagePolicy.loadedTogether(entries(asset(english, twin))))
     }
 
     @Test

@@ -139,6 +139,13 @@ internal object LocalPlaybackPolicy {
      */
     private const val SplitAudioMediaIdPrefix = "offline-yt-player/split-audio/"
 
+    /**
+     * The same transport for a video whose audio files are all loaded together: every path,
+     * original first. With no video the original is also the item's own file.
+     */
+    private const val MergedAudioMediaIdPrefix = "offline-yt-player/merged-audio/"
+    private const val MergedAudioOnlyMediaIdPrefix = "offline-yt-player/merged-audio-only/"
+
     /** Strip credential-bearing provider metadata before playback UI or MediaSession exposes it. */
     private fun displayTrackLabel(label: String): String =
         SourceMetadataPolicy.qualityLabel(SourceMetadataPolicy.diagnostic(label))
@@ -157,6 +164,69 @@ internal object LocalPlaybackPolicy {
             builder.setMediaId(SplitAudioMediaIdPrefix + Uri.encode(path))
         }
         return builder.build()
+    }
+
+    /**
+     * One media item that loads every file in [audioPaths] (original first) beside the video,
+     * so that changing language is a track selection.
+     */
+    fun mergedMediaItemFor(asset: LocalPlaybackAsset, audioPaths: List<String>): MediaItem {
+        require(audioPaths.size > 1) { "merging needs more than one audio file" }
+        audioPaths.forEach(::validateAudioPath)
+        require(audioPaths.distinct().size == audioPaths.size) { "audio files must be distinct" }
+        val primary = if (asset.audioOnly) asset.copy(videoPath = audioPaths.first()) else asset.copy(audioPath = null)
+        val prefix = if (asset.audioOnly) MergedAudioOnlyMediaIdPrefix else MergedAudioMediaIdPrefix
+        return mediaItemFor(primary).buildUpon()
+            .setMediaId(prefix + audioPaths.joinToString("/", transform = Uri::encode))
+            .build()
+    }
+
+    /** The audio files the player has to load beside the item's own file. */
+    fun mergedSourcePathsFrom(item: MediaItem): List<String> {
+        val (paths, audioOnly) = mergedAudioFrom(item) ?: return listOfNotNull(splitAudioPathFrom(item))
+        return if (audioOnly) paths.drop(1) else paths
+    }
+
+    /** True when [item] loads several audio files and the language is a track selection. */
+    fun isMergedAudio(item: MediaItem): Boolean = mergedAudioFrom(item) != null
+
+    /** Every audio file a merged item loads, original first; empty for any other item. */
+    fun mergedAudioPaths(item: MediaItem): List<String> = mergedAudioFrom(item)?.first.orEmpty()
+
+    /**
+     * Which file each audio track of the merged item is. Media3 names a merged source's track
+     * groups "child:id", and a controller adds "n-" in front. Null when the groups do not
+     * match the files one for one, so that the caller can fall back.
+     */
+    fun mergedGroupOrder(item: MediaItem, audioGroupIds: List<String>): List<Int>? {
+        val (paths, audioOnly) = mergedAudioFrom(item) ?: return null
+        val firstAudioChild = if (audioOnly) 0 else 1
+        val files = audioGroupIds.map { id ->
+            id.substringAfter('-').substringBefore(':').toIntOrNull()?.minus(firstAudioChild) ?: return null
+        }
+        if (files.sorted() != paths.indices.toList()) return null
+        return paths.indices.map(files::indexOf)
+    }
+
+    /** The audio file being played, given the id of the selected audio group. */
+    fun playingAudioPath(item: MediaItem, selectedAudioGroupId: String?): String? {
+        val (paths, audioOnly) = mergedAudioFrom(item) ?: return splitAudioPathFrom(item)
+        val child = selectedAudioGroupId?.substringAfter('-')?.substringBefore(':')?.toIntOrNull() ?: return null
+        return paths.getOrNull(if (audioOnly) child else child - 1)
+    }
+
+    private fun mergedAudioFrom(item: MediaItem): Pair<List<String>, Boolean>? {
+        val audioOnly = item.mediaId.startsWith(MergedAudioOnlyMediaIdPrefix)
+        val prefix = when {
+            audioOnly -> MergedAudioOnlyMediaIdPrefix
+            item.mediaId.startsWith(MergedAudioMediaIdPrefix) -> MergedAudioMediaIdPrefix
+            else -> return null
+        }
+        val paths = item.mediaId.removePrefix(prefix).split("/").map(Uri::decode)
+        require(paths.size > 1 && paths.all { it.isNotBlank() && !looksRemote(it) }) {
+            "invalid local audio paths in MediaSession item"
+        }
+        return paths to audioOnly
     }
 
     fun mediaItemFor(path: String): MediaItem {

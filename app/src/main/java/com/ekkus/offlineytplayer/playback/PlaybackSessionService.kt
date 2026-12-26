@@ -124,9 +124,10 @@ private class SplitAudioMediaSourceFactory(
 ) : MediaSource.Factory {
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val videoSource = delegate.createMediaSource(mediaItem)
-        val audioPath = LocalPlaybackPolicy.splitAudioPathFrom(mediaItem) ?: return videoSource
-        val audioSource = delegate.createMediaSource(LocalPlaybackPolicy.mediaItemFor(audioPath))
-        return MergingMediaSource(videoSource, audioSource)
+        val audioPaths = LocalPlaybackPolicy.mergedSourcePathsFrom(mediaItem)
+        if (audioPaths.isEmpty()) return videoSource
+        val audioSources = audioPaths.map { delegate.createMediaSource(LocalPlaybackPolicy.mediaItemFor(it)) }
+        return MergingMediaSource(videoSource, *audioSources.toTypedArray())
     }
 
     override fun getSupportedTypes(): IntArray = delegate.getSupportedTypes()

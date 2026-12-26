@@ -4,7 +4,7 @@ import android.content.ComponentName
 import android.os.SystemClock
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
@@ -18,8 +18,8 @@ import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
-import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.playingAudioPath
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
@@ -36,15 +36,15 @@ import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 
 /**
- * CURRENT behavior when a separate audio file is shorter than, equal to or longer than the 20 s
- * video (ADR 0008, review item FIX-54). These tests record what the Player does today; they are
- * not a statement that it is right. The video's last frame is at 19.9 s.
+ * A separate audio file shorter than, equal to or longer than the 20 s video (ADR 0008, FIX-54):
+ * a longer one plays on over the last picture, a shorter one goes silent, and the Player never
+ * shows a position past the video's length. The video's last frame is at 19.9 s.
  *
  * "Original" means the file under test is the video's original audio; "switched" means it is an
  * extra language chosen with the Audio control.
  */
 @RunWith(AndroidJUnit4::class)
-class DubLengthCurrentBehaviorInstrumentedTest {
+class DubLengthInstrumentedTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val fixtures = mutableListOf<File>()
@@ -74,26 +74,26 @@ class DubLengthCurrentBehaviorInstrumentedTest {
     val compose = createComposeRule()
 
     @Test
-    fun currentBehaviorShorterOriginalAudioLetsTheVideoRunToItsOwnEnd() = endsWithTheVideo(Short16s, switched = false)
+    fun shorterOriginalAudioLetsTheVideoRunToItsOwnEnd() = endsWithTheVideo(Short16s, switched = false)
 
     @Test
-    fun currentBehaviorShorterSwitchedAudioLetsTheVideoRunToItsOwnEnd() = endsWithTheVideo(Short16s, switched = true)
+    fun shorterSwitchedAudioLetsTheVideoRunToItsOwnEnd() = endsWithTheVideo(Short16s, switched = true)
 
     @Test
-    fun currentBehaviorEqualOriginalAudioEndsWithTheVideo() = endsWithTheVideo(Equal20sOriginal, switched = false)
+    fun equalOriginalAudioEndsWithTheVideo() = endsWithTheVideo(Equal20sOriginal, switched = false)
 
     @Test
-    fun currentBehaviorEqualSwitchedAudioEndsWithTheVideo() = endsWithTheVideo(Equal20s, switched = true)
+    fun equalSwitchedAudioEndsWithTheVideo() = endsWithTheVideo(Equal20s, switched = true)
 
     @Test
-    fun currentBehaviorLongerOriginalAudioHoldsTheLastFrameUntilTheAudioEnds() = holdsTheLastFrame(switched = false)
+    fun longerOriginalAudioHoldsTheLastFrameUntilTheAudioEnds() = holdsTheLastFrame(switched = false)
 
     @Test
-    fun currentBehaviorLongerSwitchedAudioHoldsTheLastFrameUntilTheAudioEnds() = holdsTheLastFrame(switched = true)
+    fun longerSwitchedAudioHoldsTheLastFrameUntilTheAudioEnds() = holdsTheLastFrame(switched = true)
 
     /** Audio past the video's end plays on; changing to a 20 s track there ends playback. */
     @Test
-    fun currentBehaviorSwitchingWhileALongerDubPlaysPastTheVideoEndEndsPlayback() {
+    fun switchingWhileALongerDubPlaysPastTheVideoEndEndsPlayback() {
         open(Long24s, switched = true)
         seek(19_000)
         setPlaying(true)
@@ -103,12 +103,15 @@ class DubLengthCurrentBehaviorInstrumentedTest {
         compose.onNodeWithContentDescription("Audio: English").assertIsDisplayed()
         await("ended on the original") { playbackState == Player.STATE_ENDED }
         assertNull(player { playerError })
-        assertNear(20_000, player { currentPosition })
+        // The player stops where it was, past the video's end; the screen still says 0:20.
+        assertTrue(player { currentPosition } in 20_000..24_100)
+        awaitShownPosition("0:20")
+        assertShownDuration()
     }
 
     /** Changing to a dub at a time it has no sound for leaves the picture playing silently. */
     @Test
-    fun currentBehaviorSwitchingPastAShorterDubsEndPlaysTheRestOfTheVideo() {
+    fun switchingPastAShorterDubsEndPlaysTheRestOfTheVideo() {
         open(Short16s, switched = true)
         compose.onNodeWithContentDescription("Audio: French").performClick()
         awaitRate(OriginalRate)
@@ -118,7 +121,7 @@ class DubLengthCurrentBehaviorInstrumentedTest {
         compose.onNodeWithContentDescription("Audio: English").performClick()
         compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
         await("short dub ready at 18 s") {
-            currentAudioPath()?.endsWith(Short16s.file) == true && playbackState == Player.STATE_READY &&
+            playingAudioPath()?.endsWith(Short16s.file) == true && playbackState == Player.STATE_READY &&
                 currentPosition == 18_000L
         }
         setPlaying(true)
@@ -172,8 +175,16 @@ class DubLengthCurrentBehaviorInstrumentedTest {
         await("ended with the audio") { playbackState == Player.STATE_ENDED }
         assertNear(24_100, player { currentPosition })
         assertEquals(19_900, lastFrameMs)
-        // Once ended, the screen shows a position beyond the length: 0:24 of 0:20.
-        awaitShownPosition("0:24")
+        // Ended with the audio, the readout still stops at the video's length.
+        awaitShownPosition("0:20")
+        SystemClock.sleep(700)
+        compose.onNodeWithContentDescription("Position 0:20").assertExists()
+        compose.onNodeWithContentDescription("Position 0:24").assertDoesNotExist()
+        assertEquals(
+            "0:20 of 0:20",
+            "20 seconds of 20 seconds",
+            compose.onNodeWithContentDescription("Seek").fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
         assertShownDuration()
         assertFinishedIsSaved()
 
@@ -203,8 +214,10 @@ class DubLengthCurrentBehaviorInstrumentedTest {
         assertEquals(20_000L, player { duration })
     }
 
+    /** The length label; at the end the position reads the same, so that node is left out. */
     private fun assertShownDuration() {
-        compose.onNodeWithText("0:20").assertIsDisplayed()
+        val positions = androidx.compose.ui.test.hasContentDescription("Position ", substring = true)
+        compose.onNode(androidx.compose.ui.test.hasText("0:20") and !positions).assertIsDisplayed()
     }
 
     private fun awaitShownPosition(clock: String) = compose.waitUntil(5_000) {
@@ -263,8 +276,6 @@ class DubLengthCurrentBehaviorInstrumentedTest {
 
     private fun awaitRate(rate: Int) =
         await("audio at $rate Hz") { playbackState == Player.STATE_READY && audioFormat?.sampleRate == rate }
-
-    private fun ExoPlayer.currentAudioPath() = currentMediaItem?.let(LocalPlaybackPolicy::splitAudioPathFrom)
 
     private fun seek(positionMs: Long) = onMain { requireNotNull(servicePlayer).seekTo(positionMs) }
 

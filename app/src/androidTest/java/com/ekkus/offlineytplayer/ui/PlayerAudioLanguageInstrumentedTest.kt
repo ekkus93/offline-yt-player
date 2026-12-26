@@ -15,12 +15,17 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.media3.common.C
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.media3.common.Timeline
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,6 +45,7 @@ import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.playingAudioPath
 import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
@@ -60,7 +66,8 @@ import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 
 /**
- * Switching between stored audio-language files in the Player (ADR 0008). The fixtures are silent
+ * Switching between stored audio-language files in the Player (ADR 0008): every good file is
+ * loaded together and a switch selects a track; reloading is the fallback. The fixtures are silent
  * files told apart by sample rate, so the decoder's input format proves which file is playing. The
  * video's only keyframes are at 0 and 10 s, so a seek that snapped to one would be seconds out.
  * Measurements are logged under [Tag].
@@ -155,14 +162,12 @@ class PlayerAudioLanguageInstrumentedTest {
             val clickedAt = SystemClock.elapsedRealtime()
             compose.onNodeWithContentDescription("Audio: $shown").performClick()
             compose.onNodeWithContentDescription("Audio: $to").assertIsDisplayed()
-            await("playing $to") { recorder.readyAt > 0 && recorder.frameAt > 0 && isPlaying }
-            val resumedAt = recorder.discontinuityTo
-            Log.i(
-                Tag,
-                "PLAYING switch to $to: before=$before reloadStart=$resumedAt diff=${resumedAt - before}ms " +
-                    "ready=${recorder.readyAt - clickedAt}ms firstFrame=${recorder.frameAt - clickedAt}ms shutterFrames=${shutter.visibleFrames}",
-            )
-            assertTrue("position moved from $before to $resumedAt", abs(resumedAt - before) < 750)
+            await("playing $to") { playingAudioPath() == pathOf(asset, to) && playbackState == Player.STATE_READY && isPlaying }
+            val now = player { currentPosition }
+            val elapsed = SystemClock.elapsedRealtime() - clickedAt
+            assertTrue("position went from $before to $now in $elapsed ms", now >= before && now - before <= elapsed * 3 / 2 + 100)
+            assertEquals("the item was loaded again", 0, recorder.reloads)
+            assertEquals("the video started over", 0, recorder.firstFrames)
             val after = player { currentPosition }
             await("advancing after $to") { currentPosition > after + 300 }
             assertEquals(1.5f, player { playbackParameters.speed }, 0.001f)
@@ -182,7 +187,8 @@ class PlayerAudioLanguageInstrumentedTest {
 
     @Test
     fun switchingWhilePausedStaysPausedAtTheSamePosition() {
-        show(asset(subtitles = true))
+        val asset = asset(subtitles = true)
+        show(asset)
         awaitLanguage(Original)
         compose.onNodeWithContentDescription("Play/Pause").performClick()
         await("paused") { !playWhenReady }
@@ -206,18 +212,15 @@ class PlayerAudioLanguageInstrumentedTest {
             compose.onNodeWithContentDescription("Audio: $shown").performClick()
             shown = to
             compose.onNodeWithContentDescription("Audio: $to").assertIsDisplayed()
-            await("ready in $to") { recorder.readyAt > 0 && recorder.frameAt > 0 }
+            await("ready in $to") { playingAudioPath() == pathOf(asset, to) && playbackState == Player.STATE_READY }
             SystemClock.sleep(500)
             val position = player { currentPosition }
-            Log.i(
-                Tag,
-                "PAUSED switch to $to at $from: position=$position diff=${position - from}ms frameShownMs=${frames.lastMs()} " +
-                    "ready=${recorder.readyAt - clickedAt}ms firstFrame=${recorder.frameAt - clickedAt}ms",
-            )
             assertEquals(from, position)
             assertTrue("switching must not start playback", !player { playWhenReady } && !player { isPlaying })
             assertTrue(player { C.TRACK_TYPE_TEXT in trackSelectionParameters.disabledTrackTypes })
             compose.onNodeWithContentDescription("Subtitles: Off").assertIsDisplayed()
+            assertEquals("the item was loaded again", 0, recorder.reloads)
+            assertEquals("the video started over", 0, recorder.firstFrames)
         }
     }
 
@@ -267,7 +270,12 @@ class PlayerAudioLanguageInstrumentedTest {
         compose.onNodeWithContentDescription("Audio: English").performClick()
         awaitLanguage(french)
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+        // The restored screen's controls wait for its player, which first checks the language files.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Audio: French") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Audio: French").performClick()
         awaitLanguage(german)
         compose.onNodeWithContentDescription("Audio: German").performClick()
         awaitLanguage(Original)
@@ -310,7 +318,7 @@ class PlayerAudioLanguageInstrumentedTest {
         await("at 15 s") { playbackState == Player.STATE_READY && currentPosition >= 15_000 }
         compose.onNodeWithContentDescription("Audio: English").performClick()
         await("reloaded past the dub's end") {
-            currentAudioPath() == short.path && playbackState == Player.STATE_READY && currentPosition >= 15_000
+            playingAudioPath() == short.path && playbackState == Player.STATE_READY && currentPosition >= 15_000
         }
         val started = SystemClock.elapsedRealtime()
         val from = player { currentPosition }
@@ -329,7 +337,7 @@ class PlayerAudioLanguageInstrumentedTest {
         await("at 17 s") { playbackState == Player.STATE_READY && currentPosition >= 17_000 }
         compose.onNodeWithContentDescription("Audio: English").performClick()
         await("long dub") {
-            currentAudioPath() == asset.storedAudio.extraTracks[0].path && playbackState == Player.STATE_READY && audioFormat?.sampleRate == 16_000
+            playingAudioPath() == asset.storedAudio.extraTracks[0].path && playbackState == Player.STATE_READY && audioFormat?.sampleRate == 16_000
         }
         val duration = player { duration }
         val started = SystemClock.elapsedRealtime()
@@ -340,29 +348,213 @@ class PlayerAudioLanguageInstrumentedTest {
     }
 
     @Test
-    fun aMissingLanguageFileFallsBackToTheOriginal() = assertFallsBack(
+    fun aMissingLanguageFileIsLeftOutAndTheVideoStillOpens() = assertLeftOut(
         LocalExtraAudioTrack("gone", File(context.cacheDir, "lang-gone.m4a").absolutePath, "es", "Spanish"),
     )
 
     @Test
-    fun anUnreadableLanguageFileFallsBackToTheOriginal() {
-        val corrupt = File(context.cacheDir, "lang-corrupt.m4a").apply { writeText("not audio") }
-        fixtures += corrupt
-        assertFallsBack(LocalExtraAudioTrack("bad", corrupt.absolutePath, "es", "Spanish"))
+    fun anEmptyLanguageFileIsLeftOutAndTheVideoStillOpens() {
+        val empty = File(context.cacheDir, "lang-empty.m4a").apply { writeText(""); fixtures += this }
+        assertLeftOut(LocalExtraAudioTrack("empty", empty.absolutePath, "es", "Spanish"))
     }
 
-    private fun assertFallsBack(broken: LocalExtraAudioTrack) {
-        show(asset(extras = listOf(broken)))
+    @Test
+    fun aLanguageFileThatIsNotAudioIsLeftOutAndTheVideoStillOpens() {
+        val corrupt = File(context.cacheDir, "lang-corrupt.m4a").apply { writeText("not audio"); fixtures += this }
+        assertLeftOut(LocalExtraAudioTrack("bad", corrupt.absolutePath, "es", "Spanish"))
+    }
+
+    /** The bad language is the remembered one, so the video has to open in the original. */
+    private fun assertLeftOut(broken: LocalExtraAudioTrack) {
+        val good = extra("fr", "lang_aac_32k_20s.m4a", "fr", "French")
+        val asset = asset(extras = listOf(broken, good))
+        show(asset, remembered = broken.trackId)
+        awaitLanguage(Original)
+        assertEquals(listOf(asset.audioPath, good.path), player { mergedPaths() })
+        await("playing") { isPlaying }
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
+        awaitLanguage(Track(good.path, 32_000, MimeTypes.AUDIO_AAC))
+        compose.onNodeWithContentDescription("Audio: French").performClick()
+        awaitLanguage(Original)
+        assertNull(player { playerError })
+        assertEquals(listOf("item-1" to AudioTrackKey.Extra("fr"), "item-1" to AudioTrackKey.Original), hooked.toList())
+    }
+
+    @Test
+    fun aVideoWhoseOnlyExtraFileIsBadPlaysWithTheControlDisabled() {
+        show(asset(extras = listOf(LocalExtraAudioTrack("gone", File(context.cacheDir, "lang-gone.m4a").absolutePath, "es", "Spanish"))))
+        awaitLanguage(Original)
+        await("playing") { isPlaying }
+        assertFalse(player { isMerged() })
+        compose.onNodeWithContentDescription("Audio: English").assertIsNotEnabled()
+    }
+
+    /** Its header reads as audio, so it is loaded; reading it fails only once it is selected. */
+    @Test
+    fun aLanguageFileCutShortFallsBackToTheOriginalWhenSelected() {
+        val whole = File(copy("lang_aac_44k_40s.m4a"))
+        val cut = File(context.cacheDir, "lang-cut.m4a").apply {
+            writeBytes(whole.readBytes().copyOf((whole.length() * 2 / 5).toInt()))
+            fixtures += this
+        }
+        val asset = asset(extras = listOf(LocalExtraAudioTrack("cut", cut.absolutePath, "es", "Spanish"), extra("de", "lang_opus_20s.webm", "de", "German")))
+        show(asset)
         awaitLanguage(Original)
         compose.onNodeWithContentDescription("Play/Pause").performClick()
         await("paused") { !playWhenReady }
-        onMain { requireNotNull(servicePlayer).seekTo(4_000L) }
+        onMain { requireNotNull(servicePlayer).seekTo(18_000L) }
+        await("at 18 s") { playbackState == Player.STATE_READY && currentPosition == 18_000L }
+
         compose.onNodeWithContentDescription("Audio: English").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(hasContentDescription("Audio: English")).fetchSemanticsNodes().isNotEmpty()
-        }
+
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Audio: English")).fetchSemanticsNodes().isNotEmpty() }
         awaitLanguage(Original)
-        assertEquals(4_000L, player { currentPosition })
+        assertEquals(18_000L, player { currentPosition })
+        assertTrue(!player { playWhenReady })
+        assertNull(player { playerError })
+        assertFalse(player { isMerged() })
+        // The failed language is gone for this viewing, and the others reload.
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
+        awaitLanguage(Track(asset.storedAudio.extraTracks[1].path, 48_000, MimeTypes.AUDIO_OPUS))
+        assertEquals(18_000L, player { currentPosition })
+    }
+
+    @Test
+    fun aFileRemovedWhileTheVideoIsOpenIsSkippedAtTheNextSwitch() {
+        val asset = asset()
+        show(asset)
+        awaitLanguage(Original)
+        assertTrue(File(asset.storedAudio.extraTracks[0].path).delete())
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+
+        compose.onNodeWithContentDescription("Audio: German").assertIsDisplayed()
+        awaitLanguage(Track(asset.storedAudio.extraTracks[1].path, 48_000, MimeTypes.AUDIO_OPUS))
+        compose.onNodeWithContentDescription("Audio: German").performClick()
+        awaitLanguage(Original)
+        assertNull(player { playerError })
+    }
+
+    @Test
+    fun moreThanEightAudioFilesSwitchByReloadingAndSayWhileTheyDo() {
+        val french = File(copy("lang_aac_32k_20s.m4a"))
+        val extras = (1..8).map { number ->
+            val file = File(context.cacheDir, "lang-many-$number.m4a").also { french.copyTo(it, overwrite = true); fixtures += it }
+            LocalExtraAudioTrack("x$number", file.absolutePath, "fr", "French $number")
+        }
+        val asset = asset(extras = extras)
+        connectObserver()
+        compose.setContent { Screen(asset, AppSettingsSnapshot(), hintDelayMs = 0) }
+        awaitLanguage(Original)
+        assertFalse(player { isMerged() })
+        val recorder = Recorder()
+        onMain { requireNotNull(servicePlayer).addListener(recorder) }
+        val shutter = ShutterWatcher(shutterView())
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Switching audio…")).fetchSemanticsNodes().isNotEmpty() }
+        awaitLanguage(Track(extras[0].path, 32_000, MimeTypes.AUDIO_AAC))
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Switching audio…")).fetchSemanticsNodes().isEmpty() }
+        assertTrue(recorder.reloads > 0)
+        assertEquals("the video flashed to the shutter", 0, shutter.visibleFrames)
+        shutter.stop()
+    }
+
+    /** A file with two audio tracks cannot be mapped to one language. */
+    @Test
+    fun tracksThatDoNotMatchTheFilesFallBackToOneFile() {
+        val asset = asset(extras = listOf(extra("two", "multi_audio_2s.mp4", "es", "Spanish")))
+        show(asset)
+        await("the original alone") {
+            !isMerged() && playingAudioPath() == asset.audioPath && audioFormat?.sampleRate == 44_100 && isPlaying
+        }
+        assertNull(player { playerError })
+    }
+
+    @Test
+    fun theTrackGroupsNameTheirFilesInTheServiceAndInAController() {
+        show(asset())
+        awaitLanguage(Original)
+        fun Player.order() = LocalPlaybackPolicy.mergedGroupOrder(
+            requireNotNull(currentMediaItem),
+            currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.map { it.mediaTrackGroup.id },
+        )
+        assertEquals(listOf(0, 1, 2), player { order() })
+        var seen: List<Int>? = null
+        compose.waitUntil(5_000) {
+            onMain { seen = requireNotNull(observer).order() }
+            seen != null
+        }
+        assertEquals(listOf(0, 1, 2), seen)
+    }
+
+    @Test
+    fun anAudioOnlyItemSwitchesLanguageByTrackToo() {
+        val asset = LocalPlaybackAsset(
+            videoPath = copy("lang_original_44k_20s.m4a"),
+            title = "Audio fixture",
+            itemId = "item-1",
+            audioOnly = true,
+            storedAudio = StoredAudioLanguages("en", "English", listOf(extra("fr", "lang_aac_32k_20s.m4a", "fr", "French"))),
+        )
+        show(asset)
+        await("original") { playingAudioPath() == asset.videoPath && audioFormat?.sampleRate == 44_100 && isPlaying }
+        assertEquals(20_000L, player { duration })
+        val recorder = Recorder()
+        onMain { requireNotNull(servicePlayer).addListener(recorder) }
+
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        await("French") { playingAudioPath() == asset.storedAudio.extraTracks[0].path && audioFormat?.sampleRate == 32_000 && isPlaying }
+        compose.onNodeWithContentDescription("Audio: French").performClick()
+        await("original again") { playingAudioPath() == asset.videoPath && audioFormat?.sampleRate == 44_100 && isPlaying }
+        assertEquals(0, recorder.reloads)
+        assertNull(player { playerError })
+    }
+
+    @Test
+    fun theNextVideoDoesNotInheritTheTrackChosenForTheLast() {
+        val first = asset()
+        val second = first.copy(itemId = "item-2", title = "Second")
+        var shown by mutableStateOf(first)
+        connectObserver()
+        compose.setContent { androidx.compose.runtime.key(shown.itemId) { Screen(shown, AppSettingsSnapshot()) } }
+        awaitLanguage(Original)
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        awaitLanguage(Track(first.storedAudio.extraTracks[0].path, 32_000, MimeTypes.AUDIO_AAC))
+
+        onMain { shown = second }
+
+        await("the second video in its original") {
+            currentMediaItem?.mediaMetadata?.title?.toString() == "Second" && playingAudioPath() == second.audioPath &&
+                audioFormat?.sampleRate == 44_100 && isPlaying
+        }
+    }
+
+    @Test
+    fun subtitlesChangingWhileTheVideoIsOpenKeepTheLanguageAndPosition() {
+        val asset = asset(subtitles = true)
+        var subtitles by mutableStateOf(asset.subtitleTracks)
+        connectObserver()
+        compose.setContent { Screen(asset, AppSettingsSnapshot(), librarySubtitles = subtitles) }
+        awaitLanguage(Original)
+        compose.onNodeWithContentDescription("Audio: English").performClick()
+        val french = Track(asset.storedAudio.extraTracks[0].path, 32_000, MimeTypes.AUDIO_AAC)
+        awaitLanguage(french)
+        compose.onNodeWithContentDescription("Play/Pause").performClick()
+        await("paused") { !playWhenReady }
+        onMain { requireNotNull(servicePlayer).seekTo(6_000L) }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Position 0:06")).fetchSemanticsNodes().isNotEmpty() }
+
+        onMain { subtitles = asset.subtitleTracks.take(1) }
+
+        await("French again") {
+            playingAudioPath() == french.path && playbackState == Player.STATE_READY && currentPosition == 6_000L &&
+                currentTracks.groups.count { it.type == C.TRACK_TYPE_TEXT } == 1
+        }
         assertTrue(!player { playWhenReady })
         assertNull(player { playerError })
     }
@@ -498,6 +690,9 @@ class PlayerAudioLanguageInstrumentedTest {
         }
     }
 
+    private fun pathOf(asset: LocalPlaybackAsset, language: String): String? =
+        if (language == "English") asset.audioPath else asset.storedAudio.extraTracks.first { it.displayName == language }.path
+
     private data class Track(val path: String?, val sampleRate: Int, val mimeType: String)
 
     private val Original get() = Track(File(context.cacheDir, "lang_original_44k_20s.m4a").absolutePath, 44_100, MimeTypes.AUDIO_AAC)
@@ -537,7 +732,13 @@ class PlayerAudioLanguageInstrumentedTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Screen(asset: LocalPlaybackAsset, settings: AppSettingsSnapshot, remembered: String? = null) {
+    private fun Screen(
+        asset: LocalPlaybackAsset,
+        settings: AppSettingsSnapshot,
+        remembered: String? = null,
+        hintDelayMs: Long = 300,
+        librarySubtitles: List<LocalSubtitleTrack>? = null,
+    ) {
         hostView = LocalView.current
         PortraitPlayerScreen(
             asset = asset,
@@ -546,6 +747,8 @@ class PlayerAudioLanguageInstrumentedTest {
             positionGatewayFactory = { NoopPositionGateway },
             rememberedAudioLanguageId = remembered?.let(AudioTrackKey::of),
             onAudioLanguageSelected = { item, entry -> hooked += item to entry },
+            switchingHintDelayMs = hintDelayMs,
+            librarySubtitles = librarySubtitles,
             onBack = {},
         )
     }
@@ -560,18 +763,19 @@ class PlayerAudioLanguageInstrumentedTest {
         observer = MediaController.Builder(context, token).buildAsync().get(10, TimeUnit.SECONDS)
     }
 
-    private fun ExoPlayer.currentAudioPath() = currentMediaItem?.let(LocalPlaybackPolicy::splitAudioPathFrom)
+    private fun ExoPlayer.isMerged() = currentMediaItem?.let(LocalPlaybackPolicy::isMergedAudio) == true
+
+    private fun ExoPlayer.mergedPaths() = currentMediaItem?.let(LocalPlaybackPolicy::mergedAudioPaths).orEmpty()
 
     private fun ExoPlayer.selectedTextLanguage(): String? = currentTracks.groups
         .firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }?.getTrackFormat(0)?.language
 
     private fun awaitLanguage(track: Track) = await("audio $track") {
-        currentAudioPath() == track.path &&
+        playingAudioPath() == track.path &&
             playbackState == Player.STATE_READY &&
             audioFormat?.sampleRate == track.sampleRate &&
             audioFormat?.sampleMimeType == track.mimeType &&
-            videoFormat != null &&
-            currentTracks.groups.count { it.type == C.TRACK_TYPE_AUDIO } == 1
+            videoFormat != null
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync { block() }
@@ -593,7 +797,7 @@ class PlayerAudioLanguageInstrumentedTest {
         }
         fail(
             "Timed out waiting for $what: " + player {
-                "state=$playbackState playing=$isPlaying position=$currentPosition audio=${currentAudioPath()} " +
+                "state=$playbackState playing=$isPlaying position=$currentPosition audio=${playingAudioPath()} " +
                     "rate=${audioFormat?.sampleRate} mime=${audioFormat?.sampleMimeType} error=$playerError"
             },
         )
@@ -625,21 +829,18 @@ class PlayerAudioLanguageInstrumentedTest {
     }
 
     private class Recorder : Player.Listener {
-        @Volatile var readyAt = 0L
-        @Volatile var frameAt = 0L
-        @Volatile var discontinuityTo = -1L
+        @Volatile var reloads = 0
+        @Volatile var firstFrames = 0
 
-        fun reset() { readyAt = 0; frameAt = 0; discontinuityTo = -1 }
+        fun reset() { reloads = 0; firstFrames = 0 }
 
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) readyAt = SystemClock.elapsedRealtime()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { reloads++ }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) reloads++
         }
 
-        override fun onRenderedFirstFrame() { frameAt = SystemClock.elapsedRealtime() }
-
-        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (discontinuityTo < 0) discontinuityTo = newPosition.positionMs
-        }
+        override fun onRenderedFirstFrame() { firstFrames++ }
     }
 
     /** The media time of the frame most recently sent to the screen. */

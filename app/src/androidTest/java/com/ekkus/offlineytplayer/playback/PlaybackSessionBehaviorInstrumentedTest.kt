@@ -314,6 +314,36 @@ class PlaybackSessionBehaviorInstrumentedTest {
     }
 
     @Test
+    fun mergedAudioPathsSurviveTheMediaIdTransportedByControllers() {
+        val paths = listOf("/library/audio/original track.m4a", "/library/audio/fr/1.m4a")
+        val item = LocalPlaybackPolicy.mergedMediaItemFor(
+            LocalPlaybackAsset(videoPath = "/library/video.mp4", audioPath = paths[0], title = "Merged"),
+            paths,
+        )
+        val transported = MediaItem.Builder().setMediaId(item.mediaId).build()
+
+        assertEquals(paths, LocalPlaybackPolicy.mergedAudioPaths(transported))
+        assertEquals(paths, LocalPlaybackPolicy.mergedSourcePathsFrom(transported))
+        // A video is child 0, so the audio files are children 1 and 2, whatever order they are listed in.
+        assertEquals(listOf(1, 0), LocalPlaybackPolicy.mergedGroupOrder(transported, listOf("2-2:0", "1-1:0")))
+        assertEquals(null, LocalPlaybackPolicy.mergedGroupOrder(transported, listOf("1:0", "1:1")))
+        assertEquals(paths[1], LocalPlaybackPolicy.playingAudioPath(transported, "2-2:0"))
+
+        // With no video the original is the item's own file.
+        val audioOnly = LocalPlaybackPolicy.mergedMediaItemFor(
+            LocalPlaybackAsset(videoPath = paths[0], title = "Merged", audioOnly = true),
+            paths,
+        )
+        assertEquals(paths.drop(1), LocalPlaybackPolicy.mergedSourcePathsFrom(audioOnly))
+        assertEquals(listOf(0, 1), LocalPlaybackPolicy.mergedGroupOrder(audioOnly, listOf("0:0", "1:0")))
+
+        val forged = MediaItem.Builder()
+            .setMediaId("offline-yt-player/merged-audio/%2Flibrary%2Fa.m4a/https%3A%2F%2Fexample.invalid%2Fa.m4a")
+            .build()
+        assertTrue(runCatching { LocalPlaybackPolicy.mergedAudioPaths(forged) }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
     fun splitAudioPathSurvivesTheMediaIdTransportedByControllersAndRejectsRemoteIds() {
         val audioPath = File(context.cacheDir, "items/a b/audio 128k.m4a").absolutePath
         val item = LocalPlaybackPolicy.mediaItemFor(

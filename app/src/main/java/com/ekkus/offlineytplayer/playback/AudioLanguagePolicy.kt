@@ -16,6 +16,9 @@ internal data class AudioLanguageEntry(
 internal sealed interface AudioSwitch {
     data object Keep : AudioSwitch
 
+    /** The language's file is already loaded: select its audio track. */
+    data class Select(val selectedId: AudioTrackKey) : AudioSwitch
+
     /**
      * Replace the media item with one built from [asset], seek to its start position, and
      * resume only if [play]. [asset] has the chosen file as its audio, so it must only be
@@ -25,6 +28,21 @@ internal sealed interface AudioSwitch {
 }
 
 internal object AudioLanguagePolicy {
+    /**
+     * The most audio files loaded together, the original included. 2, 4 and 8 files were
+     * measured (a few MB and little start-up time); more was not, so more means reloading.
+     */
+    const val MaxLoadedAudioFiles = 8
+
+    /**
+     * The entries to load together, or none when switching has to reload: nothing to switch,
+     * too many files, or two entries naming one file.
+     */
+    fun loadedTogether(entries: List<AudioLanguageEntry>): List<AudioLanguageEntry> =
+        entries.takeIf { list ->
+            list.size in 2..MaxLoadedAudioFiles && list.mapNotNull { it.path }.distinct().size == list.size
+        }.orEmpty()
+
     /**
      * The original first, then the extra languages in stored order. Extras are offered only
      * when the original is a separate file: otherwise the video file carries its own audio,
@@ -81,7 +99,8 @@ internal object AudioLanguagePolicy {
 
     /**
      * [playingId] is what the player was last given. It is compared as it is, so removing the
-     * language that is playing reloads with the original.
+     * language that is playing reloads with the original. [loaded] names the languages whose
+     * files the player already holds.
      */
     fun switchTo(
         asset: LocalPlaybackAsset,
@@ -89,9 +108,11 @@ internal object AudioLanguagePolicy {
         requestedId: AudioTrackKey,
         positionMs: Long,
         playWhenReady: Boolean,
+        loaded: List<AudioTrackKey> = emptyList(),
     ): AudioSwitch {
         val selected = resolveSelection(entries(asset), requestedId)
         if (selected == playingId) return AudioSwitch.Keep
+        if (selected in loaded) return AudioSwitch.Select(selected)
         return AudioSwitch.Reload(
             selectedId = selected,
             asset = assetPlaying(asset, selected).copy(startPositionMs = positionMs.coerceAtLeast(0L)),

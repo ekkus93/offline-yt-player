@@ -11,6 +11,13 @@ internal object PlayerSeekPolicy {
     /** `m:ss`, or `h:mm:ss` from one hour up. Negative input clamps to zero. */
     fun formatClock(positionMs: Long): String = DisplayFormat.duration(positionMs)
 
+    /**
+     * The position to show, never past the length: a dub longer than the video plays on over the
+     * last picture, and the video's length is what the screen, the seek bar and the Library use.
+     */
+    fun shownPositionMs(positionMs: Long, durationMs: Long?): Long =
+        if (isSeekable(durationMs)) positionMs.coerceIn(0L, durationMs!!) else positionMs.coerceAtLeast(0L)
+
     /** `-35:00` style remaining time, or a placeholder when duration is unknown. */
     fun remainingLabel(positionMs: Long, durationMs: Long?): String {
         if (durationMs == null || durationMs <= 0L) return "-:--"

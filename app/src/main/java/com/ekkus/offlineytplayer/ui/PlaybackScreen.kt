@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -64,6 +65,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.ekkus.offlineytplayer.coregateway.AppPlaybackPositionGateway
+import com.ekkus.offlineytplayer.playback.AudioFileCheck
+import com.ekkus.offlineytplayer.playback.AudioLanguageEntry
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiPlaybackPositionGateway
 import com.ekkus.offlineytplayer.playback.DetectedAudioInfo
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
@@ -126,6 +129,8 @@ internal fun PortraitPlayerScreen(
     quality: String? = null,
     // What the Library stores of the video's subtitles now; null when it cannot say.
     librarySubtitles: List<LocalSubtitleTrack>? = null,
+    // How long a reload may take before the screen says it is switching; tests shorten it.
+    switchingHintDelayMs: Long = SwitchingHintDelayMs,
     onBack: () -> Unit,
 ) {
     val validated = remember(asset, librarySubtitles) {
@@ -166,8 +171,15 @@ internal fun PortraitPlayerScreen(
     val languages = remember(validated) { AudioLanguagePolicy.entries(validated) }
     val hasLanguages = AudioLanguagePolicy.canSwitch(languages)
     var audioLanguageId by rememberSaveable(asset) { mutableStateOf(AudioLanguagePolicy.resolveSelection(languages, rememberedAudioLanguageId)) }
+    // Languages whose file turned out to be unplayable during this viewing; the Library's
+    // Audio languages page is where they are repaired.
+    var unusableAudio by rememberSaveable(asset) { mutableStateOf(HashSet<AudioTrackKey>()) }
+    // Set after the player failed on a merged source: reload one file at a time from then on.
+    var reloadOnly by rememberSaveable(asset) { mutableStateOf(false) }
+    var switchingAudio by remember(asset) { mutableStateOf(false) }
+    val offeredLanguages = languages.filter { it.isOriginal || it.id !in unusableAudio }
     val audioLabels = when {
-        hasLanguages -> languages.map { it.label }
+        hasLanguages -> offeredLanguages.map { it.label }
         audioFromAsset -> assetAudioLabels
         else -> detectedAudio.map { it.label }
     }
@@ -189,6 +201,8 @@ internal fun PortraitPlayerScreen(
     var started by rememberSaveable(asset) { mutableStateOf(false) }
     var playbackEnded by remember(asset) { mutableStateOf(false) }
 
+    // The effect below owns the player, so it supplies what the Audio control does.
+    val languageChange = remember(asset) { AudioLanguageChange() }
     DisposableEffect(context, validated.videoPath, validated.audioPath, validated.subtitleTracks, validated.audioTracks, validated.storedAudio, validated.startPositionMs, validated.itemId, settings.rememberPlaybackPosition) {
         val token = SessionToken(context, ComponentName(context, PlaybackSessionService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -204,9 +218,16 @@ internal fun PortraitPlayerScreen(
             initialStartMs = if (settings.rememberPlaybackPosition) LocalPlaybackPolicy.restoredStartPosition(validated.startPositionMs) else 0L,
         )
         val configuredStartPositionMs = resume.startPositionMs
+        var connection: MediaController? = null
+        languageChange.value = null
+        // Set once this video has been handed to the player; until then its position is another's.
         var acquiredController: MediaController? = null
         var disposed = false
         var lastSavedPositionMs = configuredStartPositionMs
+        // A merged item is held paused until the wanted language is the selected track:
+        // left to itself Media3 may start with another one.
+        var awaitingSelection = false
+        var playAfterSelection = false
 
         fun persistPlaybackPosition(finalTransition: Boolean) {
             if (!settings.rememberPlaybackPosition) return
@@ -238,7 +259,7 @@ internal fun PortraitPlayerScreen(
                     // Keep the seek bar as it is while a language switch loads the same video again.
                     displayedDurationMs = active.knownDurationMs()
                         ?: displayedDurationMs.takeIf { active.playbackState == androidx.media3.common.Player.STATE_BUFFERING }
-                    isPlaying = active.isPlaying
+                    isPlaying = if (awaitingSelection) playAfterSelection else active.isPlaying
                     playbackEnded = active.playbackState == androidx.media3.common.Player.STATE_ENDED
                     displayedTitle = active.currentMediaItem?.mediaMetadata?.title?.toString()
                         ?.takeIf { it.isNotBlank() } ?: validated.title
@@ -246,14 +267,86 @@ internal fun PortraitPlayerScreen(
                 mainHandler.postDelayed(this, 250L)
             }
         }
-        future.addListener({
-            if (future.isCancelled) return@addListener
-            val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
+
+        fun offered(): List<AudioLanguageEntry> = languages.filter { it.isOriginal || it.id !in unusableAudio }
+
+        /** Hands the video to the player with the selected language, merged where it can be. */
+        fun load(player: MediaController, positionMs: Long, play: Boolean) {
+            player.clearAudioOverrides()
+            val together = if (reloadOnly) emptyList() else AudioLanguagePolicy.loadedTogether(offered())
+            awaitingSelection = together.isNotEmpty()
+            if (awaitingSelection) {
+                playAfterSelection = play
+                player.pause()
+                player.setMediaItem(LocalPlaybackPolicy.mergedMediaItemFor(validated, together.map { checkNotNull(it.path) }), positionMs)
+            } else {
+                player.setMediaItem(LocalPlaybackPolicy.mediaItemFor(AudioLanguagePolicy.assetPlaying(validated, audioLanguageId)), positionMs)
+            }
+        }
+
+        /** Today's way of changing language, and the way out of a merged source that failed. */
+        fun reload(player: MediaController, change: AudioSwitch.Reload) {
+            awaitingSelection = false
+            switchingAudio = true
+            player.clearAudioOverrides()
+            player.reload(change)
+        }
+
+        fun reloadSelected(player: MediaController, positionMs: Long, play: Boolean) {
+            reloadOnly = true
+            val asset = AudioLanguagePolicy.assetPlaying(validated, audioLanguageId)
+            reload(player, AudioSwitch.Reload(audioLanguageId, asset.copy(startPositionMs = positionMs.coerceAtLeast(0L)), play))
+        }
+
+        fun settleSelection(player: MediaController) {
+            if (!awaitingSelection) return
+            val item = player.currentMediaItem?.takeIf(LocalPlaybackPolicy::isMergedAudio) ?: return
+            val wanted = player.audioGroupFor(item, languages.firstOrNull { it.id == audioLanguageId }?.path)
+            val ready = player.playbackState == Player.STATE_READY
+            if (wanted == null) {
+                // Ready, and the tracks still are not one per file.
+                if (ready) reloadSelected(player, player.currentPosition, playAfterSelection)
+            } else if (wanted.mediaTrackGroup !in player.trackSelectionParameters.overrides) {
+                player.selectAudioGroup(wanted)
+            } else if (ready && wanted.isSelected) {
+                awaitingSelection = false
+                if (playAfterSelection) player.play()
+            }
+        }
+
+        /** The Audio control: the next language whose file is still there. */
+        fun changeLanguage(player: MediaController) {
+            val choices = offered()
+            val at = choices.indexOfFirst { it.id == audioLanguageId }.coerceAtLeast(0)
+            val others = (1 until choices.size).map { choices[(at + it) % choices.size] }
+            // A file removed since the video was opened is dropped, not selected.
+            val gone = others.takeWhile { !it.isOriginal && !hasContent(checkNotNull(it.path)) }
+            if (gone.isNotEmpty()) unusableAudio = HashSet(unusableAudio + gone.map { it.id })
+            val next = others.getOrNull(gone.size) ?: return
+            val item = player.currentMediaItem ?: return
+            val play = if (awaitingSelection) playAfterSelection else player.playWhenReady
+            val position = player.currentPosition
+            val loadedPaths = LocalPlaybackPolicy.mergedAudioPaths(item)
+            val loaded = choices.filter { it.path in loadedPaths }.map { it.id }
+            when (val change = AudioLanguagePolicy.switchTo(validated, audioLanguageId, next.id, position, play, loaded)) {
+                AudioSwitch.Keep -> return
+                is AudioSwitch.Select -> {
+                    audioLanguageId = change.selectedId
+                    val group = player.audioGroupFor(item, next.path)
+                    if (group == null) reloadSelected(player, position, play) else player.selectAudioGroup(group)
+                }
+                is AudioSwitch.Reload -> {
+                    audioLanguageId = change.selectedId
+                    reload(player, change)
+                }
+            }
+            persistableItemId?.let { onAudioLanguageSelected(it, audioLanguageId) }
+        }
+
+        fun open(connected: MediaController) {
+            if (offered().none { it.id == audioLanguageId }) audioLanguageId = AudioTrackKey.Original
             acquiredController = connected
-            connected.setMediaItem(LocalPlaybackPolicy.mediaItemFor(AudioLanguagePolicy.assetPlaying(validated, audioLanguageId)), configuredStartPositionMs)
-            connected.setPlaybackSpeed(settings.playbackSpeed)
-            connected.applySubtitleSelection(validated, selectedSubtitleIndex)
-            if (started && !hasLanguages) connected.applyAudioSelection(validated, selectedAudioIndex)
+            languageChange.value = { changeLanguage(connected) }
             // Offer the audio tracks the media actually contains. A choice made earlier (a recreated
             // screen or restarted session player) is applied once, when the tracks are first known;
             // after that the player is left to follow whatever the viewer picks.
@@ -278,27 +371,75 @@ internal fun PortraitPlayerScreen(
                     if (!disposed && shown >= 0) connected.applySubtitleSelection(validated, shown)
                 }
 
-                // A missing or unreadable language file fails the whole merged source, so fall
-                // back to the original (ADR 0008). The remembered choice is left alone.
+                override fun onEvents(player: Player, events: Player.Events) {
+                    if (disposed) return
+                    settleSelection(connected)
+                    if (connected.playbackState == Player.STATE_READY) switchingAudio = false
+                }
+
+                // A language file that will not play fails the whole merged source, so first load
+                // the selected one alone, and failing that the original (ADR 0008). The
+                // remembered choice is left alone.
                 override fun onPlayerError(error: PlaybackException) {
                     if (disposed) return
-                    val fallback = AudioLanguagePolicy.switchTo(validated, audioLanguageId, AudioTrackKey.Original, connected.currentPosition, connected.playWhenReady)
+                    switchingAudio = false
+                    val play = if (awaitingSelection) playAfterSelection else connected.playWhenReady
+                    if (connected.currentMediaItem?.let(LocalPlaybackPolicy::isMergedAudio) == true) {
+                        reloadSelected(connected, connected.currentPosition, play)
+                        return
+                    }
+                    val failed = audioLanguageId
+                    val fallback = AudioLanguagePolicy.switchTo(validated, failed, AudioTrackKey.Original, connected.currentPosition, play)
                     if (fallback !is AudioSwitch.Reload) return
+                    unusableAudio = HashSet(unusableAudio + failed)
                     audioLanguageId = fallback.selectedId
-                    connected.reload(fallback)
+                    reload(connected, fallback)
                 }
             })
+            load(connected, configuredStartPositionMs, resume.play)
+            connected.setPlaybackSpeed(settings.playbackSpeed)
+            connected.applySubtitleSelection(validated, selectedSubtitleIndex)
+            if (started && !hasLanguages) connected.applyAudioSelection(validated, selectedAudioIndex)
             refreshDetectedAudio(connected.currentTracks)
             connected.prepare()
-            if (resume.play) connected.play()
+            if (resume.play && !awaitingSelection) connected.play()
             started = true
             controller = connected
             mainHandler.post(uiTicker)
             if (settings.rememberPlaybackPosition) {
                 mainHandler.postDelayed(periodicSaver, LocalPlaybackPolicy.PositionPersistCadenceMs)
             }
+        }
+
+        future.addListener({
+            if (future.isCancelled) return@addListener
+            val connected = runCatching { future.get() }.getOrNull() ?: return@addListener
+            connection = connected
+            // Previews without a Library item use absent files on purpose.
+            if (!hasLanguages || persistableItemId == null) {
+                open(connected)
+                return@addListener
+            }
+            persistenceExecutor.execute {
+                val bad = languages.filter { !it.isOriginal && !AudioFileCheck.isPlayableAudio(checkNotNull(it.path)) }.map { it.id }
+                mainHandler.post {
+                    if (disposed) return@post
+                    unusableAudio = HashSet(unusableAudio + bad)
+                    open(connected)
+                }
+            }
         }, mainExecutor)
-        onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === acquiredController) controller = null; acquiredController?.release(); persistenceExecutor.shutdown() }
+        onDispose { disposed = true; mainHandler.removeCallbacks(periodicSaver); mainHandler.removeCallbacks(uiTicker); persistPlaybackPosition(true); future.cancel(true); if (controller === connection) controller = null; connection?.release(); persistenceExecutor.shutdown() }
+    }
+
+    // Only a switch that takes noticeably long says so; the last frame stays up meanwhile.
+    var switchingIsSlow by remember(asset) { mutableStateOf(false) }
+    LaunchedEffect(switchingAudio) {
+        switchingIsSlow = false
+        if (switchingAudio) {
+            delay(switchingHintDelayMs)
+            switchingIsSlow = true
+        }
     }
 
     val largeText = isLargeText()
@@ -307,12 +448,13 @@ internal fun PortraitPlayerScreen(
     val glow = rememberPlayerGlow(artworkPath)
     var seekDragValue by remember(asset) { mutableStateOf<Float?>(null) }
     val seekable = PlayerSeekPolicy.isSeekable(displayedDurationMs)
-    val shownPositionMs = seekDragValue?.let { PlayerSeekPolicy.seekTargetMs(it, displayedDurationMs) } ?: displayedPositionMs
+    val shownPositionMs = seekDragValue?.let { PlayerSeekPolicy.seekTargetMs(it, displayedDurationMs) }
+        ?: PlayerSeekPolicy.shownPositionMs(displayedPositionMs, displayedDurationMs)
     val subtitleSelected = selectedSubtitleIndex in subtitleLabels.indices
     val subtitleLabel = subtitleControlLabel(subtitleLabels, selectedSubtitleIndex)
     // With detected tracks and no choice made yet, show what the player is actually playing.
     val shownAudioIndex = when {
-        hasLanguages -> languages.indexOfFirst { it.id == audioLanguageId }
+        hasLanguages -> offeredLanguages.indexOfFirst { it.id == audioLanguageId }
         audioFromAsset || selectedAudioIndex in detectedAudio.indices -> selectedAudioIndex
         else -> detectedAudio.indexOfFirst { it.group.isSelected }.coerceAtLeast(0)
     }
@@ -375,7 +517,10 @@ internal fun PortraitPlayerScreen(
             onSeekForward = { controller?.seekForward(); controlsInteraction++ },
             onSeekChange = { seekDragValue = it },
             onSeekFinished = { onSeekFinished(); controlsInteraction++ },
-            video = { modifier -> videoSurface(controller, modifier) },
+            video = { modifier ->
+                videoSurface(controller, modifier)
+                if (switchingAudio && switchingIsSlow) SwitchingAudioHint()
+            },
         )
     } else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // The player replaces the app's Scaffold, so it brings its own background, content
@@ -422,6 +567,7 @@ internal fun PortraitPlayerScreen(
                     // Behind the player view, which then draws only the subtitles.
                     if (validated.audioOnly) AudioOnlyPanel(artworkPath, Modifier.fillMaxSize())
                     videoSurface(controller, Modifier.fillMaxSize())
+                    if (switchingAudio && switchingIsSlow) SwitchingAudioHint(Modifier.align(Alignment.TopCenter))
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(start = side, end = side, top = when { largestText -> 6.dp; largeText -> 14.dp; else -> 28.dp }),
@@ -528,15 +674,7 @@ internal fun PortraitPlayerScreen(
                     weight = 1.2f,
                     onClick = {
                         if (hasLanguages) {
-                            controller?.let { active ->
-                                val next = AudioLanguagePolicy.nextSelection(languages, audioLanguageId)
-                                val change = AudioLanguagePolicy.switchTo(validated, audioLanguageId, next, active.currentPosition, active.playWhenReady)
-                                if (change is AudioSwitch.Reload) {
-                                    audioLanguageId = change.selectedId
-                                    active.reload(change)
-                                    LocalPlaybackPolicy.persistableItemId(validated)?.let { onAudioLanguageSelected(it, change.selectedId) }
-                                }
-                            }
+                            languageChange.value?.invoke()
                         } else {
                             val next = LocalPlaybackPolicy.nextAudioSelection(shownAudioIndex, audioLabels.size)
                             selectedAudioIndex = next
@@ -792,6 +930,42 @@ private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, se
     val parameters = builder.build()
     if (parameters != trackSelectionParameters) trackSelectionParameters = parameters
 }
+private class AudioLanguageChange(var value: (() -> Unit)? = null)
+
+private const val SwitchingHintDelayMs = 300L
+
+private fun hasContent(path: String): Boolean = java.io.File(path).let { it.isFile && it.canRead() && it.length() > 0L }
+
+/** Audio choices belong to the session player and would otherwise outlive their video. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun MediaController.clearAudioOverrides() {
+    if (trackSelectionParameters.overrides.keys.none { it.type == C.TRACK_TYPE_AUDIO }) return
+    trackSelectionParameters = trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+}
+
+/** The audio track of the merged [item] that plays [path]; null unless the tracks match the files. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun MediaController.audioGroupFor(item: MediaItem, path: String?): Tracks.Group? {
+    val file = LocalPlaybackPolicy.mergedAudioPaths(item).indexOf(path).takeIf { it >= 0 } ?: return null
+    val groups = currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    val order = LocalPlaybackPolicy.mergedGroupOrder(item, groups.map { it.mediaTrackGroup.id }) ?: return null
+    return groups[order[file]].takeIf { it.isSupported }
+}
+
+/** Shown over the picture when changing language means loading the video again and takes a while. */
+@Composable
+private fun SwitchingAudioHint(modifier: Modifier = Modifier) {
+    Text(
+        "Switching audio…",
+        modifier
+            .padding(8.dp)
+            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White,
+    )
+}
+
 /**
  * Loads the video again with another audio file, at the same position. Speed and the subtitle
  * choice are settings of the session player, so they carry over by themselves.

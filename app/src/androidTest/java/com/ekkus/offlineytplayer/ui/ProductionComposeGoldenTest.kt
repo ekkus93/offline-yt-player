@@ -55,9 +55,9 @@ import com.ekkus.offlineytplayer.playback.AudioTrackKey
 import com.ekkus.offlineytplayer.playback.LocalAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
-import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.playback.LocalSubtitleTrack
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
+import com.ekkus.offlineytplayer.playback.playingAudioPath
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
 import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.AppearanceSetting
@@ -443,7 +443,7 @@ class ProductionComposeGoldenTest {
             // The screen reads the player every 250 ms.
             Thread.sleep(1_000)
             settle()
-            assertEquals(french, onPlayer { currentMediaItem?.let(LocalPlaybackPolicy::splitAudioPathFrom) })
+            assertEquals(french, onPlayer { playingAudioPath() })
             compose.onNodeWithContentDescription("Audio: French").assertIsDisplayed()
             compose.onNodeWithContentDescription("Position 0:00").assertIsDisplayed()
             compose.onNodeWithText("0:20").assertIsDisplayed()
