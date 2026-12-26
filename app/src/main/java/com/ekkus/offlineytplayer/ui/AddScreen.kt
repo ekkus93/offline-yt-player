@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -38,9 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +87,8 @@ internal fun AddScreen(
     downloadSchedulerStarting: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val sourceAnalysisUseCase = remember(sourceGateway) { sourceGateway?.let(::SourceAnalysisUseCase) }
     var url by rememberSaveable(initialSharedUrl) { mutableStateOf(initialSharedUrl.orEmpty()) }
@@ -149,6 +156,9 @@ internal fun AddScreen(
             setup = null
             return
         }
+        // The keyboard would cover the size line, Download and the navigation bar.
+        focus.clearFocus()
+        keyboard?.hide()
         analyzing = true
         setup = null
         status = "Resolving source…"
@@ -301,6 +311,7 @@ internal fun AddScreen(
                     onUrlChange = { replaceLink(it) },
                     isError = statusIsError && status != null && activeSetup == null,
                     enabled = !scheduling,
+                    onAnalyze = { if (AddWorkflowPolicy.canAnalyze(url, analyzing, scheduling)) analyze() },
                 )
                 if (activeSetup == null) {
                     status?.let { AddMessage(it, statusIsError, Modifier.padding(top = 10.dp)) }
@@ -390,7 +401,13 @@ private fun AddMessage(text: String, isError: Boolean, modifier: Modifier = Modi
 
 /** The link field. */
 @Composable
-private fun AddLinkField(url: String, onUrlChange: (String) -> Unit, isError: Boolean, enabled: Boolean) {
+private fun AddLinkField(
+    url: String,
+    onUrlChange: (String) -> Unit,
+    isError: Boolean,
+    enabled: Boolean,
+    onAnalyze: () -> Unit,
+) {
     val light = isLightGround()
     val shape = RoundedCornerShape(AddButtonCorner)
     val ground = if (light) {
@@ -413,6 +430,8 @@ private fun AddLinkField(url: String, onUrlChange: (String) -> Unit, isError: Bo
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Video link" },
         enabled = enabled,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onAnalyze() }),
         textStyle = style,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
     ) { field ->
