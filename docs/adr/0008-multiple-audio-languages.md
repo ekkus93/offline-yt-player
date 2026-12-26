@@ -121,6 +121,8 @@ Built in the Android app below the screens on 2026-12-24, with JVM unit tests on
 - A language file that is missing, empty or not audio is left out when the video opens (one bad file would otherwise stop the whole video from opening) and is not offered until the video is opened again. A file removed while the video is open is skipped at the next switch. The open video's file list does not otherwise change.
 - **Fallback to reloading** one file at a time: any player error from the merged source (a file cut short or damaged is found only here); audio tracks that do not match the files one for one; more than 8 audio files (2, 4 and 8 were measured). If the selected language then fails too, the original plays. The last picture stays up, and "Switching audio…" appears if it takes more than 0.3 s.
 
+**Play/Pause during a switch** (2026-12-26). Both ways of switching put the player through a short loading state, during which it is not playing although playback is still wanted. The Play/Pause button and its icon decided from "is playing", so there they offered Play, and a tap asked to play instead of pausing: the tap was lost. They now decide as Media3's notification and headset button already did (`Util.shouldShowPlayButton`, `Util.handlePlayPauseButtonAction`). Shown on the emulator only, by `PlayerPlayPauseDuringLoadingInstrumentedTest`.
+
 **Measured** on the Android 16 emulator, debug build, 2026-12-26, on a busy host (load average 9 to 18). Not phone evidence. The time starts when the Audio control's handler has told the player, so it leaves out the touch itself. Median and worst of 40:
 
 | | AAC and AAC | AAC and Opus |

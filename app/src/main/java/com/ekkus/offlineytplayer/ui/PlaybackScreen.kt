@@ -61,6 +61,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
@@ -194,7 +195,10 @@ internal fun PortraitPlayerScreen(
     var playbackError by remember(asset) { mutableStateOf<String?>(null) }
     var displayedPositionMs by rememberSaveable(asset) { mutableLongStateOf(validated.startPositionMs) }
     var displayedDurationMs by remember(asset) { mutableStateOf<Long?>(null) }
-    var isPlaying by rememberSaveable(asset) { mutableStateOf(false) }
+    // What the viewer has asked for, not whether sound is coming out this instant: the player
+    // also loads with playback wanted (a language switch, a seek), and the button must still
+    // offer Pause then. A recreated screen carries on from this too.
+    var showsPause by rememberSaveable(asset) { mutableStateOf(false) }
     // True once this player has started the asset; a restored screen then resumes it.
     var started by rememberSaveable(asset) { mutableStateOf(false) }
     var playbackEnded by remember(asset) { mutableStateOf(false) }
@@ -214,7 +218,7 @@ internal fun PortraitPlayerScreen(
         val resume = PlayerResumePolicy.resumeFor(
             started = started,
             savedPositionMs = displayedPositionMs,
-            wasPlaying = isPlaying,
+            wasPlaying = showsPause,
             initialStartMs = if (settings.rememberPlaybackPosition) LocalPlaybackPolicy.restoredStartPosition(validated.startPositionMs) else 0L,
         )
         val configuredStartPositionMs = resume.startPositionMs
@@ -242,6 +246,11 @@ internal fun PortraitPlayerScreen(
         }
 
         val periodicSaver = object : Runnable { override fun run() { if (disposed) return; persistPlaybackPosition(false); mainHandler.postDelayed(this, LocalPlaybackPolicy.PositionPersistCadenceMs) } }
+        // The same question the Play/Pause tap asks, so the icon always shows what a tap will do.
+        fun showWhatATapDoes(player: Player) {
+            showsPause = if (awaitingSelection) playAfterSelection else player.offersPause()
+        }
+
         val uiTicker = object : Runnable {
             override fun run() {
                 if (disposed) return
@@ -259,7 +268,7 @@ internal fun PortraitPlayerScreen(
                     // Keep the seek bar as it is while a language switch loads the same video again.
                     displayedDurationMs = active.knownDurationMs()
                         ?: displayedDurationMs.takeIf { active.playbackState == androidx.media3.common.Player.STATE_BUFFERING }
-                    isPlaying = if (awaitingSelection) playAfterSelection else active.isPlaying
+                    showWhatATapDoes(active)
                     playbackEnded = active.playbackState == androidx.media3.common.Player.STATE_ENDED
                     displayedTitle = active.currentMediaItem?.mediaMetadata?.title?.toString()
                         ?.takeIf { it.isNotBlank() } ?: validated.title
@@ -376,6 +385,7 @@ internal fun PortraitPlayerScreen(
                     if (disposed) return
                     settleSelection(connected)
                     if (connected.playbackState == Player.STATE_READY) switchingAudio = false
+                    showWhatATapDoes(connected)
                 }
 
                 // A language file that will not play fails the whole merged source, so first load
@@ -472,7 +482,7 @@ internal fun PortraitPlayerScreen(
         BackHandler { fullscreen = false }
     }
     LaunchedEffect(playbackEnded) { if (playbackEnded) fullscreen = false }
-    val autoHide = fullscreen && FullscreenControlsPolicy.shouldAutoHide(controlsVisible, isPlaying, seekDragValue != null, touchExploration)
+    val autoHide = fullscreen && FullscreenControlsPolicy.shouldAutoHide(controlsVisible, showsPause, seekDragValue != null, touchExploration)
     LaunchedEffect(autoHide, controlsInteraction) {
         if (autoHide) {
             delay(FullscreenControlsPolicy.AutoHideDelayMs)
@@ -498,7 +508,7 @@ internal fun PortraitPlayerScreen(
             title = displayedTitle,
             controlsVisible = controlsVisible,
             controllerReady = controlsReady,
-            isPlaying = isPlaying,
+            showsPause = showsPause,
             seekValue = seekDragValue ?: PlayerSeekPolicy.sliderValue(displayedPositionMs, displayedDurationMs),
             seekRangeEnd = PlayerSeekPolicy.sliderRangeEnd(displayedDurationMs),
             seekEnabled = controlsReady && seekable,
@@ -508,7 +518,7 @@ internal fun PortraitPlayerScreen(
             onToggleControls = { controlsVisible = !controlsVisible; controlsInteraction++ },
             onExit = { fullscreen = false },
             onSeekBack = { controller?.seekBack(); controlsInteraction++ },
-            onPlayPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() }; controlsInteraction++ },
+            onPlayPause = { controller?.tapPlayPause(); controlsInteraction++ },
             onSeekForward = { controller?.seekForward(); controlsInteraction++ },
             onSeekChange = { seekDragValue = it },
             onSeekFinished = { onSeekFinished(); controlsInteraction++ },
@@ -633,12 +643,12 @@ internal fun PortraitPlayerScreen(
                 }
                 val transportTop = Modifier.padding(top = when { largestText -> 2.dp; largeText -> 8.dp; else -> 26.dp })
                 val seekBack = { controller?.seekBack(); Unit }
-                val playPause = { controller?.let { if (it.isPlaying) it.pause() else it.play() }; Unit }
+                val playPause = { controller?.tapPlayPause(); Unit }
                 val seekForward = { controller?.seekForward(); Unit }
                 if (largeText) {
-                    ProgramCompactTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
+                    ProgramCompactTransportRow(showsPause, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
                 } else {
-                    ProgramTransportRow(isPlaying, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
+                    ProgramTransportRow(showsPause, seekBack, playPause, seekForward, transportTop, enabled = controlsReady)
                 }
             }
             val choices = listOf(
@@ -786,7 +796,7 @@ private fun FullscreenPlayerLayout(
     title: String,
     controlsVisible: Boolean,
     controllerReady: Boolean,
-    isPlaying: Boolean,
+    showsPause: Boolean,
     seekValue: Float,
     seekRangeEnd: Float,
     seekEnabled: Boolean,
@@ -856,7 +866,7 @@ private fun FullscreenPlayerLayout(
                     }
                     FilledIconButton(onClick = onPlayPause, enabled = controllerReady, modifier = Modifier.size(FullscreenPlayButtonSize), colors = scrim) {
                         Icon(
-                            painterResource(if (isPlaying) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
+                            painterResource(if (showsPause) R.drawable.ic_pause_fill1 else R.drawable.ic_play_arrow_fill1),
                             contentDescription = "Play/Pause",
                             modifier = Modifier.size(40.dp),
                         )
@@ -925,6 +935,18 @@ private fun MediaController.applySubtitleSelection(asset: LocalPlaybackAsset, se
     val parameters = builder.build()
     if (parameters != trackSelectionParameters) trackSelectionParameters = parameters
 }
+/**
+ * True when the Play/Pause button pauses: playback is wanted and can go on, loading or not.
+ * Media3's own notification and headset button decide the same way.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun Player.offersPause(): Boolean = !Util.shouldShowPlayButton(this)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun Player.tapPlayPause() {
+    Util.handlePlayPauseButtonAction(this)
+}
+
 private class AudioLanguageChange(var value: (() -> Unit)? = null)
 
 internal const val SwitchingHintDelayMs = 300L
