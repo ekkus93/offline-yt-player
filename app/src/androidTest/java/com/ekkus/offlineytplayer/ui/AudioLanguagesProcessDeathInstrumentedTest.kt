@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -299,7 +300,12 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
 
     private fun pauseAt(positionMs: Long) {
         await("playing") { player { playbackState == Player.STATE_READY } }
-        if (player { playWhenReady }) compose.onNodeWithContentDescription("Play/Pause").performClick()
+        if (player { playWhenReady }) {
+            // The service can be ready before the screen has its controller; until then a tap does nothing.
+            val button = hasContentDescription("Play/Pause") and isEnabled()
+            compose.waitUntil(10_000) { exists(button) }
+            compose.onNode(button).performClick()
+        }
         await("paused") { !player { playWhenReady } }
         instrumentation.runOnMainSync { requireNotNull(servicePlayer).seekTo(positionMs) }
         await("at $positionMs ms") { player { playbackState == Player.STATE_READY && currentPosition == positionMs } }
