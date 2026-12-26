@@ -7,7 +7,7 @@ import com.ekkus.offlineytplayer.downloads.DownloadNetworkDecision
 import com.ekkus.offlineytplayer.downloads.DownloadNetworkPolicy
 import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
 
-internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry }
+internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry, Remove }
 internal enum class DownloadVisualState { Active, Paused, Failed, Completed }
 
 internal data class DownloadProgressMetrics(
@@ -32,7 +32,7 @@ internal data class DownloadRowPresentation(
     fun actions(): Set<DownloadRowAction> = when (state) {
         DownloadVisualState.Active -> setOf(DownloadRowAction.Pause, DownloadRowAction.Cancel)
         DownloadVisualState.Paused -> setOf(DownloadRowAction.Resume, DownloadRowAction.Cancel)
-        DownloadVisualState.Failed -> setOf(DownloadRowAction.Retry, DownloadRowAction.Cancel)
+        DownloadVisualState.Failed -> setOf(DownloadRowAction.Retry, DownloadRowAction.Remove)
         DownloadVisualState.Completed -> emptySet()
     }
 
@@ -79,6 +79,7 @@ internal object DownloadRowControlBinding {
             DownloadRowAction.Resume -> gateway.resume(jobId)
             DownloadRowAction.Cancel -> gateway.cancel(jobId)
             DownloadRowAction.Retry -> gateway.retry(jobId)
+            DownloadRowAction.Remove -> gateway.remove(jobId)
         }
         // A successful FFI call can still report an illegal/no-op state transition.
         return result.error == null && result.value == true

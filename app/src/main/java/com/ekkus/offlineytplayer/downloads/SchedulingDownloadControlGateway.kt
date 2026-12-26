@@ -73,6 +73,8 @@ internal class SchedulingDownloadControlGateway(
 
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = delegate.cancel(jobId)
 
+    override fun remove(jobId: String): CoreGatewayResult<Boolean> = delegate.removeDownload(libraryRoot, jobId)
+
     override fun retry(jobId: String): CoreGatewayResult<Boolean> {
         // Plain retry reuses the old links, which may have expired; repairing the language
         // resolves fresh ones and replaces the failed download, also for a stored language

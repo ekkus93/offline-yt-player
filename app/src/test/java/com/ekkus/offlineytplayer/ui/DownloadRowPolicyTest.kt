@@ -17,7 +17,7 @@ class DownloadRowPolicyTest {
             DownloadRowPresentation(DownloadVisualState.Paused, 1, 10).actions(),
         )
         assertEquals(
-            setOf(DownloadRowAction.Retry, DownloadRowAction.Cancel),
+            setOf(DownloadRowAction.Retry, DownloadRowAction.Remove),
             DownloadRowPresentation(DownloadVisualState.Failed, 1, 10, "Network timeout").actions(),
         )
     }

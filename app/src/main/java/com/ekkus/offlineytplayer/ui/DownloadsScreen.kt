@@ -62,10 +62,10 @@ internal object DownloadScreenPolicy {
     fun legalActions(row: DownloadRowModel) = when (row.state) {
         DownloadUiState.Active -> listOf(DownloadRowAction.Pause, DownloadRowAction.Cancel)
         DownloadUiState.Paused -> listOf(DownloadRowAction.Resume, DownloadRowAction.Cancel)
-        DownloadUiState.Failed -> listOf(DownloadRowAction.Retry, DownloadRowAction.Cancel)
-        DownloadUiState.Completed,
-        DownloadUiState.Canceled,
-        -> emptyList()
+        DownloadUiState.Failed -> listOf(DownloadRowAction.Retry, DownloadRowAction.Remove)
+        DownloadUiState.Canceled -> listOf(DownloadRowAction.Remove)
+        // Its video is in the Library, which is where it is removed.
+        DownloadUiState.Completed -> emptyList()
     }
     /**
      * A message about one download ("Cancel requested for …", a failure, tapped details) is
@@ -284,8 +284,8 @@ internal fun DownloadsScreenState.attentionCount(): Int =
         }
         when (row.state) {
             DownloadUiState.Active, DownloadUiState.Paused -> DownloadProgress(row, actions, largest, onAction)
-            DownloadUiState.Failed -> FailedActions(actions, onAction)
-            DownloadUiState.Completed, DownloadUiState.Canceled -> Unit
+            DownloadUiState.Failed, DownloadUiState.Canceled -> StoppedActions(actions, onAction)
+            DownloadUiState.Completed -> Unit
         }
     }
 }
@@ -360,9 +360,9 @@ internal fun DownloadsScreenState.attentionCount(): Int =
     }
 }
 
-/** Retry and Remove, joined: Remove cancels the failed download. */
+/** Retry and Remove, joined, or Remove alone: it takes the download and its partial files away. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun FailedActions(actions: List<DownloadRowAction>, onAction: (DownloadRowAction) -> Unit) {
+@Composable private fun StoppedActions(actions: List<DownloadRowAction>, onAction: (DownloadRowAction) -> Unit) {
     // Wraps rather than squeezes the labels when large text makes the pair wider than the panel.
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         if (DownloadRowAction.Retry in actions) {
@@ -373,12 +373,14 @@ internal fun DownloadsScreenState.attentionCount(): Int =
                 shape = RoundedCornerShape(topStart = 10.dp, topEnd = 5.dp, bottomEnd = 5.dp, bottomStart = 10.dp),
             )
         }
-        if (DownloadRowAction.Cancel in actions) {
+        if (DownloadRowAction.Remove in actions) {
+            // Joined to Retry, its near side is squared off.
+            val near = if (DownloadRowAction.Retry in actions) 5.dp else 10.dp
             DownloadsLabelButton(
                 text = "Remove",
                 icon = painterResource(R.drawable.ic_delete),
-                onClick = { onAction(DownloadRowAction.Cancel) },
-                shape = RoundedCornerShape(topStart = 5.dp, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = 5.dp),
+                onClick = { onAction(DownloadRowAction.Remove) },
+                shape = RoundedCornerShape(topStart = near, topEnd = 10.dp, bottomEnd = 10.dp, bottomStart = near),
                 destructive = true,
             )
         }
@@ -417,4 +419,5 @@ private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
     DownloadRowAction.Resume -> R.drawable.ic_play_arrow
     DownloadRowAction.Retry -> R.drawable.ic_refresh
     DownloadRowAction.Cancel -> R.drawable.ic_close
+    DownloadRowAction.Remove -> R.drawable.ic_delete
 }

@@ -18,16 +18,16 @@ pub fn durable_stop_reason(
     library: &LibraryStore,
     job_id: &str,
 ) -> Result<Option<DurableStopReason>, CoreError> {
-    let reason = library
+    let row = library
         .load_download_snapshots()?
         .into_iter()
-        .find(|snapshot| snapshot.job_id == job_id)
-        .and_then(|snapshot| match snapshot.state {
-            DownloadState::Paused => Some(DurableStopReason::Pause),
-            DownloadState::Canceled => Some(DurableStopReason::Cancel),
-            _ => None,
-        });
-    Ok(reason)
+        .find(|snapshot| snapshot.job_id == job_id);
+    Ok(match row.map(|snapshot| snapshot.state) {
+        Some(DownloadState::Paused) => Some(DurableStopReason::Pause),
+        // A removed download was canceled first; its transfer must stop too.
+        Some(DownloadState::Canceled) | None => Some(DurableStopReason::Cancel),
+        Some(_) => None,
+    })
 }
 
 /// Bridge durable pause/cancel state to an in-flight transfer's cooperative stop flag.
@@ -99,5 +99,17 @@ mod tests {
 
         assert_eq!(propagate_durable_stop(&store, "job", &stop).unwrap(), None);
         assert!(!stop.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_removed_job_stops_its_transfer_like_a_canceled_one() {
+        let store = LibraryStore::open_in_memory().unwrap();
+        let stop = AtomicBool::new(false);
+
+        assert_eq!(
+            propagate_durable_stop(&store, "gone", &stop).unwrap(),
+            Some(DurableStopReason::Cancel)
+        );
+        assert!(stop.load(Ordering::Acquire));
     }
 }

@@ -292,6 +292,38 @@ pub(crate) fn delete_language_download_files(
     Ok(())
 }
 
+/// Deletes what a removed download wrote: each planned file, its partial and the resume
+/// sidecar. A file the Library holds is kept (its partial and sidecar still go). A path
+/// outside the download's own directory, or behind a link, is never followed.
+pub(crate) fn delete_removed_download_files(
+    library_root: &Path,
+    job_id: &str,
+    files: &[(String, bool)],
+) -> Result<(), CoreError> {
+    let item_id = crate::subtitle::parse_attached_job_id(job_id)
+        .map_or_else(|| job_id.to_owned(), |job| job.item_id);
+    let Ok(owned_directory) = owned_item_directory(&item_id) else {
+        return Ok(());
+    };
+    if files.is_empty() {
+        return Ok(());
+    }
+    let canonical_root = canonical_library_root(library_root)?;
+    for (relative_path, in_library) in files {
+        if validate_owned_asset_path(&owned_directory, relative_path).is_err() {
+            continue;
+        }
+        let paths = asset_file_paths(library_root, relative_path);
+        for path in paths.iter().skip(usize::from(*in_library)) {
+            match remove_owned_file(library_root, &canonical_root, path) {
+                Err(error) if error.kind != ErrorKind::InvalidInput => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 fn not_found(message: &str) -> CoreError {
     CoreError::new(ErrorKind::MissingAsset, message, false)
 }

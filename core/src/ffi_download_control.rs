@@ -235,6 +235,29 @@ impl FfiDownloadControlService {
         self.transition(&job_id, DownloadState::Canceled)
     }
 
+    /// Removes a failed or canceled download for good, with the files it left behind under
+    /// `library_root`. Files the Library holds are kept. An unfinished or completed download
+    /// is refused; `updated: false` without an error means there was nothing to remove.
+    pub fn remove(&self, library_root: String, job_id: String) -> FfiDownloadControlResult {
+        let removed = self.library.remove_stopped_download(&job_id, |files| {
+            crate::deletion::delete_removed_download_files(
+                std::path::Path::new(&library_root),
+                &job_id,
+                files,
+            )
+        });
+        match removed {
+            Ok(updated) => FfiDownloadControlResult {
+                updated,
+                error: None,
+            },
+            Err(error) => FfiDownloadControlResult {
+                updated: false,
+                error: Some(crate::ffi::FfiError::from(&error)),
+            },
+        }
+    }
+
     pub fn retry(&self, job_id: String) -> FfiDownloadControlResult {
         match self.retry_inner(&job_id) {
             Ok(updated) => FfiDownloadControlResult {

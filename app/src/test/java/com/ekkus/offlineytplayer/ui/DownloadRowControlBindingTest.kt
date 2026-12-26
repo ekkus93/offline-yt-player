@@ -17,6 +17,7 @@ class DownloadRowControlBindingTest {
             override fun resume(jobId: String) = CoreGatewayResult(false, null)
             override fun cancel(jobId: String) = CoreGatewayResult(false, null)
             override fun retry(jobId: String) = CoreGatewayResult(false, null)
+            override fun remove(jobId: String) = CoreGatewayResult(false, null)
         }
         DownloadRowAction.entries.forEach { action ->
             assertFalse(DownloadRowControlBinding.invoke(action, "job", gateway))
@@ -53,5 +54,15 @@ class DownloadRowControlBindingTest {
         assertEquals(listOf("job-visible"), gateway.resumedJobIds)
         assertEquals(listOf("job-visible"), gateway.canceledJobIds)
         assertEquals(listOf("job-visible"), gateway.retriedJobIds)
+    }
+
+    @Test
+    fun removeTakesTheDownloadAwayRatherThanCancelingIt() {
+        val gateway = FakeDownloadControlGateway()
+
+        assertTrue(DownloadRowControlBinding.invoke(DownloadRowAction.Remove, "job-visible", gateway))
+
+        assertEquals(listOf("job-visible"), gateway.removedJobIds)
+        assertEquals(emptyList<String>(), gateway.canceledJobIds)
     }
 }

@@ -17,7 +17,9 @@ impl DownloadWorker {
                 DownloadState::Canceled => Some(DurableStopReason::Cancel),
                 _ => None,
             },
-            _ => None,
+            Some(_) => None,
+            // Removed from Downloads while this attempt was still running.
+            None => Some(DurableStopReason::Cancel),
         })
     }
 

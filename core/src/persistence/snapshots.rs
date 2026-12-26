@@ -126,6 +126,75 @@ impl LibraryStore {
         Ok(true)
     }
 
+    /// Deletes every record of a failed or canceled download, after `delete_files` has
+    /// removed what it wrote. `delete_files` gets the plan's paths, each with whether the
+    /// Library holds that file. Everything happens under one write transaction, so a retry
+    /// or a new enqueue cannot start in between, and a failure to delete keeps the row.
+    /// `false` when there is no such download; an unfinished or completed one is refused.
+    pub(crate) fn remove_stopped_download(
+        &self,
+        job_id: &str,
+        delete_files: impl FnOnce(&[(String, bool)]) -> Result<(), CoreError>,
+    ) -> Result<bool, CoreError> {
+        let planned = self.planned_asset_paths(job_id)?.unwrap_or_default();
+        let failed = serde_json::to_string(&crate::DownloadState::Failed).map_err(json_error)?;
+        let canceled =
+            serde_json::to_string(&crate::DownloadState::Canceled).map_err(json_error)?;
+        let mut connection = self.connection()?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        let deleted = transaction
+            .execute(
+                "DELETE FROM download_jobs WHERE job_id=?1 AND state_json IN (?2, ?3)",
+                params![job_id, failed, canceled],
+            )
+            .map_err(db_error)?;
+        if deleted == 0 {
+            let exists: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM download_jobs WHERE job_id=?1)",
+                    [job_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            if exists {
+                return Err(CoreError::new(
+                    ErrorKind::InvalidInput,
+                    "only a failed or canceled download can be removed",
+                    false,
+                ));
+            }
+            return Ok(false);
+        }
+        let mut files = Vec::with_capacity(planned.len());
+        for path in planned {
+            let stored = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM assets WHERE relative_path=?1)",
+                    [&path],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            files.push((path, stored));
+        }
+        delete_job_side_records(&transaction, job_id)?;
+        delete_files(&files)?;
+        transaction.commit().map_err(db_error)?;
+        Ok(true)
+    }
+
+    /// Whether a Library item holds the file at `relative_path`.
+    pub(crate) fn stores_asset_path(&self, relative_path: &str) -> Result<bool, CoreError> {
+        self.connection()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM assets WHERE relative_path=?1)",
+                [relative_path],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
+
     pub fn save_download_snapshot(
         &self,
         snapshot: &DurableDownloadSnapshot,

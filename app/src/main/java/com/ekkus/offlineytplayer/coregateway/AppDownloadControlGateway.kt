@@ -22,6 +22,15 @@ interface AppDownloadControlGateway : Closeable {
     fun cancel(jobId: String): CoreGatewayResult<Boolean>
     fun retry(jobId: String): CoreGatewayResult<Boolean>
 
+    /** Takes a failed or canceled download out of Downloads for good, with its partial files. */
+    fun remove(jobId: String): CoreGatewayResult<Boolean> = CoreGatewayResult(
+        value = false,
+        error = CoreGatewayError("unsupported", "Removing downloads is unavailable", false),
+    )
+
+    /** [remove], for the gateway that needs to be told where the files are. */
+    fun removeDownload(libraryRoot: String, jobId: String): CoreGatewayResult<Boolean> = remove(jobId)
+
     /**
      * Asks Android to run a download that is already queued, after it once refused to. Nothing
      * in the core changes.
@@ -128,6 +137,15 @@ class GeneratedUniffiDownloadControlGateway private constructor(
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = control("cancel", jobId)
 
     override fun retry(jobId: String): CoreGatewayResult<Boolean> = control("retry", jobId)
+
+    override fun removeDownload(libraryRoot: String, jobId: String): CoreGatewayResult<Boolean> {
+        checkNotMainThread()
+        val result = callFfi("remove", libraryRoot, jobId)
+        return CoreGatewayResult(
+            value = readBoolean(result, "updated"),
+            error = readError(result),
+        )
+    }
 
     override fun audioLanguageDownload(jobId: String): CoreAudioLanguageDownload? = audioLanguageLookup(jobId)
 
@@ -242,6 +260,7 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
     val resumedJobIds = mutableListOf<String>()
     val canceledJobIds = mutableListOf<String>()
     val retriedJobIds = mutableListOf<String>()
+    val removedJobIds = mutableListOf<String>()
     val addedAudioLanguages = mutableListOf<Pair<String, String>>()
     val audioLanguageDownloads = mutableMapOf<String, CoreAudioLanguageDownload>()
     var addAudioLanguageResult: CoreGatewayResult<String> = CoreGatewayResult(value = "language-job", error = null)
@@ -289,6 +308,11 @@ class FakeDownloadControlGateway : AppDownloadControlGateway {
 
     override fun retry(jobId: String): CoreGatewayResult<Boolean> {
         retriedJobIds += jobId
+        return CoreGatewayResult(value = true, error = null)
+    }
+
+    override fun remove(jobId: String): CoreGatewayResult<Boolean> {
+        removedJobIds += jobId
         return CoreGatewayResult(value = true, error = null)
     }
 

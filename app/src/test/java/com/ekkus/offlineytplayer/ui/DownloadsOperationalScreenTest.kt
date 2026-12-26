@@ -34,7 +34,7 @@ class DownloadsOperationalScreenTest {
             DownloadScreenPolicy.legalActions(row(DownloadUiState.Completed)),
         )
         assertEquals(
-            emptyList<DownloadRowAction>(),
+            listOf(DownloadRowAction.Remove),
             DownloadScreenPolicy.legalActions(row(DownloadUiState.Canceled)),
         )
         assertEquals(
@@ -46,7 +46,7 @@ class DownloadsOperationalScreenTest {
             DownloadScreenPolicy.legalActions(row(DownloadUiState.Paused)),
         )
         assertEquals(
-            listOf(DownloadRowAction.Retry, DownloadRowAction.Cancel),
+            listOf(DownloadRowAction.Retry, DownloadRowAction.Remove),
             DownloadScreenPolicy.legalActions(row(DownloadUiState.Failed)),
         )
     }

@@ -149,6 +149,7 @@ impl DownloadWorker {
                 now_epoch_ms,
             );
             self.clear_removed_item_language(item);
+            self.clear_removed_download(item);
             match outcome {
                 Ok(progress_events) => {
                     report.progress_events.extend(progress_events);
@@ -817,6 +818,34 @@ impl DownloadWorker {
             &paths,
         );
         let _ = self.library.discard_staged_assets(&item.job_id);
+    }
+
+    /// A download removed while its attempt was still stopping leaves nothing that would
+    /// use what the attempt wrote after the removal cleaned up. Best effort: the startup
+    /// cleanup covers whatever cannot be removed here.
+    fn clear_removed_download(&self, item: &DownloadWorkItem) {
+        let removed = self
+            .library
+            .load_download_snapshots()
+            .is_ok_and(|rows| rows.iter().all(|row| row.job_id != item.job_id));
+        if !removed {
+            return;
+        }
+        let files: Vec<_> = item
+            .plan
+            .assets
+            .iter()
+            .map(|asset| {
+                let path = asset.relative_path.clone();
+                let stored = self.library.stores_asset_path(&path).unwrap_or(true);
+                (path, stored)
+            })
+            .collect();
+        let _ = crate::deletion::delete_removed_download_files(
+            &self.library_root,
+            &item.job_id,
+            &files,
+        );
     }
 
     fn transfer_with_durable_stop(
