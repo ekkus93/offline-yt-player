@@ -27,6 +27,14 @@ if [ ! -f "$keystore" ]; then
     echo "No keystore at $keystore." >&2
     exit 2
 fi
+# apksigner runs `java`. Fail before the long build if there is none.
+if [ -n "${JAVA_HOME:-}" ]; then
+    PATH=$JAVA_HOME/bin:$PATH
+fi
+if ! command -v java >/dev/null 2>&1; then
+    echo "apksigner needs java; set JAVA_HOME to a JDK 17." >&2
+    exit 2
+fi
 cd "$checkout"
 sha=$(git rev-parse HEAD)
 GITHUB_SHA=$sha ./gradlew --no-daemon --init-script "$scripts_dir/bench_application_id.gradle" \
