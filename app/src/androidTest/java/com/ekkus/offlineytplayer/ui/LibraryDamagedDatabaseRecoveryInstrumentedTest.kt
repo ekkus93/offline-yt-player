@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.ekkus.offlineytplayer.MainActivity
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
+import com.ekkus.offlineytplayer.grantNotificationPermission
 import com.ekkus.offlineytplayer.coregateway.StartupReconciliationGate
 import java.io.File
 import java.io.RandomAccessFile
@@ -111,6 +112,7 @@ class LibraryDamagedDatabaseRecoveryInstrumentedTest {
     }
 
     private fun launch(database: File, assertions: () -> Unit) {
+        grantNotificationPermission()
         MainActivityDependencyOverrides.installCoreForInstrumentation {
             GeneratedUniffiCoreGateway.open(database.absolutePath)
         }
