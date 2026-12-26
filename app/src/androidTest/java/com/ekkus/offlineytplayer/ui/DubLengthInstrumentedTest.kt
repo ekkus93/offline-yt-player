@@ -224,10 +224,10 @@ class DubLengthInstrumentedTest {
             .fetchSemanticsNodes().isNotEmpty()
     }
 
-    /** The screen stores 0 for a finished video, always against the video's 20 s. */
+    /** The screen saves the end, against the video's 20 s; the core stores that as the start. */
     private fun assertFinishedIsSaved() {
-        compose.waitUntil(10_000) { saved.lastOrNull() == (0L to 20_000L) }
-        assertTrue("saved $saved", saved.all { it.second == 20_000L && it.first in 0L until 15_000L })
+        compose.waitUntil(10_000) { saved.lastOrNull()?.let { it.first in 18_000L..20_000L } == true }
+        assertTrue("saved $saved", saved.all { it.second == 20_000L && it.first in 0L..20_000L })
     }
 
     private data class Audio(val file: String, val rate: Int)
