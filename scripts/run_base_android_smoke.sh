@@ -59,6 +59,7 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.AddDefaultQualityInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryAudioOnlyInstrumentedTest \
     com.ekkus.offlineytplayer.ui.PlayerAudioLanguageInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.PlayerPlayPauseDuringLoadingInstrumentedTest \
     com.ekkus.offlineytplayer.ui.DubLengthInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryResumePositionInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryDamagedDatabaseRecoveryInstrumentedTest \
