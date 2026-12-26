@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -55,7 +56,7 @@ class DownloadsDetailsMessageInstrumentedTest {
     fun dismissPutsTheDetailsAway() {
         show()
         openDetails()
-        compose.onNodeWithText("Dismiss").performClick()
+        compose.onNodeWithContentDescription("Dismiss").performClick()
         message.assertDoesNotExist()
     }
 
@@ -84,7 +85,7 @@ class DownloadsDetailsMessageInstrumentedTest {
     private fun longReason(fontScale: Float) {
         show(listOf(failed.copy(error = "Download server returned " + "a very long reason ".repeat(60))), fontScale)
         compose.onNodeWithText("Broken video").performClick()
-        compose.onNodeWithText("Dismiss").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Dismiss").assertIsDisplayed()
         // The failed row's two buttons are still on screen under the message.
         val box = compose.onNodeWithText("Retry").assertIsDisplayed().fetchSemanticsNode()
         assertTrue("Retry is clipped", box.boundsInRoot.height >= box.size.height)

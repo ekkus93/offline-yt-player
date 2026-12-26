@@ -51,6 +51,18 @@ internal fun libraryMetaLine(row: LibraryRowModel, featured: Boolean): String {
     return SourceMetadataPolicy.diagnostic(row.detail)
 }
 
+/**
+ * The featured video's line with its languages counted, or null when there are not several to
+ * count.
+ */
+internal fun libraryShortMetaLine(row: LibraryRowModel): String? {
+    if (LibraryPlaybackRoute.assetFor(row) == null) return null
+    val languages = libraryLanguageNames(row)
+    if (languages.size < 2) return null
+    val size = row.totalBytes?.takeIf { it > 0L }?.let(DisplayFormat::bytes)
+    return listOfNotNull(AddPresentation.audioShortValue(languages), size).joinToString(", ")
+}
+
 /** What removing [row] deletes, in plain words. */
 internal fun libraryRemoveWarning(row: LibraryRowModel): String {
     val extras = row.storedAudio.extraTracks.size

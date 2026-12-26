@@ -1,6 +1,9 @@
 package com.ekkus.offlineytplayer.ui
 
 import android.graphics.Bitmap
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -168,6 +171,30 @@ internal fun LibraryProgress(fraction: Float, modifier: Modifier = Modifier) {
 }
 
 /**
+ * The featured video's languages and size on one line. When they do not fit, the languages are
+ * counted, as on Add ("English + 3 more"), so that the size stays in view.
+ */
+@Composable
+private fun FeaturedFacts(item: LibraryRowModel, modifier: Modifier) {
+    val full = libraryMetaLine(item, featured = true)
+    val short = libraryShortMetaLine(item)
+    val style = MaterialTheme.typography.bodyMedium
+    val measurer = rememberTextMeasurer()
+    val base = LocalTextStyle.current
+    BoxWithConstraints(modifier) {
+        val fits = measurer.measure(full, base.merge(style), softWrap = false, maxLines = 1).size.width <=
+            constraints.maxWidth
+        Text(
+            if (fits || short == null) full else short,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (fits || short == null) 1 else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
  * The featured video's words and actions: the continue label, title, facts, progress, then the
  * play button beside the button that opens its details.
  */
@@ -202,16 +229,7 @@ internal fun LibraryFeaturedText(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!largest) {
-            Text(
-                libraryMetaLine(item, featured = true),
-                modifier = Modifier.padding(top = if (large) 4.dp else 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        if (!largest) FeaturedFacts(item, Modifier.padding(top = if (large) 4.dp else 8.dp))
         item.watchedFraction()?.takeIf { resuming }?.let {
             LibraryProgress(it, Modifier.padding(top = if (large) 8.dp else 16.dp))
         }
