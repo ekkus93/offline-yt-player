@@ -16,17 +16,23 @@ opt-in local install retry relies on. The APKs must already be built.
 OYP_APPLICATION_ID_SUFFIX names the suffix the APKs were built with (see
 scripts/bench_application_id.gradle), so an isolated copy of the app can be tested beside an
 installed one. Only the packages with that suffix are then installed and uninstalled.
+
+Uninstalling deletes the app's data, so on a physical device a run under the real application id
+is refused before anything changes (scripts/physical_device_guard.py).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import physical_device_guard
 
 APP_PACKAGE = "com.ekkus.offlineytplayer"
 TEST_PACKAGE = "com.ekkus.offlineytplayer.test"
@@ -137,6 +143,14 @@ def app_package() -> str:
     return APP_PACKAGE + os.environ.get("OYP_APPLICATION_ID_SUFFIX", "")
 
 
+def built_package() -> str | None:
+    """The application id Gradle recorded beside the app APK, when it did."""
+    try:
+        return json.loads((APP_APK.parent / "output-metadata.json").read_text())["applicationId"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def uninstall_both() -> None:
     for package in (app_package(), f"{app_package()}.test"):
         adb("uninstall", package, timeout=120)
@@ -146,6 +160,10 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--class", dest="test_class", required=True, help="CLASS or CLASS#METHOD")
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("ANDROID_INSTRUMENT_TIMEOUT_SECONDS", "1200")))
+    parser.add_argument(
+        physical_device_guard.OVERRIDE_FLAG, dest="allow_physical", action="store_true",
+        help=physical_device_guard.OVERRIDE_HELP,
+    )
     args = parser.parse_args(argv)
     if "," in args.test_class:
         parser.error("run one class per invocation")
@@ -155,6 +173,14 @@ def main(argv: list[str]) -> int:
             return 1
 
     device = os.environ.get("ANDROID_SERIAL") or "device"
+    try:
+        # An APK built under another id than the suffix says is installed all the same, so both count.
+        os.environ["ANDROID_SERIAL"] = physical_device_guard.check(
+            os.environ.get("ANDROID_SERIAL"), {app_package(), built_package() or app_package()}, args.allow_physical
+        )
+    except physical_device_guard.Refused as refusal:
+        print(f"ANDROID_INSTRUMENT_REFUSED {refusal}")
+        return 1
     # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
     report = RESULTS_DIR / f"TEST-{device}.xml"
     report.unlink(missing_ok=True)

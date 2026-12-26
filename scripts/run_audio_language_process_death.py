@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from physical_device_guard import PROPERTIES, is_emulator
 from run_instrumentation_class import (
     APP_APK,
     APP_PACKAGE,
@@ -213,7 +214,8 @@ def main() -> int:
     if not os.environ.get("ANDROID_SERIAL"):
         print("AUDIO_PROCESS_DEATH_REFUSED set ANDROID_SERIAL to an emulator")
         return 1
-    if shell("getprop ro.kernel.qemu; getprop ro.boot.qemu").stdout.split().count("1") == 0:
+    # No override here: the run also changes the device's network settings.
+    if not is_emulator(shell(PROPERTIES).stdout):
         print("AUDIO_PROCESS_DEATH_REFUSED not an emulator; this run uninstalls the app and its data")
         return 1
     for apk in (APP_APK, TEST_APK):

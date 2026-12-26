@@ -2,6 +2,7 @@
 # Run the required Android smoke suite on a local emulator or phone.
 #
 #   ANDROID_SERIAL=<serial> sh scripts/run_local_device_smoke.sh [--landscape]
+#       [--allow-uninstall-on-physical-device]
 #
 # Differences from CI (which calls run_required_android_smoke.sh directly):
 # - The device's rotation settings are pinned for the run and restored afterwards.
@@ -12,7 +13,10 @@
 # - "Failed to install APK" with no test results is retried (default 2 times,
 #   override with ANDROID_SMOKE_INSTALL_RETRIES), for Samsung's slow install
 #   verification. Test failures are never retried.
-# Note: connectedDebugAndroidTest uninstalls the app afterwards, wiping its data.
+#
+# Every class uninstalls the app, which deletes its data. A physical device is therefore refused
+# unless --allow-uninstall-on-physical-device is given (scripts/physical_device_guard.py).
+# To test on a phone and keep its Library, use scripts/run_a54_acceptance.sh.
 set -eu
 
 if [ -z "${ANDROID_SERIAL:-}" ]; then
@@ -22,11 +26,14 @@ fi
 export ANDROID_SERIAL
 
 orientation=portrait
-case "${1:-}" in
-    "") ;;
-    --landscape) orientation=landscape ;;
-    *) echo "usage: ANDROID_SERIAL=<serial> $0 [--landscape]" >&2; exit 2 ;;
-esac
+allow=
+for arg in "$@"; do
+    case "$arg" in
+        --landscape) orientation=landscape ;;
+        --allow-uninstall-on-physical-device) allow=$arg ;;
+        *) echo "usage: ANDROID_SERIAL=<serial> $0 [--landscape] [--allow-uninstall-on-physical-device]" >&2; exit 2 ;;
+    esac
+done
 
 adb_bin=${ADB:-adb}
 if ! command -v "$adb_bin" >/dev/null 2>&1; then
@@ -38,6 +45,10 @@ if [ "$(adb_cmd get-state 2>/dev/null)" != "device" ]; then
     echo "Device $ANDROID_SERIAL is not connected and ready." >&2
     exit 2
 fi
+
+# Before any setting is touched. $allow is empty unless the flag was given.
+ADB="$adb_bin" python3 scripts/physical_device_guard.py \
+    --package "com.ekkus.offlineytplayer${OYP_APPLICATION_ID_SUFFIX:-}" $allow > /dev/null
 
 read_setting() { adb_cmd shell settings get system "$1" | tr -d '\r'; }
 saved_accelerometer=$(read_setting accelerometer_rotation)
@@ -69,5 +80,5 @@ adb_cmd shell input keyevent KEYCODE_HOME
 echo "LOCAL_SMOKE_DEVICE serial=$ANDROID_SERIAL model=$(adb_cmd shell getprop ro.product.model | tr -d '\r') sdk=$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r') orientation=$orientation"
 
 export ANDROID_SMOKE_INSTALL_RETRIES="${ANDROID_SMOKE_INSTALL_RETRIES:-2}"
-sh scripts/run_required_android_smoke.sh
+sh scripts/run_required_android_smoke.sh $allow
 echo "LOCAL_SMOKE_OK serial=$ANDROID_SERIAL orientation=$orientation"

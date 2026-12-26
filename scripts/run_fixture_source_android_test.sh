@@ -5,6 +5,9 @@
 # `--features fixture-sources`. With default libraries every method skips by an
 # assumption and `am instrument` still reports OK, so each method is required to
 # pass by name and any skip in the class fails.
+#
+# Arguments are passed on to run_instrumentation_class.py, which refuses a physical device
+# without --allow-uninstall-on-physical-device.
 set -eu
 
 test_class=com.ekkus.offlineytplayer.ui.LibraryAddAudioLanguageFixtureSourceInstrumentedTest
@@ -22,7 +25,7 @@ fi
 # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
 rm -rf "$results"
 status=0
-python3 scripts/run_instrumentation_class.py --class "$test_class" > "$logs/instrumentation.log" 2>&1 || status=$?
+python3 scripts/run_instrumentation_class.py --class "$test_class" "$@" > "$logs/instrumentation.log" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
     tail -n 80 "$logs/instrumentation.log" || true
     python3 scripts/summarize_android_test_failures.py || true

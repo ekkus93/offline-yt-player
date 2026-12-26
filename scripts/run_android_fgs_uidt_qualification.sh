@@ -3,6 +3,14 @@
 # when its XML proves the emulator was not recognized as a compatible device.
 # Never turn an executed failing assertion into a passing CI result.
 set -euo pipefail
+# This installs over the real app and runs tests in its data, which can delete its Library, so a
+# physical device is refused (scripts/physical_device_guard.py). The serial is pinned for all adb calls.
+case "$*" in
+    ""|--allow-uninstall-on-physical-device) ;;
+    *) echo "usage: $0 [--allow-uninstall-on-physical-device]" >&2; exit 2 ;;
+esac
+ANDROID_SERIAL=$(python3 scripts/physical_device_guard.py --package com.ekkus.offlineytplayer "$@")
+export ANDROID_SERIAL
 
 PACKAGE_NAME=com.ekkus.offlineytplayer
 TIMEOUT_KEY=data_sync_fgs_timeout_duration

@@ -20,10 +20,13 @@ case "$1" in
     shell)
         shift
         mkdir -p settings
+        # The guard passes its three property reads as one argument.
+        set -- $*
         case "$1 $2 $3" in
             "settings get system") cat "settings/$4" 2>/dev/null || echo null ;;
             "settings put system") echo "$5" > "settings/$4" ;;
             "settings delete system") rm -f "settings/$4" ;;
+            "getprop ro.kernel.qemu;"*) echo "${FAKE_QEMU-1}" ;;
             *) echo fake ;;
         esac ;;
 esac
@@ -36,9 +39,11 @@ class LocalDeviceSmokeWrapperTests(unittest.TestCase):
             root = Path(tmp)
             (root / "scripts").mkdir()
             shutil.copy2(WRAPPER, root / "scripts" / WRAPPER.name)
+            shutil.copy2(WRAPPER.parent / "physical_device_guard.py", root / "scripts")
             (root / "scripts/run_required_android_smoke.sh").write_text(
                 "#!/bin/sh\n"
                 "echo \"retries=$ANDROID_SMOKE_INSTALL_RETRIES serial=$ANDROID_SERIAL\" > driver.log\n"
+                "echo \"$*\" > driver-args\n"
                 "cp settings/user_rotation driver-user-rotation 2>/dev/null || true\n"
                 "cp settings/accelerometer_rotation driver-accelerometer 2>/dev/null || true\n"
                 f"exit {driver_exit}\n"
@@ -65,6 +70,7 @@ class LocalDeviceSmokeWrapperTests(unittest.TestCase):
 
             state = {
                 "driver": read("driver.log"),
+                "driver_args": read("driver-args"),
                 "driver_user_rotation": read("driver-user-rotation"),
                 "driver_accelerometer": read("driver-accelerometer"),
                 "user_rotation": read("settings/user_rotation"),
@@ -113,6 +119,23 @@ class LocalDeviceSmokeWrapperTests(unittest.TestCase):
         result, state = self.run_wrapper(extra_env={"ANDROID_SMOKE_INSTALL_RETRIES": "0"})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual("retries=0 serial=emulator-5560", state["driver"])
+
+    def test_refuses_a_physical_device_before_changing_it(self):
+        result, state = self.run_wrapper(serial="R5TESTPHONE", extra_env={"FAKE_QEMU": ""})
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("REFUSED", result.stderr)
+        self.assertIsNone(state["driver"])
+        self.assertNotIn("settings", state["adb_calls"])
+        self.assertNotIn("input", state["adb_calls"])
+
+    def test_the_override_reaches_the_driver_only_when_given(self):
+        flag = "--allow-uninstall-on-physical-device"
+        result, state = self.run_wrapper()
+        self.assertEqual("", state["driver_args"], result.stderr)
+        result, state = self.run_wrapper(flag, "--landscape", serial="R5TESTPHONE", extra_env={"FAKE_QEMU": ""})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(flag, state["driver_args"])
+        self.assertEqual("1", state["driver_user_rotation"])
 
     def test_rejects_unknown_arguments(self):
         result, state = self.run_wrapper("--sideways")

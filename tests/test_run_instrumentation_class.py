@@ -66,7 +66,23 @@ calls = pathlib.Path(os.environ['FAKE_ADB_CALLS'])
 with calls.open('a') as out:
     out.write(json.dumps(sys.argv[1:]) + '\\n')
 args = sys.argv[1:]
-if args[0] == 'install':
+pinned = os.environ.get('ANDROID_SERIAL')
+with calls.with_name('serials.log').open('a') as out:
+    out.write(json.dumps([args[0], pinned]) + '\\n')
+if args[0] == '-s':
+    args = args[2:]
+if args[0] == 'devices':
+    print('List of devices attached')
+    for serial in config.get('devices', ['emulator-5554']):
+        print(serial + '\\tdevice')
+elif args[0] == 'shell' and args[1].startswith('getprop '):
+    if config.get('getprop_fails'):
+        print('adb: device offline', file=sys.stderr)
+        sys.exit(1)
+    props = config.get('props', {'ro.kernel.qemu': '1'})
+    for command in args[1].split(';'):
+        print(props.get(command.split()[1], ''))
+elif args[0] == 'install':
     if config.get('install_fails'):
         print('Performing Streamed Install')
         print('adb: failed to install: INSTALL_FAILED_VERIFICATION_FAILURE', file=sys.stderr)
@@ -124,6 +140,7 @@ class RunnerCommandTests(unittest.TestCase):
                 [sys.executable, str(RUNNER), "--class", test_class], cwd=root, env=env, capture_output=True, text=True, check=False
             )
             calls = [json.loads(line) for line in (root / "calls.log").read_text().splitlines()]
+            calls = [c for c in calls if "getprop " not in c[-1]]
             reports = list((root / runner.RESULTS_DIR).glob("*.xml")) if (root / runner.RESULTS_DIR).exists() else []
             xml = ET.parse(reports[0]).getroot() if reports else None
             return result, calls, xml
@@ -179,6 +196,113 @@ class RunnerCommandTests(unittest.TestCase):
             [sys.executable, str(RUNNER), "--class", "a.B,a.C"], capture_output=True, text=True, check=False
         )
         self.assertEqual(2, result.returncode)
+
+
+REAL = "com.ekkus.offlineytplayer"
+FLAG = "--allow-uninstall-on-physical-device"
+PHONE = {"ro.hardware": "exynos1380"}
+PROPERTY_QUERY = "getprop ro.kernel.qemu; getprop ro.boot.qemu; getprop ro.hardware"
+
+
+class PhysicalDeviceGuardTests(unittest.TestCase):
+    def run_runner(self, *args, serial="R5TESTPHONE", suffix="", apk_id=None, **config):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for apk in (runner.APP_APK, runner.TEST_APK):
+                (root / apk).parent.mkdir(parents=True, exist_ok=True)
+                (root / apk).write_bytes(b"apk")
+            if apk_id:
+                metadata = {"applicationId": apk_id}
+                (root / runner.APP_APK.parent / "output-metadata.json").write_text(json.dumps(metadata))
+            adb = root / "fake-adb"
+            adb.write_text(FAKE_ADB)
+            adb.chmod(0o755)
+            (root / "state.json").write_text(json.dumps({"output": PASS_OUTPUT, **config}))
+            env = {k: v for k, v in os.environ.items() if k not in ("ANDROID_SERIAL", "OYP_APPLICATION_ID_SUFFIX")}
+            env.update(
+                ADB=str(adb), FAKE_ADB_STATE=str(root / "state.json"), FAKE_ADB_CALLS=str(root / "calls.log"),
+                OYP_APPLICATION_ID_SUFFIX=suffix,
+            )
+            if serial:
+                env["ANDROID_SERIAL"] = serial
+            result = subprocess.run(
+                [sys.executable, str(RUNNER), "--class", "com.example.ATest", *args],
+                cwd=root, env=env, capture_output=True, text=True, check=False,
+            )
+
+            def lines(name):
+                path = root / name
+                return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+            self.serials = lines("serials.log")
+            self.reports = sorted(p.name for p in (root / runner.RESULTS_DIR).glob("*.xml"))
+            return result, lines("calls.log")
+
+    def assert_refused(self, result, calls):
+        output = result.stdout + result.stderr
+        self.assertNotEqual(0, result.returncode, output)
+        self.assertIn("REFUSED", output)
+        for call in calls:
+            call = call[2:] if call[0] == "-s" else call
+            self.assertTrue(call == ["devices"] or call == ["shell", PROPERTY_QUERY], call)
+
+    def assert_ran(self, result, calls, package=REAL):
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn(["uninstall", package], calls)
+        self.assertNotIn("REFUSED", result.stdout + result.stderr)
+
+    def test_each_emulator_property_identifies_an_emulator(self):
+        for props in ({"ro.kernel.qemu": "1"}, {"ro.boot.qemu": "1"}, {"ro.hardware": "ranchu"}, {"ro.hardware": "goldfish"}):
+            with self.subTest(props):
+                result, calls = self.run_runner(serial="emulator-5554", props=props)
+                self.assert_ran(result, calls)
+                self.assertEqual(["-s", "emulator-5554", "shell", PROPERTY_QUERY], calls[0])
+                self.assertEqual(1, sum("getprop " in c[-1] for c in calls))
+                self.assertEqual("", result.stderr)
+
+    def test_a_physical_device_with_the_real_id_is_refused_before_any_change(self):
+        result, calls = self.run_runner(props=PHONE)
+        self.assert_refused(result, calls)
+        message = result.stdout + result.stderr
+        for text in ("R5TESTPHONE", REAL, "uninstall", "Library", "scripts/run_a54_acceptance.sh"):
+            self.assertIn(text, message)
+
+    def test_an_emulator_looking_serial_is_not_proof(self):
+        self.assert_refused(*self.run_runner(serial="emulator-5554", props=PHONE))
+
+    def test_a_failed_property_check_refuses(self):
+        self.assert_refused(*self.run_runner(serial="emulator-5554", getprop_fails=True))
+
+    def test_the_bench_id_runs_on_a_physical_device(self):
+        result, calls = self.run_runner(suffix=".bench", props=PHONE, apk_id=REAL + ".bench")
+        self.assert_ran(result, calls, REAL + ".bench")
+        self.assertNotIn(["uninstall", REAL], calls)
+
+    def test_an_apk_built_with_the_real_id_is_not_installed_on_a_phone_under_a_suffix(self):
+        self.assert_refused(*self.run_runner(suffix=".bench", props=PHONE, apk_id=REAL))
+
+    def test_the_override_flag_runs_on_a_physical_device(self):
+        self.assert_ran(*self.run_runner(FLAG, props=PHONE))
+
+    def test_the_override_is_in_the_help(self):
+        result = subprocess.run([sys.executable, str(RUNNER), "--help"], capture_output=True, text=True, check=False)
+        self.assertIn(FLAG, result.stdout)
+
+    def test_no_serial_with_two_devices_is_refused_whatever_the_id_or_override(self):
+        two = ["emulator-5554", "R5TESTPHONE"]
+        for args, suffix in (((), ""), ((), ".bench"), ((FLAG,), "")):
+            with self.subTest(args=args, suffix=suffix):
+                result, calls = self.run_runner(*args, serial=None, suffix=suffix, devices=two)
+                self.assert_refused(result, calls)
+                self.assertIn("ANDROID_SERIAL", result.stdout + result.stderr)
+
+    def test_no_serial_with_one_emulator_runs_and_pins_that_emulator(self):
+        result, calls = self.run_runner(serial=None, devices=["emulator-5556"])
+        self.assert_ran(result, calls)
+        changes = [pinned for verb, pinned in self.serials if verb not in ("devices", "-s")]
+        self.assertEqual({"emulator-5556"}, set(changes))
+        # The report keeps the name it had before the serial was resolved.
+        self.assertEqual(["TEST-device.xml"], self.reports)
 
 
 if __name__ == "__main__":

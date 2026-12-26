@@ -12,6 +12,9 @@
 #
 # Every class runs even after a failure so one CI run reports all failing
 # classes; the script exits non-zero if any class failed or did not execute.
+#
+# Arguments are passed on to run_instrumentation_class.py, which refuses a physical device
+# without --allow-uninstall-on-physical-device.
 set -u
 
 mkdir -p app/build/reports/androidSmokeLogs
@@ -73,7 +76,7 @@ do
 
     # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
     rm -rf app/build/outputs/androidTest-results/connected "$report_dir"
-    if ! python3 scripts/run_instrumentation_class.py --class "$base_class" > "$log" 2>&1
+    if ! python3 scripts/run_instrumentation_class.py --class "$base_class" "$@" > "$log" 2>&1
     then
         echo "ANDROID_BASE_SMOKE_FAILED $base_class"
         tail -n 80 "$log" || true

@@ -7,6 +7,9 @@
 # SnapshotStateObserver cross-thread state in the bulk suite; isolate their
 # ActivityScenario lifecycle and require executable-method evidence.
 # Each fresh XML report must prove a non-skipped test from that exact class.
+#
+# Arguments are passed on to run_instrumentation_class.py, which refuses a physical device
+# without --allow-uninstall-on-physical-device.
 set -eu
 
 mkdir -p app/build/reports/androidSmokeLogs
@@ -61,7 +64,7 @@ do
     while :; do
         # Remove prior reports before executing so a cached/stale XML cannot pass the gate.
         rm -rf app/build/outputs/androidTest-results/connected
-        if python3 scripts/run_instrumentation_class.py --class "$required_class" > "$log" 2>&1
+        if python3 scripts/run_instrumentation_class.py --class "$required_class" "$@" > "$log" 2>&1
         then
             break
         fi
