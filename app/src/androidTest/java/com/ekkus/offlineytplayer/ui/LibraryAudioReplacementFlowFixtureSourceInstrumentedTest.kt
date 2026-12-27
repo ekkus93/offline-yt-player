@@ -492,8 +492,7 @@ class LibraryAudioReplacementFlowFixtureSourceInstrumentedTest : LibraryAudioLan
         compose.waitUntil(60_000) { downloads().any { it.first == jobId && it.second == state } }
 
     private fun assertState(step: String) {
-        val directory = itemDirectory(item)
-        val found = directory.walkTopDown().filter(File::isFile).associateBy { it.relativeTo(directory).path }
+        val found = itemFiles(item)
         assertEquals("files after: $step", files.keys.toList(), found.keys.sorted())
         files.forEach { (name, bytes) ->
             assertArrayEquals("bytes of $name after: $step", bytes, found.getValue(name).readBytes())

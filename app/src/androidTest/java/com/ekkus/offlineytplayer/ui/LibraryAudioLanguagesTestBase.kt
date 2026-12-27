@@ -166,11 +166,24 @@ abstract class LibraryAudioLanguagesTestBase {
 
     protected fun itemDirectory(item: String) = File(context.filesDir, "items/$item")
 
-    protected fun assertFiles(item: String, vararg expected: String) {
+    /**
+     * The item's files by path. A download is recorded as complete just before its hidden
+     * transfer files go, so those get a moment; one that stays is returned with the rest.
+     */
+    protected fun itemFiles(item: String): Map<String, File> {
         val directory = itemDirectory(item)
-        val found = directory.walkTopDown().filter(File::isFile).map { it.relativeTo(directory).path }.sorted().toList()
-        assertEquals(expected.toList(), found)
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        while (true) {
+            val files = directory.walkTopDown().filter(File::isFile).toList()
+            if (files.none { it.name.startsWith(".") } || SystemClock.elapsedRealtime() >= deadline) {
+                return files.associateBy { it.relativeTo(directory).path }
+            }
+            SystemClock.sleep(50)
+        }
     }
+
+    protected fun assertFiles(item: String, vararg expected: String) =
+        assertEquals(expected.toList(), itemFiles(item).keys.sorted())
 
     protected fun asset(name: String): ByteArray =
         instrumentation.context.assets.open("playback/$name").use { it.readBytes() }
