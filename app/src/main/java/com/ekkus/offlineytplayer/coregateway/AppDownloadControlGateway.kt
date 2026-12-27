@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import com.ekkus.offlineytplayer.core.FfiDownloadControlService
+import com.ekkus.offlineytplayer.core.FfiStreamSelection
 import java.io.Closeable
 import java.lang.reflect.Method
 import java.util.concurrent.Future
@@ -30,6 +32,37 @@ interface AppDownloadControlGateway : Closeable {
 
     /** [remove], for the gateway that needs to be told where the files are. */
     fun removeDownload(libraryRoot: String, jobId: String): CoreGatewayResult<Boolean> = remove(jobId)
+
+    /**
+     * What a failed whole-video download whose selected stream is gone can be given instead.
+     * The source is resolved again; nothing is changed.
+     */
+    fun downloadChoices(jobId: String): CoreGatewayResult<CoreDownloadChoices> = CoreGatewayResult(
+        value = null,
+        error = CoreGatewayError("unsupported", "Choosing again is unavailable", false),
+    )
+
+    /** [downloadChoices], for the gateway that needs to be told where the files are. */
+    fun downloadChoices(libraryRoot: String, jobId: String): CoreGatewayResult<CoreDownloadChoices> =
+        downloadChoices(jobId)
+
+    /**
+     * Applies [selections] (piece to option) to that download and queues it. A false value
+     * without an error means the download changed since [revision] was read.
+     */
+    fun chooseAgain(jobId: String, revision: String, selections: Map<String, String>): CoreGatewayResult<Boolean> =
+        CoreGatewayResult(
+            value = false,
+            error = CoreGatewayError("unsupported", "Choosing again is unavailable", false),
+        )
+
+    /** [chooseAgain], for the gateway that needs to be told where the files are. */
+    fun chooseAgain(
+        libraryRoot: String,
+        jobId: String,
+        revision: String,
+        selections: Map<String, String>,
+    ): CoreGatewayResult<Boolean> = chooseAgain(jobId, revision, selections)
 
     /**
      * Asks Android to run a download that is already queued, after it once refused to. Nothing
@@ -144,6 +177,35 @@ class GeneratedUniffiDownloadControlGateway private constructor(
         return CoreGatewayResult(
             value = readBoolean(result, "updated"),
             error = readError(result),
+        )
+    }
+
+    override fun downloadChoices(libraryRoot: String, jobId: String): CoreGatewayResult<CoreDownloadChoices> {
+        checkNotMainThread()
+        val choices = (ffiService as FfiDownloadControlService).downloadChoices(libraryRoot, jobId)
+        val error = choices.error
+        return CoreGatewayResult(
+            value = if (error == null) choices.toCore() else null,
+            error = error?.let { CoreGatewayError(it.kind.toString(), it.message, it.retryable) },
+        )
+    }
+
+    override fun chooseAgain(
+        libraryRoot: String,
+        jobId: String,
+        revision: String,
+        selections: Map<String, String>,
+    ): CoreGatewayResult<Boolean> {
+        checkNotMainThread()
+        val result = (ffiService as FfiDownloadControlService).chooseDownloadAgain(
+            libraryRoot,
+            jobId,
+            revision,
+            selections.map { (piece, option) -> FfiStreamSelection(piece, option) },
+        )
+        return CoreGatewayResult(
+            value = result.updated,
+            error = result.error?.let { CoreGatewayError(it.kind.toString(), it.message, it.retryable) },
         )
     }
 

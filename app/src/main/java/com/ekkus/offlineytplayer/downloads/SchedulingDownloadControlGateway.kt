@@ -1,6 +1,7 @@
 package com.ekkus.offlineytplayer.downloads
 
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
+import com.ekkus.offlineytplayer.coregateway.CoreDownloadChoices
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.DownloadSelectionOptions
@@ -74,6 +75,16 @@ internal class SchedulingDownloadControlGateway(
     override fun cancel(jobId: String): CoreGatewayResult<Boolean> = delegate.cancel(jobId)
 
     override fun remove(jobId: String): CoreGatewayResult<Boolean> = delegate.removeDownload(libraryRoot, jobId)
+
+    override fun downloadChoices(jobId: String): CoreGatewayResult<CoreDownloadChoices> =
+        delegate.downloadChoices(libraryRoot, jobId)
+
+    override fun chooseAgain(
+        jobId: String,
+        revision: String,
+        selections: Map<String, String>,
+    ): CoreGatewayResult<Boolean> =
+        scheduleAfterMutation(jobId, delegate.chooseAgain(libraryRoot, jobId, revision, selections))
 
     override fun retry(jobId: String): CoreGatewayResult<Boolean> {
         // Plain retry reuses the old links, which may have expired; repairing the language

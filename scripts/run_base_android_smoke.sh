@@ -77,6 +77,7 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.AddPasteComposeTest \
     com.ekkus.offlineytplayer.ui.AddThumbnailInstrumentedTest \
     com.ekkus.offlineytplayer.ui.AudioLanguageSummaryRowInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.ChooseAgainScreenInstrumentedTest \
     com.ekkus.offlineytplayer.ui.CollectionScreensInstrumentedTest \
     com.ekkus.offlineytplayer.ui.DownloadsBadgeInstrumentedTest \
     com.ekkus.offlineytplayer.ui.DownloadsDetailsMessageInstrumentedTest \

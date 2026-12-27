@@ -7,7 +7,8 @@ import com.ekkus.offlineytplayer.downloads.DownloadNetworkDecision
 import com.ekkus.offlineytplayer.downloads.DownloadNetworkPolicy
 import com.ekkus.offlineytplayer.downloads.DownloadNetworkPreference
 
-internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry, Remove }
+/** [ChooseAgain] opens a screen; the others act at once. */
+internal enum class DownloadRowAction { Pause, Resume, Cancel, Retry, ChooseAgain, Remove }
 internal enum class DownloadVisualState { Active, Paused, Failed, Completed }
 
 internal data class DownloadProgressMetrics(
@@ -80,6 +81,8 @@ internal object DownloadRowControlBinding {
             DownloadRowAction.Cancel -> gateway.cancel(jobId)
             DownloadRowAction.Retry -> gateway.retry(jobId)
             DownloadRowAction.Remove -> gateway.remove(jobId)
+            // Nothing is changed until the viewer has chosen.
+            DownloadRowAction.ChooseAgain -> return false
         }
         // A successful FFI call can still report an illegal/no-op state transition.
         return result.error == null && result.value == true
@@ -115,7 +118,7 @@ internal object DownloadPresentationPolicy {
     const val Queued = "Queued"
     private const val NoConnection = "Stopped: no connection"
     private const val NoStorage = "Stopped: not enough storage space"
-    private const val ChooseAgain = "Stopped: remove this, then add it again to choose"
+    private const val ChooseAgain = "Stopped: choose again to continue"
     private const val ChooseFileAgain = "Stopped: Retry gets the current version"
     private const val ChoiceUnavailable = "What you chose can't be matched now"
 
@@ -173,7 +176,11 @@ internal object DownloadPresentationPolicy {
     fun needsNewChoice(kind: String?): Boolean =
         kind?.replace("_", "")?.equals("selectionunavailable", ignoreCase = true) == true
 
-    /** Retry resolves one added language or subtitle file afresh; a whole video is added again. */
+    /** A whole video whose selected stream is gone keeps its saved files and asks for the rest. */
+    fun offersChooseAgain(row: DownloadRowModel): Boolean =
+        row.state == DownloadUiState.Failed && needsNewChoice(row.errorKind) && languageName(row) == null
+
+    /** Retry resolves one added language or subtitle file afresh; a whole video is chosen again. */
     private fun rowFailure(row: DownloadRowModel): String =
         if (needsNewChoice(row.errorKind) && languageName(row) != null) {
             ChooseFileAgain

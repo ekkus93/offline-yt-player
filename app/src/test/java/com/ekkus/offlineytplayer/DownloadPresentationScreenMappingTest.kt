@@ -185,10 +185,13 @@ class DownloadPresentationScreenMappingTest {
 
             state as DownloadsScreenState.Ready
             val (videoRow, languageRow) = state.rows
-            // Retry would fail the same way, so the whole video offers only Remove.
-            assertEquals(listOf(DownloadRowAction.Remove), DownloadScreenPolicy.legalActions(videoRow))
+            // Retry would fail the same way, so the whole video is chosen again.
             assertEquals(
-                "Stopped: remove this, then add it again to choose",
+                listOf(DownloadRowAction.ChooseAgain, DownloadRowAction.Remove),
+                DownloadScreenPolicy.legalActions(videoRow),
+            )
+            assertEquals(
+                "Stopped: choose again to continue",
                 DownloadPresentationPolicy.statusLine(videoRow),
             )
             // Retry on a language resolves it afresh, which chooses it again.

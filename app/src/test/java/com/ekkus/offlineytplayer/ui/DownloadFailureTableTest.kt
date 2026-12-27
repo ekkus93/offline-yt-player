@@ -28,7 +28,7 @@ class DownloadFailureTableTest {
         FfiErrorKind.NO_COMPATIBLE_FORMAT to generic("Selected audio language is unavailable"),
         FfiErrorKind.SELECTION_UNAVAILABLE to Failure(
             "The source no longer offers the requested format",
-            "Stopped: remove this, then add it again to choose",
+            "Stopped: choose again to continue",
             "What you chose can't be matched now",
         ),
         FfiErrorKind.INSUFFICIENT_STORAGE to

@@ -22,7 +22,7 @@ internal object AddWorkflowPolicy {
     const val AlreadyInLibraryMessage: String = "This video is already in your library."
     const val AlreadyInDownloadsMessage: String = "This video is already in Downloads."
     const val FailedEarlierMessage: String = "This download failed earlier. Retry it in Downloads."
-    const val NeedsNewChoiceMessage: String = "Remove this download in Downloads, then add the video again."
+    const val NeedsNewChoiceMessage: String = "Open Downloads and tap Choose again for this video."
 
     /**
      * The core's exact refusal messages (`ENQUEUE_*` in core/src/ffi_download_control.rs).
@@ -32,7 +32,7 @@ internal object AddWorkflowPolicy {
         "download is already in the library" -> ExistingDownloadNotice(AlreadyInLibraryMessage, isError = false)
         "download is already in downloads" -> ExistingDownloadNotice(AlreadyInDownloadsMessage, isError = false)
         "download failed earlier; retry it in downloads" -> ExistingDownloadNotice(FailedEarlierMessage, isError = true)
-        "download needs a new choice; remove it in downloads first" ->
+        "download needs a new choice; choose it again in downloads" ->
             ExistingDownloadNotice(NeedsNewChoiceMessage, isError = true)
         else -> null
     }

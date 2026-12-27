@@ -64,7 +64,14 @@ internal object DownloadScreenPolicy {
     fun legalActions(row: DownloadRowModel) = when (row.state) {
         DownloadUiState.Active -> listOf(DownloadRowAction.Pause, DownloadRowAction.Cancel)
         DownloadUiState.Paused -> listOf(DownloadRowAction.Resume, DownloadRowAction.Cancel)
-        DownloadUiState.Failed -> listOfNotNull(DownloadRowAction.Retry.takeIf { row.retryable }, DownloadRowAction.Remove)
+        DownloadUiState.Failed -> listOfNotNull(
+            if (DownloadPresentationPolicy.offersChooseAgain(row)) {
+                DownloadRowAction.ChooseAgain
+            } else {
+                DownloadRowAction.Retry.takeIf { row.retryable }
+            },
+            DownloadRowAction.Remove,
+        )
         DownloadUiState.Canceled -> listOf(DownloadRowAction.Remove)
         // Its video is in the Library, which is where it is removed.
         DownloadUiState.Completed -> emptyList()
@@ -131,6 +138,27 @@ internal fun DownloadsScreen(
             clearMessage()
         }
     }
+    // The download whose missing files are being chosen; its screen stands in for the list.
+    var choosingAgain by rememberSaveable { mutableStateOf<String?>(null) }
+    choosingAgain?.let { jobId ->
+        val ready = state as? DownloadsScreenState.Ready
+        val row = ready?.rows?.firstOrNull { it.id == jobId }
+        // Gone from the list: removed from its notification, say.
+        if (ready != null && row == null) {
+            LaunchedEffect(jobId) { choosingAgain = null }
+        } else {
+            ChooseAgainPage(
+                jobId = jobId,
+                videoTitle = row?.title.orEmpty(),
+                gateway = controlGateway,
+                onClose = { said ->
+                    choosingAgain = null
+                    said?.let { showMessage(it, jobId) }
+                },
+            )
+            return
+        }
+    }
     val visibleRows = rows.filter { DownloadScreenPolicy.matchesFilter(it, filter) }
     val largest = isLargestText()
     var choosingFilter by rememberSaveable { mutableStateOf(false) }
@@ -140,7 +168,10 @@ internal fun DownloadsScreen(
     val onAction: (DownloadRowModel, DownloadRowAction) -> Unit = { row, action ->
         val subject = DownloadPresentationPolicy.subject(row)
         val gateway = controlGateway
-        if (gateway == null) {
+        if (action == DownloadRowAction.ChooseAgain) {
+            clearMessage()
+            choosingAgain = row.id
+        } else if (gateway == null) {
             showMessage("Download control gateway is not connected for $subject.", row.id)
         } else {
             // UniFFI download controls reject Android main-thread calls.
@@ -416,22 +447,23 @@ internal fun DownloadsScreenState.attentionCount(): Int =
     }
 }
 
-/** Retry and Remove, joined, or Remove alone: it takes the download and its partial files away. */
+/** Retry or Choose again joined to Remove, or Remove alone: it takes the download and its partial files away. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun StoppedActions(actions: List<DownloadRowAction>, onAction: (DownloadRowAction) -> Unit) {
+    val first = actions.firstOrNull { it == DownloadRowAction.Retry || it == DownloadRowAction.ChooseAgain }
     // Wraps rather than squeezes the labels when large text makes the pair wider than the panel.
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        if (DownloadRowAction.Retry in actions) {
+        first?.let { action ->
             DownloadsLabelButton(
-                text = "Retry",
-                icon = painterResource(downloadActionIcon(DownloadRowAction.Retry)),
-                onClick = { onAction(DownloadRowAction.Retry) },
+                text = if (action == DownloadRowAction.ChooseAgain) "Choose again" else "Retry",
+                icon = painterResource(downloadActionIcon(action)),
+                onClick = { onAction(action) },
                 shape = RoundedCornerShape(topStart = 10.dp, topEnd = 5.dp, bottomEnd = 5.dp, bottomStart = 10.dp),
             )
         }
         if (DownloadRowAction.Remove in actions) {
-            // Joined to Retry, its near side is squared off.
-            val near = if (DownloadRowAction.Retry in actions) 5.dp else 10.dp
+            // Joined to the first button, its near side is squared off.
+            val near = if (first != null) 5.dp else 10.dp
             DownloadsLabelButton(
                 text = "Remove",
                 icon = painterResource(R.drawable.ic_delete),
@@ -473,7 +505,7 @@ internal const val DownloadThumbnailTargetEdge = 160
 private fun downloadActionIcon(action: DownloadRowAction): Int = when (action) {
     DownloadRowAction.Pause -> R.drawable.ic_pause_fill1
     DownloadRowAction.Resume -> R.drawable.ic_play_arrow
-    DownloadRowAction.Retry -> R.drawable.ic_refresh
+    DownloadRowAction.Retry, DownloadRowAction.ChooseAgain -> R.drawable.ic_refresh
     DownloadRowAction.Cancel -> R.drawable.ic_close
     DownloadRowAction.Remove -> R.drawable.ic_delete
 }

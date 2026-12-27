@@ -123,7 +123,7 @@ private fun RowText(name: String, detail: String?, detailColor: Color, modifier:
 }
 
 @Composable
-private fun RadioRow(name: String, detail: String?, selected: Boolean, onSelect: () -> Unit) {
+internal fun RadioRow(name: String, detail: String?, selected: Boolean, onSelect: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
