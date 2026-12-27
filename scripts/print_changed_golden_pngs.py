@@ -11,7 +11,8 @@ Usage: print_changed_golden_pngs.py <results-root> <goldens-dir> [--cases SPEC]
 
 SPEC (or the GOLDEN_PNG_CASES environment variable) selects a subset: comma-separated
 case names and/or 1-based index ranges into NAMES, for example `player,13-16`.
-GOLDEN_PNG_LOG_BUDGET overrides the log budget in bytes.
+GOLDEN_PNG_LOG_BUDGET lowers the log budget in bytes. The format and its limits are in
+golden_log_protocol.py, which the extractor shares.
 
 Exit status: 0 everything selected was printed, 1 the export is incomplete, 2 bad usage.
 The smoke workflow ignores this status so that the golden failure stays the job's result.
@@ -27,18 +28,21 @@ import re
 import sys
 from pathlib import Path
 
-from verify_android_golden_exports import NAMES, PNG_SIGNATURE
+from golden_log_protocol import (
+    CHUNK_CHARS,
+    LINE_OVERHEAD,
+    MAX_LOG_BYTES,
+    MAX_PIXELS,
+    MAX_PNG_BYTES,
+    NAMES,
+    PNG_SIGNATURE,
+    VERSION,
+    chunk_line,
+    png_dimensions,
+)
 
 CHANGED = re.compile(r"Golden '([^'\n]+)' changed")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-# All 20 screens were about 1.4 MB of base64 in December 2026. This is our own bound on
-# what one job log should carry, not a documented GitHub limit.
-DEFAULT_LOG_BUDGET = 4 * 1024 * 1024
-MAX_PNG_BYTES = 512 * 1024
-CHUNK_CHARS = 4000
-# GitHub's timestamp prefix plus the newline.
-LINE_OVERHEAD = 30
-
 
 def changed_goldens(results_root: Path) -> list[str]:
     names: set[str] = set()
@@ -91,13 +95,18 @@ def load_case(goldens_dir: Path, name: str) -> dict:
     data = png.read_bytes()
     if not data.startswith(PNG_SIGNATURE):
         return case | {"status": "not_png"}
+    dimensions = png_dimensions(data)
+    if dimensions is None:
+        return case | {"status": "not_png"}
+    if not 0 < dimensions[0] * dimensions[1] <= MAX_PIXELS:
+        return case | {"status": "too_large", "bytes": size}
     raster = raster_digest(goldens_dir, name)
     if raster is None:
         return case | {"status": "missing_raster_digest"}
     encoded = base64.b64encode(data).decode("ascii")
     chunks = [encoded[i : i + CHUNK_CHARS] for i in range(0, len(encoded), CHUNK_CHARS)]
     lines = [
-        f"GOLDEN_PNG_CHUNK name={name} index={number} total={len(chunks)} data={chunk}"
+        chunk_line(name, number, len(chunks), chunk)
         for number, chunk in enumerate(chunks, 1)
     ]
     return case | {
@@ -145,7 +154,7 @@ def export(changed: list[str], goldens_dir: Path, selected: set[str] | None, bud
         cases.append(case)
 
     print(
-        f"GOLDEN_PNG_MANIFEST_BEGIN version=2 cases={len(cases)} chunk_chars={CHUNK_CHARS} "
+        f"GOLDEN_PNG_MANIFEST_BEGIN version={VERSION} cases={len(cases)} chunk_chars={CHUNK_CHARS} "
         f"log_bytes={used} budget={budget}"
     )
     for case in cases:
@@ -174,7 +183,9 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv[1:])
     try:
         selected = parse_selection(args.cases) if args.cases.strip() else None
-        budget = int(os.environ.get("GOLDEN_PNG_LOG_BUDGET") or DEFAULT_LOG_BUDGET)
+        budget = int(os.environ.get("GOLDEN_PNG_LOG_BUDGET") or MAX_LOG_BYTES)
+        if not 0 < budget <= MAX_LOG_BYTES:
+            raise ValueError(f"the log budget must be 1 to {MAX_LOG_BYTES} bytes")
     except ValueError as error:
         print(f"GOLDEN_PNG_BAD_REQUEST {error}")
         return 2

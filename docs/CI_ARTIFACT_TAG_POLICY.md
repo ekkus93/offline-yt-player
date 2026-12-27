@@ -29,27 +29,40 @@ separately; this policy only prevents future non-tag uploads.
 The log holds a manifest (case name, byte length, chunk count, PNG file digest
 and ARGB raster digest) followed by numbered base64 chunks. Only the fixed
 golden fixtures listed in `scripts/verify_android_golden_exports.py` can be
-printed. A PNG over 512 KiB is not printed, and one log carries at most 4 MiB of
-image lines (our own bound; the 20 screens measured in December 2026 took well under half of it).
+printed. A PNG over 512 KiB or 4,194,304 pixels is not printed, and one log
+carries at most 4 MiB of image lines (our own bound; the 20 screens measured in
+December 2026 took well under half of it). `GOLDEN_PNG_LOG_BUDGET` can only lower
+that. The printer and the extractor take these limits from
+`scripts/golden_log_protocol.py`.
 
 ```sh
 gh run view <run-id> --log > job.log
+# If that file is empty, fetch the job's log instead:
+gh run view <run-id> --json jobs --jq '.jobs[].databaseId'
+gh api 'repos/{owner}/{repo}/actions/jobs/<job-id>/logs' > job.log
 python3 scripts/extract_golden_pngs_from_log.py job.log <output-dir>
 ```
 
 The extractor checks every image against the manifest, writes the complete ones,
 names each missing, repeated, truncated or corrupt one, and exits non-zero if any
-is incomplete. Neither script changes the job result: a failed export never hides
+is incomplete. It refuses a log over 64 MiB and a marker line over 16 KiB, and
+checks each manifest entry before keeping any of that case's chunks. A log from a
+run whose goldens all matched holds no manifest, which it reports as a failure.
+Neither script changes the job result: a failed export never hides
 the golden failure.
 
 If the printer reports `GOLDEN_PNG_INCOMPLETE`, or the log was cut off, collect
 the rest in subsets. Name the cases, or give 1-based index ranges into the
-fixture list (`1-10`, `11-20`, `player,13-16`):
+fixture list (`1-10`, `player,13-16`). The fixed ranges `1-6`, `7-12`, `13-18`
+and `19-24` cover all 24 cases; dispatch them one at a time, waiting for each to
+finish, and extract every log into the same output directory:
 
 ```sh
-gh workflow run android-smoke.yml --ref <branch> -f golden_png_cases=1-10
+gh workflow run android-smoke.yml --ref <branch> -f golden_png_cases=1-6
 ```
 
-This runs the smoke lane again on the branch head, so compare the raster digests
+The index of a case is its position in the fixture list, so a range always names
+the same cases. A dispatch prints only the selected cases that still fail their
+comparison. Each dispatch runs the smoke lane again on the branch head, so compare the raster digests
 with the first run's before treating the images as the same ones. Dispatching
 while a run of the same commit is in progress cancels that run.
