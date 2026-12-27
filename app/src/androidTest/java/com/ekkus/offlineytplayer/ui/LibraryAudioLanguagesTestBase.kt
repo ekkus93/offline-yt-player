@@ -220,13 +220,14 @@ abstract class LibraryAudioLanguagesTestBase {
         assets: List<JSONObject>,
         sourceUrl: String = canonicalUrl(item),
         audioOnly: Boolean = false,
+        title: String = Title,
     ) {
         val plan = JSONObject()
             .put(
                 "source",
                 JSONObject().put("provider", "fixture").put("media_id", item).put("canonical_url", sourceUrl),
             )
-            .put("title", Title)
+            .put("title", title)
             .put("duration_ms", 20_000)
             .put(
                 "quality",
@@ -258,7 +259,7 @@ abstract class LibraryAudioLanguagesTestBase {
             )
             db.execSQL(
                 "INSERT INTO download_presentations(job_id, display_title) VALUES(?, ?)",
-                arrayOf<Any>(jobId, Title),
+                arrayOf<Any>(jobId, title),
             )
         }
     }

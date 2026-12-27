@@ -1,6 +1,12 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,7 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ekkus.offlineytplayer.MainActivity
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
 import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
@@ -27,10 +35,12 @@ import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.coregateway.CoreReplacedAudioRemoval
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
+import com.ekkus.offlineytplayer.coregateway.CoreSourceQualityChoice
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryMutationGateway
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -583,6 +593,142 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithContentDescription("Audio: $second").assertIsDisplayed()
             awaitSampleRate(GermanSampleRate)
         }
+    }
+
+    /**
+     * Two videos list a track "de.1" under different names. Every screen names it by its own
+     * video, also in a new activity with the changes read again from disk, and removing one video
+     * leaves the other's name and file.
+     */
+    @Test
+    fun oneTrackIdInTwoVideosKeepsItsOwnNameOnEveryScreenAndRemovingOneLeavesTheOther() {
+        val germany = "names-germany"
+        val austria = "names-austria"
+        val names = mapOf(germany to "German (Germany)", austria to "German (Austria)")
+        val titles = mapOf(germany to "Harbor video", austria to "Mountain video")
+        offering = { url ->
+            offeringTracks(
+                url,
+                listOf(
+                    CoreSourceAudioTrack("en.1", "en", "English", true, null),
+                    CoreSourceAudioTrack("de.1", "de", "German (Switzerland)", false, OfferedGermanBytes),
+                ),
+            ).let { result ->
+                result.copy(
+                    value = result.value?.copy(
+                        qualityOptions = listOf(CoreSourceQualityChoice("720p", 1_000_000, "q720", separateAudio = true)),
+                    ),
+                )
+            }
+        }
+        listOf(germany, austria).forEach { item ->
+            seedDownload(item, item, listOf(video(item), original(item)), title = titles.getValue(item))
+        }
+        openApp().use {
+            awaitCompleted(germany)
+            awaitCompleted(austria)
+        }
+        // Queued in the reverse of the order the videos were made.
+        listOf(austria, germany).forEach { item ->
+            val dub = planAsset(
+                item, "audio:de:de.1", "Audio", GermanFixture, "audio/de.1.webm", "audio/webm",
+                Triple("de", "de.1", names.getValue(item)),
+            )
+            seedDownload("audio:de:de.1@$item", item, listOf(dub), title = titles.getValue(item))
+        }
+        val held = CountDownLatch(1)
+        server.holdGerman = held
+        try {
+            openApp().use {
+                compose.waitUntil(20_000) { exists(hasText("Downloads")) }
+                compose.onNodeWithText("Downloads").performClick()
+                // While downloading the name comes from each video's queued plan.
+                names.values.forEach { name -> awaitNamed("$name audio") }
+                held.countDown()
+                names.keys.forEach { awaitCompleted("audio:de:de.1@$it") }
+                names.values.forEach { name -> awaitNamed("$name audio") }
+            }
+        } finally {
+            held.countDown()
+        }
+
+        // Nothing kept in this process: only what is on disk.
+        AudioLanguageChanges.forgetProcessForTests(context)
+        listOf(germany, austria).forEach { item ->
+            val name = names.getValue(item)
+            val other = names.values.single { it != name }
+            openApp().use {
+                openVideo(titles.getValue(item))
+                awaitSummary("English, $name")
+                compose.onNodeWithText("Audio languages").performClick()
+                awaitRow(name)
+                row(name).assertIsOn().assert(hasText(size(GermanFixture)))
+                assertTrue(!exists(hasText(other, substring = true)))
+
+                row(name).performClick()
+                compose.onNodeWithText("$name is deleted from this phone.", substring = true).assertIsDisplayed()
+                compose.onNodeWithText("Use these languages").performClick()
+                compose.onNodeWithText("Remove $name from this phone?", substring = true).assertIsDisplayed()
+                compose.onNodeWithText("Cancel removal").performClick()
+
+                compose.onNodeWithContentDescription("Back to video details").performClick()
+                compose.onNodeWithText("Play").performClick()
+                awaitSampleRate(OriginalSampleRate)
+                compose.tapAudioControl("English")
+                compose.onNodeWithContentDescription("Audio: $name").assertIsDisplayed()
+                awaitSampleRate(GermanSampleRate)
+            }
+        }
+        assertOnDisk("German (Austria)")
+
+        // Add lists what the source says of the new video, not what another one stored.
+        ActivityScenario.launch<MainActivity>(
+            Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "https://youtu.be/dQw4w9WgXcQ"),
+        ).use {
+            compose.waitUntil(20_000) { exists(hasText("Analyze")) }
+            compose.onNodeWithText("Analyze").performClick()
+            compose.waitUntil(15_000) { exists(hasText("Audio languages")) }
+            compose.onNodeWithText("Audio languages").performClick()
+            awaitRow("German (Switzerland)")
+        }
+
+        openApp().use {
+            openVideo(titles.getValue(germany))
+            compose.onNodeWithText("Remove").performClick()
+            compose.onNodeWithText("Confirm remove").performClick()
+            compose.waitUntil(15_000) { itemDirectory(germany).walkTopDown().none(File::isFile) }
+        }
+
+        val kept = File(itemDirectory(austria), "audio/de.1.webm")
+        assertArrayEquals(asset(GermanFixture), kept.readBytes())
+        assertFiles(austria, "audio.m4a", "audio/de.1.webm", "video.mp4")
+        assertEquals(listOf("German (Austria)"), playback(austria).extraAudioTracks.map { it.displayName })
+        openApp().use {
+            openVideo(titles.getValue(austria))
+            awaitSummary("English, German (Austria)")
+        }
+    }
+
+    private fun openVideo(title: String) {
+        val item = hasText(title, substring = true) and
+            SemanticsMatcher("Library item") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Details" }
+        compose.waitUntil(20_000) { exists(item) }
+        compose.onNode(item).performClick()
+    }
+
+    private fun awaitNamed(words: String) = compose.waitUntil(20_000) {
+        exists(hasText(words, substring = true)) || exists(hasContentDescription(words, substring = true))
+    }
+
+    /** The names survive the process: a fresh read of the preferences file has them. */
+    private fun assertOnDisk(name: String) {
+        val preferences = File(context.applicationInfo.dataDir, "shared_prefs")
+        val copy = "names-read-again-${SystemClock.elapsedRealtime()}"
+        File(preferences, "audio-track-names-by-video.xml").copyTo(File(preferences, "$copy.xml"))
+        val read = context.getSharedPreferences(copy, Context.MODE_PRIVATE).all.values
+        context.deleteSharedPreferences(copy)
+        assertTrue("$name in $read", name in read)
     }
 
     private fun extra(

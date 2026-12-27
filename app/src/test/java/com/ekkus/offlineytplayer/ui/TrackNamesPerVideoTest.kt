@@ -11,8 +11,9 @@ import com.ekkus.offlineytplayer.playback.AudioLanguagePolicy
 import com.ekkus.offlineytplayer.playback.AudioNameMemory
 import com.ekkus.offlineytplayer.playback.AudioTrackNames
 import com.ekkus.offlineytplayer.playback.LocalExtraAudioTrack
-import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
+import com.ekkus.offlineytplayer.playback.NamedSubtitle
 import com.ekkus.offlineytplayer.playback.StoredAudioLanguages
+import com.ekkus.offlineytplayer.playback.SubtitleNames
 import com.ekkus.offlineytplayer.toDownloadsScreenState
 import java.util.Locale
 import org.junit.After
@@ -97,7 +98,10 @@ class TrackNamesPerVideoTest {
 
     private fun detailsNames(row: LibraryRowModel): List<String> = libraryLanguageNames(row).drop(1)
 
-    private fun downloadRows(vararg queued: Pair<String, String>): List<DownloadRowModel> {
+    private fun downloadRows(
+        vararg queued: Pair<String, String>,
+        inventory: Map<String, List<CoreAudioInventoryTrack>>? = null,
+    ): List<DownloadRowModel> {
         val snapshots = queued.map { (item, id) ->
             CoreDownloadSnapshot(
                 jobId = "audio:de:$id@$item",
@@ -111,7 +115,10 @@ class TrackNamesPerVideoTest {
             )
         }
         val state = CoreGatewayResult(value = snapshots, error = null)
-            .toDownloadsScreenState(snapshots.associate { it.jobId to "Video" })
+            .toDownloadsScreenState(
+                snapshots.associate { it.jobId to "Video" },
+                audioInventory = inventory?.let { CoreGatewayResult(value = it, error = null) },
+            )
         return (state as DownloadsScreenState.Ready).rows
     }
 
@@ -223,4 +230,108 @@ class TrackNamesPerVideoTest {
         assertEquals(listOf("German (track de.2)"), playerNames(subset))
         assertEquals(listOf("German (track de.2)"), downloadNames(first to "de.2"))
     }
+
+    @Test
+    fun downloadsTakeEachVideosNameFromItsOwnInventoryWithNothingSeenBefore() {
+        val inventory = mapOf(
+            first to listOf(stored("de.1", "German (Germany)")),
+            second to listOf(queuedTrack("de.1", "German (Austria)")),
+        )
+
+        assertEquals(
+            listOf("Video, German (Austria) audio", "Video, German (Germany) audio"),
+            downloadRows(second to "de.1", first to "de.1", inventory = inventory).map(DownloadPresentationPolicy::subject),
+        )
+    }
+
+    @Test
+    fun aQueuedTwinIsToldApartFromTheOneItsOwnVideoStores() {
+        val inventory = mapOf(
+            first to listOf(stored("de.1", "German"), queuedTrack("de.2", "German")),
+            second to listOf(queuedTrack("de.1", "German")),
+        )
+
+        assertEquals(
+            listOf("German (track de.2)", "German"),
+            downloadRows(first to "de.2", second to "de.1", inventory = inventory).map { it.audioLanguage?.languageName },
+        )
+    }
+
+    @Test
+    fun aLegacyGlobalEntryIsNeverRead() {
+        // What earlier builds kept, for no video in particular.
+        disk["name\u0000de.1\u0000de"] = "German (Austria)"
+        disk["shared\u0000de.1\u0000german"] = "true"
+        val legacy = row(second, stored("de.1", null))
+
+        assertEquals(listOf("German"), pageNames(legacy))
+        assertEquals(listOf("German"), playerNames(legacy))
+        assertEquals(listOf("German"), downloadNames(second to "de.1"))
+    }
+
+    @Test
+    fun theOriginalsMarkStaysWithItsOwnVideo() {
+        val dubbed = row(first, stored("ko.9", "Korean"))
+        assertEquals("Korean (original)", libraryLanguageNames(dubbed).first())
+        restart()
+
+        assertEquals("Korean (original)", libraryLanguageNames(row(first)).first())
+        assertEquals("Korean", libraryLanguageNames(row(second)).first())
+    }
+
+    @Test
+    fun removalAndBlockedReplacementTextNameTheTrackOfTheVideoInHand() {
+        seeTwinsInTheFirstVideo()
+        val germany = libraryAudioRows(row(first, stored("de.1", "German (Germany)")), null, emptyList()).drop(1)
+        val austria = libraryAudioRows(row(second, stored("de.1", "German (Austria)")), null, emptyList()).drop(1)
+
+        assertEquals("Remove German (Austria) from this phone?", libraryAudioRemovalQuestion(austria).substringBefore(" Frees"))
+        assertEquals("Remove German (Germany) from this phone?", libraryAudioRemovalQuestion(germany).substringBefore(" Frees"))
+    }
+
+    @Test
+    fun selectionAndRemovalGoByTrackIdWhateverTheLabelSays() {
+        seeTwinsInTheFirstVideo()
+        val twins = libraryAudioRows(row(first, stored("de.2", "German"), stored("de.1", "German")), null, emptyList())
+
+        assertEquals(listOf(null, "de.2", "de.1"), twins.map { it.key.trackId })
+        assertEquals(listOf("German (track de.2)", "German (track de.1)"), twins.drop(1).map { it.name })
+        assertEquals("German (track de.1) is deleted from this phone.", libraryAudioRemovalWarning(twins, setOf(twins[0].key, twins[1].key)))
+    }
+
+    @Test
+    fun removingOneVideoLeavesTheOthersNameAndFile() {
+        val kept = row(second, stored("de.1", "German (Austria)"))
+        pageNames(row(first, stored("de.1", "German (Germany)")))
+        pageNames(kept)
+        AudioChangeLog(
+            object : AudioChangeStorage {
+                override fun read(): String? = null
+
+                override fun write(value: String) = Unit
+            },
+        ).forget(first)
+        restart()
+
+        assertEquals(listOf("German (Austria)"), pageNames(kept))
+        assertEquals("/library/de.1.m4a", AudioLanguagePolicy.entries(checkNotNull(LibraryPlaybackRoute.assetFor(kept)))[1].path)
+        assertEquals(listOf("German (Austria)"), downloadNames(second to "de.1"))
+    }
+
+    @Test
+    fun aQueuedSubtitleIsNamedByItsOwnVideosTrack() {
+        fun track(name: String) = NamedSubtitle("de.1", "de", name, autoGenerated = false)
+        SubtitleNames.remember(first, track("German (Germany)"))
+        SubtitleNames.remember(second, track("German (Austria)"))
+        restart()
+
+        assertEquals("German (Germany)", SubtitleNames.queued(first, "de.1", "de"))
+        assertEquals("German (Austria)", SubtitleNames.queued(second, "de.1", "de"))
+        assertEquals("German", SubtitleNames.queued("https://video.invalid/third", "de.1", "de"))
+        assertEquals("Swiss German", SubtitleNames.queued(first, "de.1", "de", track("Swiss German")))
+    }
+
+    private fun queuedTrack(id: String, name: String) = CoreAudioInventoryTrack(
+        id, "de", name, CoreAudioFileState.NotSaved, sizeBytes = 1, downloadState = CoreDownloadState.QUEUED,
+    )
 }
