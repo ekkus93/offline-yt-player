@@ -18,6 +18,7 @@ const ITEM: &str = "https://fixture.invalid/watch/dubbed";
 const BODY: &[u8] = b"added audio language fixture ";
 
 mod repair;
+mod restored;
 
 /// Every path the fixture server was asked for.
 type Requests = Arc<std::sync::Mutex<Vec<String>>>;

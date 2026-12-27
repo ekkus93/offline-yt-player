@@ -171,6 +171,8 @@ impl DownloadEngine {
                 false,
             ));
         }
+        #[cfg(test)]
+        test_hooks::before_publication(final_path);
         ensure_path_not_symlink(final_path)?;
         fs::rename(partial_path, final_path).map_err(io_error)?;
         clear_resume_representation(partial_path)?;

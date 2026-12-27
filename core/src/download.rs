@@ -19,6 +19,8 @@ mod errors;
 mod integrity;
 mod library_paths;
 #[cfg(test)]
+pub(crate) mod test_hooks;
+#[cfg(test)]
 mod tests;
 
 use errors::*;
@@ -484,6 +486,8 @@ impl DownloadEngine {
                 false,
             ));
         }
+        #[cfg(test)]
+        test_hooks::before_publication(&final_path);
         ensure_path_not_symlink(&final_path)?;
         fs::rename(&partial_path, &final_path).map_err(io_error)?;
         clear_resume_representation(&partial_path)?;
