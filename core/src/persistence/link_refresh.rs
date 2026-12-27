@@ -66,6 +66,24 @@ impl LibraryStore {
         Ok(RefreshRecord::Recorded)
     }
 
+    /// Replaces the plan of a failed download. It never creates one.
+    pub(crate) fn replace_stopped_plan(
+        &self,
+        job_id: &str,
+        plan: &DownloadPlan,
+    ) -> Result<(), CoreError> {
+        let plan_json = serde_json::to_string(plan).map_err(json_error)?;
+        let failed = serde_json::to_string(&crate::DownloadState::Failed).map_err(json_error)?;
+        self.connection()?
+            .execute(
+                "UPDATE download_work_items SET plan_json=?1 WHERE job_id=?2 AND EXISTS(
+                 SELECT 1 FROM download_jobs WHERE job_id=?2 AND state_json=?3)",
+                params![plan_json, job_id, failed],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     /// Whether a download already saved this very file in an earlier attempt.
     pub(crate) fn staged_asset(
         &self,

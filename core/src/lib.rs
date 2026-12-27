@@ -31,6 +31,7 @@ mod link_refresh;
 pub mod offline_assets;
 pub mod persistence;
 pub mod playback_position;
+mod publication;
 pub mod resource_bounds;
 pub mod resume;
 pub mod resume_http;

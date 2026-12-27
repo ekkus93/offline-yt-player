@@ -16,8 +16,126 @@ mod tests;
 
 /// Marks the plan of a repair. The worker attaches its file only while the item still
 /// stores the language, so a removal cannot be undone by a download already queued.
-pub(crate) const REPAIR_CHOICE_ID: &str = "audio-language-repair";
+/// What follows it names the file the repair may replace (`AuthorizedDamage`).
+const REPAIR_CHOICE_ID: &str = "audio-language-repair";
 const ADD_CHOICE_ID: &str = "audio-language";
+
+pub(crate) fn is_repair_choice(choice_id: &str) -> bool {
+    choice_id
+        .strip_prefix(REPAIR_CHOICE_ID)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+}
+
+/// The damaged file a repair was asked for, kept in the plan's choice id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AuthorizedDamage {
+    /// No file may be replaced: it was missing, this is no repair, or an earlier version
+    /// queued the repair without saying which file it meant.
+    Nothing,
+    File {
+        bytes: u64,
+        sha256: String,
+    },
+}
+
+impl AuthorizedDamage {
+    fn observe(path: &Path, state: FfiAudioFileState) -> Result<Self, CoreError> {
+        if state != FfiAudioFileState::Damaged {
+            return Ok(Self::Nothing);
+        }
+        let unreadable = |_| {
+            CoreError::new(
+                ErrorKind::Persistence,
+                "this audio file cannot be checked right now",
+                true,
+            )
+        };
+        let bytes = std::fs::symlink_metadata(path).map_err(unreadable)?.len();
+        let sha256 = crate::download::file_digest(path)?;
+        Ok(Self::File { bytes, sha256 })
+    }
+
+    fn choice_id(&self) -> String {
+        match self {
+            Self::Nothing => REPAIR_CHOICE_ID.into(),
+            Self::File { bytes, sha256 } => format!("{REPAIR_CHOICE_ID}:{bytes}:{sha256}"),
+        }
+    }
+
+    pub(crate) fn of_choice(choice_id: &str) -> Self {
+        choice_id
+            .strip_prefix(REPAIR_CHOICE_ID)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .and_then(|rest| rest.split_once(':'))
+            .and_then(|(bytes, sha256)| {
+                Some(Self::File {
+                    bytes: bytes.parse().ok()?,
+                    sha256: sha256.to_owned(),
+                })
+            })
+            .unwrap_or(Self::Nothing)
+    }
+
+    /// Whether `path` is still that very file.
+    pub(crate) fn covers(&self, path: &Path) -> bool {
+        match self {
+            Self::Nothing => false,
+            Self::File { bytes, sha256 } => crate::download::file_is(path, *bytes, sha256),
+        }
+    }
+}
+
+/// A canceled audio language download is never resumed, so its partial and staged record
+/// go with it. Its destination is left alone. Best effort: removing the download, and the
+/// startup cleanup, cover what cannot be dropped here. Other downloads keep theirs.
+pub(crate) fn discard_canceled(library: &LibraryStore, library_root: &Path, job_id: &str) {
+    if crate::parse_audio_language_job_id(job_id).is_none() {
+        return;
+    }
+    let _publication = crate::publication::lock();
+    for path in library
+        .planned_asset_paths(job_id)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+    {
+        let _ = crate::deletion::delete_transfer_files(library_root, job_id, &path);
+    }
+    let _ = library.discard_staged_assets(job_id);
+}
+
+/// An explicit retry of a repair asks for the damaged file that is there now to be
+/// replaced. Anything else keeps its plan.
+pub(crate) fn authorize_retry(
+    library: &LibraryStore,
+    database_path: &Path,
+    library_root: &Path,
+    job_id: &str,
+) -> Result<(), CoreError> {
+    let Some(job) = crate::parse_audio_language_job_id(job_id) else {
+        return Ok(());
+    };
+    let work = DurableDownloadWorkStore::open(database_path)?;
+    // An unreadable plan is the worker's to settle.
+    let Ok(Some(mut work)) = work.load_one(job_id) else {
+        return Ok(());
+    };
+    if !is_repair_choice(&work.plan.quality.choice_id) {
+        return Ok(());
+    }
+    let Some(item) = library.get(&job.item_id)? else {
+        return Ok(());
+    };
+    let Some(stored) = stored_language(&item, &job.track_id) else {
+        return Ok(());
+    };
+    let damage = AuthorizedDamage::observe(
+        &library_root.join(&stored.relative_path),
+        audio_file_state(library_root, &item, stored),
+    )?;
+    work.plan.quality.choice_id = damage.choice_id();
+    library.replace_stopped_plan(job_id, &work.plan)
+}
 
 /// Queues the download of one extra language and returns its job id, or `None` when a
 /// concurrent change to the same download won and nothing was queued.
@@ -128,7 +246,7 @@ fn require_repairable(
     }
 }
 
-fn unsafe_path() -> CoreError {
+pub(crate) fn unsafe_path() -> CoreError {
     refusal(
         ErrorKind::InvalidInput,
         "this audio language has an unsafe file path and cannot be repaired",
@@ -173,6 +291,7 @@ fn queue_download(
         .to_string_lossy()
         .into_owned();
     crate::security::validate_relative_library_path(&asset.relative_path)?;
+    let mut damage = AuthorizedDamage::Nothing;
     if let Some((stored, library_root)) = repair {
         // The same track must fill the same record, whatever the source calls it now.
         if crate::extra_audio_identity(asset.kind, &asset.asset_id)
@@ -195,6 +314,10 @@ fn queue_download(
         if audio_file_state(library_root, item, &target) == FfiAudioFileState::UnsafePath {
             return Err(unsafe_path());
         }
+        damage = AuthorizedDamage::observe(
+            &library_root.join(&stored.relative_path),
+            audio_file_state(library_root, item, stored),
+        )?;
     }
 
     let job_id = crate::audio_language_job_id(item_id, &asset.asset_id);
@@ -216,11 +339,10 @@ fn queue_download(
             duration_ms: item.duration_ms,
             quality: QualityChoice {
                 choice_id: if repair.is_some() {
-                    REPAIR_CHOICE_ID
+                    damage.choice_id()
                 } else {
-                    ADD_CHOICE_ID
-                }
-                .into(),
+                    ADD_CHOICE_ID.into()
+                },
                 label: item.quality_label.clone(),
                 estimated_bytes: asset.expected_bytes,
                 video_height: None,

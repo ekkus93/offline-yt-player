@@ -29,6 +29,11 @@ pub(crate) fn file_is(path: &Path, bytes: u64, sha256: &str) -> bool {
         && sha256_file(path).is_ok_and(|digest| digest.eq_ignore_ascii_case(sha256))
 }
 
+/// The SHA-256 of a file, in hex.
+pub(crate) fn file_digest(path: &Path) -> Result<String, CoreError> {
+    sha256_file(path)
+}
+
 pub(super) fn sha256_file(path: &Path) -> Result<String, CoreError> {
     let mut file = File::open(path).map_err(io_error)?;
     let mut hasher = Sha256::new();

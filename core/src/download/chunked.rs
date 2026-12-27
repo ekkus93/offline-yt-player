@@ -44,6 +44,7 @@ impl DownloadEngine {
     }
 
     /// Transfers `request` in bounded ranges when that applies.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn try_chunked_transfer(
         &self,
         request: &TransferRequest,
@@ -52,6 +53,7 @@ impl DownloadEngine {
         final_path: &Path,
         partial_path: &Path,
         existing: u64,
+        delivery: Delivery,
     ) -> Result<ChunkedOutcome, CoreError> {
         let chunk = self.range_chunk_bytes();
         let threshold = chunk.min(RANGED_MIN_ASSET_BYTES);
@@ -171,11 +173,7 @@ impl DownloadEngine {
                 false,
             ));
         }
-        #[cfg(test)]
-        test_hooks::before_publication(final_path);
-        ensure_path_not_symlink(final_path)?;
-        fs::rename(partial_path, final_path).map_err(io_error)?;
-        clear_resume_representation(partial_path)?;
+        deliver(partial_path, final_path, delivery)?;
         Ok(ChunkedOutcome::Done(TransferResult {
             relative_path: request.relative_path.clone(),
             bytes: expected,

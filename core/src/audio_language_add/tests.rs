@@ -17,6 +17,7 @@ use tiny_http::{Response, Server};
 const ITEM: &str = "https://fixture.invalid/watch/dubbed";
 const BODY: &[u8] = b"added audio language fixture ";
 
+mod guarded;
 mod repair;
 mod restored;
 

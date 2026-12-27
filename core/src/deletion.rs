@@ -14,6 +14,7 @@ pub fn delete_library_item_owned_assets(
     library_root: &Path,
     item_id: &str,
 ) -> Result<Option<LibraryItem>, CoreError> {
+    let _publication = crate::publication::lock();
     let item = match store.get(item_id)? {
         Some(item) => item,
         None => return Ok(None),
@@ -49,6 +50,7 @@ pub fn delete_library_item_audio_language(
     item_id: &str,
     track_id: &str,
 ) -> Result<(), CoreError> {
+    let _publication = crate::publication::lock();
     let item = store
         .get(item_id)?
         .ok_or_else(|| not_found("Library item was not found"))?;
@@ -255,6 +257,7 @@ fn discard_language_download(
     item_id: &str,
     mut snapshot: crate::DurableDownloadSnapshot,
 ) -> Result<(), CoreError> {
+    let _publication = crate::publication::lock();
     // Discarding the records also drops the plan that names the files.
     let planned = store.planned_asset_paths(&snapshot.job_id)?;
     // A worker may move the row on between the read and the delete.
@@ -290,6 +293,22 @@ pub(crate) fn delete_language_download_files(
         }
     }
     Ok(())
+}
+
+/// Deletes the partial and resume sidecar of one planned file of `job_id`, and nothing
+/// else. A path outside the download's own directory, or behind a link, is left alone.
+pub(crate) fn delete_transfer_files(
+    library_root: &Path,
+    job_id: &str,
+    relative_path: &str,
+) -> Result<(), CoreError> {
+    let item_id = crate::subtitle::parse_attached_job_id(job_id)
+        .map_or_else(|| job_id.to_owned(), |job| job.item_id);
+    validate_owned_asset_path(&owned_item_directory(&item_id)?, relative_path)?;
+    let canonical_root = canonical_library_root(library_root)?;
+    let [_, partial, resume, _] = asset_file_paths(library_root, relative_path);
+    remove_owned_file(library_root, &canonical_root, &partial)?;
+    remove_owned_file(library_root, &canonical_root, &resume)
 }
 
 /// Deletes what a removed download wrote: each planned file, its partial and the resume
@@ -369,12 +388,14 @@ fn validate_owned_asset_path(owned_directory: &Path, relative_path: &str) -> Res
     Ok(())
 }
 
-/// The asset file, its transfer partial and the partial's resume sidecar.
-fn asset_file_paths(library_root: &Path, relative_path: &str) -> [PathBuf; 3] {
+/// The asset file, its transfer partial, the partial's resume sidecar and a file set aside
+/// while it was being replaced. The asset file stays first.
+fn asset_file_paths(library_root: &Path, relative_path: &str) -> [PathBuf; 4] {
     let asset_path = library_root.join(relative_path);
     let partial_path = transfer_partial_path(&asset_path);
     let resume_path = resume_metadata_path(&partial_path);
-    [asset_path, partial_path, resume_path]
+    let aside_path = crate::publication::aside_path(&asset_path);
+    [asset_path, partial_path, resume_path, aside_path]
 }
 
 pub(crate) fn owned_item_directory(item_id: &str) -> Result<PathBuf, CoreError> {

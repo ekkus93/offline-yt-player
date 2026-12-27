@@ -6,11 +6,11 @@ use crate::audio_language_add::repair_audio_language;
 use crate::download::test_hooks::on_next_publication;
 
 /// The same length as the downloaded file, so it is healthy, with different bytes.
-const RESTORED: &[u8] = b"restored healthy french file ";
+pub(super) const RESTORED: &[u8] = b"restored healthy french file ";
 
-struct Library {
-    setup: Setup,
-    directory: PathBuf,
+pub(super) struct Library {
+    pub(super) setup: Setup,
+    pub(super) directory: PathBuf,
     german: Vec<u8>,
     original: Vec<u8>,
     video: Vec<u8>,
@@ -18,7 +18,7 @@ struct Library {
 
 impl Library {
     /// French and German saved, French chosen, then the French file lost.
-    fn with_french_lost() -> Self {
+    pub(super) fn with_french_lost() -> Self {
         let setup = library_with(true);
         let source = setup.fresh_source();
         for (track, language, now) in [("fr.4", "fr", 20_000), ("de.4", "de", 30_000)] {
@@ -44,11 +44,11 @@ impl Library {
         }
     }
 
-    fn french(&self) -> PathBuf {
+    pub(super) fn french(&self) -> PathBuf {
         self.directory.join("audio/fr.4.m4a")
     }
 
-    fn repair(&self, source: Arc<FixtureSource>) {
+    pub(super) fn repair(&self, source: Arc<FixtureSource>) {
         let queued = repair_audio_language(
             &self.setup.library,
             &self.setup.database,
@@ -63,19 +63,12 @@ impl Library {
     /// The restored file is byte for byte what came back, nothing else moved, and the
     /// repair is finished with nothing left behind.
     fn assert_restored_file_kept(&self) {
-        let read = |name: &str| std::fs::read(self.directory.join(name)).unwrap();
-        assert_eq!(read("audio/fr.4.m4a"), RESTORED);
-        assert_eq!(read("audio/de.4.m4a"), self.german);
-        assert_eq!(read("audio.m4a"), self.original);
-        assert_eq!(read("video.mp4"), self.video);
-        assert_eq!(
-            self.setup.asset_ids(),
-            ["audio", "audio:de:de.4", "audio:fr:fr.4", "video"]
-        );
-        assert_eq!(
-            self.setup.library.selected_audio_track_id(ITEM).unwrap(),
-            Some("fr.4".into())
-        );
+        self.assert_finished_with(RESTORED);
+    }
+
+    pub(super) fn assert_finished_with(&self, french: &[u8]) {
+        assert_eq!(std::fs::read(self.french()).unwrap(), french);
+        self.assert_everything_else_kept();
         assert_eq!(
             self.setup.state_of(&job("fr")),
             Some(DownloadState::Completed)
@@ -103,9 +96,26 @@ impl Library {
             FfiAudioFileState::Present
         );
     }
+
+    /// The other languages, the original audio, the video, the single registration of
+    /// each and the chosen language.
+    pub(super) fn assert_everything_else_kept(&self) {
+        let read = |name: &str| std::fs::read(self.directory.join(name)).unwrap();
+        assert_eq!(read("audio/de.4.m4a"), self.german);
+        assert_eq!(read("audio.m4a"), self.original);
+        assert_eq!(read("video.mp4"), self.video);
+        assert_eq!(
+            self.setup.asset_ids(),
+            ["audio", "audio:de:de.4", "audio:fr:fr.4", "video"]
+        );
+        assert_eq!(
+            self.setup.library.selected_audio_track_id(ITEM).unwrap(),
+            Some("fr.4".into())
+        );
+    }
 }
 
-fn names(directory: &std::path::Path) -> Vec<String> {
+pub(super) fn names(directory: &std::path::Path) -> Vec<String> {
     let mut names: Vec<_> = std::fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

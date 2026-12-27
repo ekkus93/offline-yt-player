@@ -232,7 +232,22 @@ impl FfiDownloadControlService {
     }
 
     pub fn cancel(&self, job_id: String) -> FfiDownloadControlResult {
-        self.transition(&job_id, DownloadState::Canceled)
+        // A running worker stops and cleans up by itself; its files are not taken from
+        // under it. Nothing else would drop what a waiting or paused download kept.
+        let idle = self.library.load_download_snapshots().is_ok_and(|rows| {
+            rows.iter().any(|row| {
+                row.job_id == job_id
+                    && matches!(
+                        row.state,
+                        DownloadState::Queued | DownloadState::Paused | DownloadState::RetryWait
+                    )
+            })
+        });
+        let result = self.transition(&job_id, DownloadState::Canceled);
+        if result.updated && idle {
+            crate::audio_language_add::discard_canceled(&self.library, &self.root(), &job_id);
+        }
+        result
     }
 
     /// Removes a failed or canceled download for good, with the files it left behind under
@@ -382,6 +397,13 @@ impl FfiDownloadControlService {
         }
     }
 
+    /// The library root, which holds the database.
+    fn root(&self) -> PathBuf {
+        self.database_path
+            .parent()
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
+    }
+
     fn transition(&self, job_id: &str, next: DownloadState) -> FfiDownloadControlResult {
         match self.transition_inner(job_id, next) {
             Ok(updated) => FfiDownloadControlResult {
@@ -483,6 +505,13 @@ impl FfiDownloadControlService {
         snapshot.retry_at_epoch_ms = None;
         snapshot.last_error = None;
         let job_id = snapshot.job_id.clone();
+        // Before the row is queued, so that no worker claims the earlier authorization.
+        crate::audio_language_add::authorize_retry(
+            &self.library,
+            &self.database_path,
+            &self.root(),
+            &job_id,
+        )?;
         let saved = self.save_if_unchanged(&previous, snapshot)?;
         if saved {
             // An explicit retry restarts `attempt` at zero: start a fresh budget too.

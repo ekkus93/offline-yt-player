@@ -24,8 +24,8 @@ pub(crate) mod test_hooks;
 mod tests;
 
 use errors::*;
-pub(crate) use integrity::file_is;
 use integrity::*;
+pub(crate) use integrity::{file_digest, file_is};
 pub(crate) use library_paths::partial_path;
 use library_paths::*;
 
@@ -228,7 +228,17 @@ impl DownloadEngine {
         &self,
         request: &TransferRequest,
         cancel: &AtomicBool,
+        on_progress: impl FnMut(u64) -> Result<(), CoreError>,
+    ) -> Result<TransferResult, CoreError> {
+        self.transfer_to(request, cancel, on_progress, Delivery::Promote)
+    }
+
+    pub(crate) fn transfer_to(
+        &self,
+        request: &TransferRequest,
+        cancel: &AtomicBool,
         mut on_progress: impl FnMut(u64) -> Result<(), CoreError>,
+        delivery: Delivery,
     ) -> Result<TransferResult, CoreError> {
         validate_http_url(&request.url)?;
         validate_relative_library_path(&request.relative_path)?;
@@ -272,6 +282,7 @@ impl DownloadEngine {
             &final_path,
             &partial_path,
             existing,
+            delivery,
         )? {
             chunked::ChunkedOutcome::Done(result) => return Ok(result),
             chunked::ChunkedOutcome::ServerIgnoresRange(response) => response,
@@ -486,11 +497,7 @@ impl DownloadEngine {
                 false,
             ));
         }
-        #[cfg(test)]
-        test_hooks::before_publication(&final_path);
-        ensure_path_not_symlink(&final_path)?;
-        fs::rename(&partial_path, &final_path).map_err(io_error)?;
-        clear_resume_representation(&partial_path)?;
+        deliver(&partial_path, &final_path, delivery)?;
         Ok(TransferResult {
             relative_path: request.relative_path.clone(),
             bytes: total,
@@ -518,6 +525,23 @@ impl DownloadEngine {
         }
         request.send().map_err(map_reqwest_error)
     }
+}
+
+/// Where a finished transfer is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// At the requested path, replacing what is there.
+    Promote,
+    /// In the partial, for the caller to check the destination and publish.
+    Stage,
+}
+
+fn deliver(partial_path: &Path, final_path: &Path, delivery: Delivery) -> Result<(), CoreError> {
+    if delivery == Delivery::Promote {
+        ensure_path_not_symlink(final_path)?;
+        fs::rename(partial_path, final_path).map_err(io_error)?;
+    }
+    clear_resume_representation(partial_path)
 }
 
 fn available_space_bytes(path: &Path) -> Result<u64, CoreError> {

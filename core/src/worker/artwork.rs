@@ -2,6 +2,7 @@
 //! never counts towards progress and never fails the download.
 
 use super::{DownloadWorkItem, DownloadWorker};
+use crate::download::Delivery;
 use crate::{
     CoreError, DownloadEngine, DownloadPlanAsset, ErrorKind, LocalAsset, MediaKind, TransferRequest,
 };
@@ -43,6 +44,7 @@ impl DownloadWorker {
                     &small,
                     &item.job_id,
                     &request,
+                    Delivery::Promote,
                     cancel,
                     platform_stop,
                     |_| Ok(()),

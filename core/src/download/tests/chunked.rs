@@ -232,3 +232,26 @@ fn cancel_stops_between_chunks_and_keeps_the_partial_for_resume() {
     assert!(fs::metadata(partial).unwrap().len() >= 10_000);
     assert!(!root.path().join("items/x/video.mp4").exists());
 }
+
+#[test]
+fn a_staged_ranged_transfer_stays_in_the_partial_and_leaves_the_destination() {
+    let data = body(25_000);
+    let server = RangeServer::start(data.clone(), true);
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("items/x/video.mp4");
+    fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    fs::write(&destination, b"kept").unwrap();
+
+    let result = engine(root.path(), 10_000)
+        .transfer_to(
+            &request(&server.address, 25_000),
+            &AtomicBool::new(false),
+            |_| Ok(()),
+            Delivery::Stage,
+        )
+        .unwrap();
+
+    assert_eq!(result.bytes, 25_000);
+    assert_eq!(fs::read(&destination).unwrap(), b"kept");
+    assert_eq!(fs::read(partial_path(&destination)).unwrap(), data);
+}

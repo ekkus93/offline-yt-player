@@ -64,6 +64,12 @@ pub fn reconcile_startup_with_library_root(
     library_root: &Path,
 ) -> Result<StartupReconciliation, CoreError> {
     let mut result = reconcile_startup_downloads(store)?;
+    // A process can die after a cancellation and before its worker cleaned up.
+    for snapshot in store.load_download_snapshots()? {
+        if snapshot.state == DownloadState::Canceled {
+            crate::audio_language_add::discard_canceled(store, library_root, &snapshot.job_id);
+        }
+    }
     result.orphaned_staged_jobs_recovered = reconcile_orphaned_staged_jobs(store)?;
     result.asset_mismatches_reported = reconcile_metadata_file_mismatches(store, library_root)?;
     result.orphaned_partial_files_removed =

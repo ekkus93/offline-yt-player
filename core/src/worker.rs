@@ -1,3 +1,4 @@
+use crate::download::Delivery;
 use crate::{
     CoreError, CoreEvent, DownloadEngine, DownloadPlan, DownloadPolicy, DownloadState,
     DownloadStateMachine, DurableDownloadSnapshot, DurableStopReason, ErrorKind, LibraryItem,
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 mod artwork;
+mod language;
 mod refresh;
 mod settlement;
 #[cfg(test)]
@@ -150,6 +152,17 @@ impl DownloadWorker {
             );
             self.clear_removed_item_language(item);
             self.clear_removed_download(item);
+            // The running attempt may have written after the cancellation cleaned up.
+            if outcome.is_err()
+                && (cancel.load(Ordering::Acquire)
+                    || self.durable_stop_for_claim(&snapshot)? == Some(DurableStopReason::Cancel))
+            {
+                crate::audio_language_add::discard_canceled(
+                    &self.library,
+                    &self.library_root,
+                    &item.job_id,
+                );
+            }
             match outcome {
                 Ok(progress_events) => {
                     report.progress_events.extend(progress_events);
@@ -194,7 +207,9 @@ impl DownloadWorker {
                         self.library.retry_budget_offset(&snapshot.job_id)?
                     };
                     let used = snapshot.attempt.saturating_sub(offset);
-                    let retryable = error.retryable && used < self.policy.max_attempts;
+                    let retryable = error.retryable
+                        && used < self.policy.max_attempts
+                        && !language::is_publication_conflict(&error);
                     if self.finish_failed_or_retry(&mut snapshot, error, retryable, now_epoch_ms)? {
                         if progressed {
                             self.library
@@ -375,7 +390,7 @@ impl DownloadWorker {
         // A download of one file for a video already in the Library: an audio language or
         // subtitles.
         let language_job = crate::subtitle::parse_attached_job_id(&item.job_id);
-        let is_repair = item.plan.quality.choice_id == crate::audio_language_add::REPAIR_CHOICE_ID
+        let is_repair = crate::audio_language_add::is_repair_choice(&item.plan.quality.choice_id)
             || item.plan.quality.choice_id == crate::subtitle_add::REPAIR_CHOICE_ID;
         if let Some(job) = &language_job {
             let owns_its_file = matches!(
@@ -452,6 +467,55 @@ impl DownloadWorker {
             assets.push(local);
         }
 
+        // An audio language for a saved video is published only after its destination has
+        // been checked again, here and when the transferred file is committed.
+        let audio = language_job
+            .as_ref()
+            .filter(|job| job.kind == crate::MediaKind::Audio)
+            .map(|job| language::AudioTarget {
+                job_id: &item.job_id,
+                job,
+                planned: &item.plan.assets[0],
+                choice_id: &item.plan.quality.choice_id,
+                is_repair,
+            });
+        if let Some(target) = &audio {
+            self.recover_set_aside(target)?;
+            // Nothing is removed between this check and the completion it may lead to.
+            let _publication = crate::publication::lock();
+            match self.destination(target) {
+                Ok(language::Destination::Keep) => {
+                    let previous = snapshot.clone();
+                    transition_snapshot(snapshot, DownloadState::Verifying)?;
+                    let mut completed = snapshot.clone();
+                    transition_snapshot(&mut completed, DownloadState::Completed)?;
+                    completed.bytes_downloaded = completed.total_bytes.unwrap_or(0);
+                    completed.retry_at_epoch_ms = None;
+                    completed.last_error = None;
+                    let kept = self
+                        .library
+                        .replace_download_snapshot_if_unchanged(&previous, snapshot)?
+                        && self.keep_current(target, snapshot, &completed)?;
+                    if !kept {
+                        return Err(CoreError::new(
+                            ErrorKind::Canceled,
+                            "download was superseded before Library completion",
+                            false,
+                        ));
+                    }
+                    *snapshot = completed;
+                    return Ok(progress_events);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    if language::ends_the_download(&error) {
+                        self.discard_staged(target)?;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+
         let mut accounted_bytes: u64 = 0;
         // Links may be replaced part-way, so the plan in hand can move on from the queued one.
         let mut plan = item.plan.clone();
@@ -472,7 +536,13 @@ impl DownloadWorker {
             // Retry replays assets; transfer results report full sizes, not byte deltas.
             let bytes_before_asset = accounted_bytes;
             // A file an earlier attempt saved is not fetched again.
-            if let Some(saved) = self.completed_asset(&item.job_id, &plan.assets[index])? {
+            let mut saved = self.completed_asset(&item.job_id, &plan.assets[index])?;
+            if saved.is_none()
+                && let Some(target) = &audio
+            {
+                saved = self.staged_bytes(target)?;
+            }
+            if let Some(saved) = saved {
                 accounted_bytes = bytes_before_asset.saturating_add(saved.bytes);
                 assets.push(saved);
                 continue;
@@ -495,6 +565,11 @@ impl DownloadWorker {
                         engine,
                         &item.job_id,
                         &request,
+                        if audio.is_some() {
+                            Delivery::Stage
+                        } else {
+                            Delivery::Promote
+                        },
                         cancel,
                         platform_stop,
                         |written| {
@@ -730,50 +805,19 @@ impl DownloadWorker {
                 let asset = assets.first().ok_or_else(|| {
                     CoreError::new(ErrorKind::Internal, "added file missing", false)
                 })?;
-                // A repair may move the file; the one it replaces must not be left over.
-                let replaced = self.library.get(&job.item_id)?.and_then(|parent| {
-                    parent
-                        .assets
-                        .into_iter()
-                        .find(|a| a.asset_id == job.asset_id)
-                        .map(|a| a.relative_path)
-                        .filter(|path| *path != asset.relative_path)
-                });
-                match self.library.attach_asset_completed_if_unchanged(
-                    &job.item_id,
-                    asset,
-                    &previous_verifying,
-                    snapshot,
-                    is_repair,
-                )? {
-                    crate::AttachOutcome::Attached => {
-                        if let Some(path) = replaced {
-                            let _ = crate::deletion::delete_language_download_files(
-                                &self.library_root,
-                                &job.item_id,
-                                &[path],
-                            );
+                match &audio {
+                    Some(target) => {
+                        let committed =
+                            self.commit_audio(target, asset, &previous_verifying, snapshot);
+                        if let Err(error) = &committed
+                            && language::ends_the_download(error)
+                        {
+                            self.discard_staged(target)?;
                         }
-                        crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
-                            &self.library,
-                            &self.library_root,
-                            &job.item_id,
-                        );
-                        true
+                        committed?
                     }
-                    crate::AttachOutcome::LanguageRemoved => {
-                        let _ = crate::deletion::delete_language_download_files(
-                            &self.library_root,
-                            &job.item_id,
-                            std::slice::from_ref(&asset.relative_path),
-                        );
-                        return Err(attached_file_removed(job.kind));
-                    }
-                    crate::AttachOutcome::Superseded => false,
-                    crate::AttachOutcome::ItemMissing => {
-                        // The video was removed while its language downloaded.
-                        let _ = std::fs::remove_file(self.library_root.join(&asset.relative_path));
-                        return Err(attached_item_missing(job.kind));
+                    None => {
+                        self.attach_subtitle(job, asset, &previous_verifying, snapshot, is_repair)?
                     }
                 }
             }
@@ -786,6 +830,64 @@ impl DownloadWorker {
             ));
         }
         Ok(progress_events)
+    }
+
+    fn attach_subtitle(
+        &self,
+        job: &crate::subtitle::AttachedJob,
+        asset: &LocalAsset,
+        previous_verifying: &DurableDownloadSnapshot,
+        completed: &DurableDownloadSnapshot,
+        is_repair: bool,
+    ) -> Result<bool, CoreError> {
+        // A repair may move the file; the one it replaces must not be left over.
+        let replaced = self.library.get(&job.item_id)?.and_then(|parent| {
+            parent
+                .assets
+                .into_iter()
+                .find(|a| a.asset_id == job.asset_id)
+                .map(|a| a.relative_path)
+                .filter(|path| *path != asset.relative_path)
+        });
+        Ok(
+            match self.library.attach_asset_completed_if_unchanged(
+                &job.item_id,
+                asset,
+                previous_verifying,
+                completed,
+                is_repair,
+            )? {
+                crate::AttachOutcome::Attached => {
+                    if let Some(path) = replaced {
+                        let _ = crate::deletion::delete_language_download_files(
+                            &self.library_root,
+                            &job.item_id,
+                            &[path],
+                        );
+                    }
+                    crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
+                        &self.library,
+                        &self.library_root,
+                        &job.item_id,
+                    );
+                    true
+                }
+                crate::AttachOutcome::LanguageRemoved => {
+                    let _ = crate::deletion::delete_language_download_files(
+                        &self.library_root,
+                        &job.item_id,
+                        std::slice::from_ref(&asset.relative_path),
+                    );
+                    return Err(attached_file_removed(job.kind));
+                }
+                crate::AttachOutcome::Superseded => false,
+                crate::AttachOutcome::ItemMissing => {
+                    // The video was removed while its subtitles downloaded.
+                    let _ = std::fs::remove_file(self.library_root.join(&asset.relative_path));
+                    return Err(attached_item_missing(job.kind));
+                }
+            },
+        )
     }
 
     /// A video removed while its audio language was downloading leaves nothing that would
@@ -848,11 +950,13 @@ impl DownloadWorker {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn transfer_with_durable_stop(
         &self,
         engine: &DownloadEngine,
         job_id: &str,
         request: &TransferRequest,
+        delivery: Delivery,
         external_cancel: &AtomicBool,
         platform_stop: &AtomicBool,
         on_progress: impl FnMut(u64) -> Result<(), CoreError>,
@@ -896,7 +1000,7 @@ impl DownloadWorker {
                 }
             });
             let transfer_result =
-                engine.transfer_with_progress(request, &transfer_stop, on_progress);
+                engine.transfer_to(request, &transfer_stop, on_progress, delivery);
             polling_done.store(true, Ordering::Release);
             transfer_result
         });
