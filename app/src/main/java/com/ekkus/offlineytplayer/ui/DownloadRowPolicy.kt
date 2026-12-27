@@ -115,6 +115,9 @@ internal object DownloadPresentationPolicy {
     const val Queued = "Queued"
     private const val NoConnection = "Stopped: no connection"
     private const val NoStorage = "Stopped: not enough storage space"
+    private const val ChooseAgain = "Stopped: remove this, then add it again to choose"
+    private const val ChooseFileAgain = "Stopped: Retry gets the current version"
+    private const val ChoiceUnavailable = "What you chose can't be matched now"
 
     /** One-line queue summary, e.g. "2 downloading, 1 needs attention"; null when nothing to summarise. */
     fun summary(rows: List<DownloadRowModel>): String? {
@@ -155,13 +158,32 @@ internal object DownloadPresentationPolicy {
                 listOfNotNull(SourceMetadataPolicy.diagnostic(row.waitingLabel), language, progressUnknown, size)
             } else listOfNotNull(language, progressUnknown, size, timeLeft(row))
             DownloadUiState.Paused -> listOfNotNull("Paused", language, progressUnknown, size)
-            DownloadUiState.Failed -> friendlyError(row.error, row.errorKind).let { reason ->
+            DownloadUiState.Failed -> rowFailure(row).let { reason ->
                 listOf(if (language == null) reason else "$language ${reason.replaceFirstChar(Char::lowercaseChar)}")
             }
             DownloadUiState.Completed -> listOf(if (language == null) "In your library" else "$language, in your library")
             DownloadUiState.Canceled -> listOfNotNull("Canceled", language, progressUnknown, size)
         }.joinToString(", ")
     }
+
+    /**
+     * The core's SelectionUnavailable: what was chosen for this download can no longer be
+     * fetched, or an older download does not say what that was (ADR 0008).
+     */
+    fun needsNewChoice(kind: String?): Boolean =
+        kind?.replace("_", "")?.equals("selectionunavailable", ignoreCase = true) == true
+
+    /** Retry resolves one added language or subtitle file afresh; a whole video is added again. */
+    private fun rowFailure(row: DownloadRowModel): String =
+        if (needsNewChoice(row.errorKind) && languageName(row) != null) {
+            ChooseFileAgain
+        } else {
+            friendlyError(row.error, row.errorKind)
+        }
+
+    /** What the row's details say beyond its line. */
+    fun failureReason(row: DownloadRowModel): String? =
+        if (needsNewChoice(row.errorKind)) ChoiceUnavailable else row.error?.let { unrecognizedReason(it, row.errorKind) }
 
     /** The shorter line for 2.0x text: a moving download shows its percentage and time left. */
     fun compactStatusLine(row: DownloadRowModel): String {
@@ -192,6 +214,7 @@ internal object DownloadPresentationPolicy {
     private fun recognizedKind(kind: String?): String? = when (kind?.replace("_", "")?.lowercase()) {
         "networkunavailable", "networktimeout" -> NoConnection
         "insufficientstorage" -> NoStorage
+        "selectionunavailable" -> ChooseAgain
         else -> null
     }
 

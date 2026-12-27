@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadSnapshot
 import com.ekkus.offlineytplayer.coregateway.CoreDownloadState
+import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
 import com.ekkus.offlineytplayer.ui.DownloadPresentationPolicy
 import com.ekkus.offlineytplayer.ui.DownloadRowAction
@@ -167,5 +168,41 @@ class DownloadPresentationScreenMappingTest {
         assertNull(rows[0].audioLanguage)
         assertEquals("Audio: French", rows[1].audioLanguage?.label)
         assertEquals("Video", rows[1].title)
+    }
+
+    /** SelectionUnavailable, under the generated name and the core's (ADR 0008). */
+    @Test
+    fun aGoneSelectionSaysHowToChooseAgain() {
+        listOf("SELECTION_UNAVAILABLE", "SelectionUnavailable").forEach { kind ->
+            val error = CoreGatewayError(kind, "The source no longer offers the requested format", false)
+            val video = snapshot.copy(state = CoreDownloadState.FAILED, lastError = error)
+            val language = video.copy(
+                jobId = "audio:fr:fr.4@job-1",
+                audioLanguage = CoreAudioLanguageDownload("job-1", "fr", "fr.4"),
+            )
+            val state = CoreGatewayResult(value = listOf(video, language), error = null)
+                .toDownloadsScreenState(mapOf("job-1" to "Film", "audio:fr:fr.4@job-1" to "Film"))
+
+            state as DownloadsScreenState.Ready
+            val (videoRow, languageRow) = state.rows
+            // Retry would fail the same way, so the whole video offers only Remove.
+            assertEquals(listOf(DownloadRowAction.Remove), DownloadScreenPolicy.legalActions(videoRow))
+            assertEquals(
+                "Stopped: remove this, then add it again to choose",
+                DownloadPresentationPolicy.statusLine(videoRow),
+            )
+            // Retry on a language resolves it afresh, which chooses it again.
+            assertEquals(
+                listOf(DownloadRowAction.Retry, DownloadRowAction.Remove),
+                DownloadScreenPolicy.legalActions(languageRow),
+            )
+            assertEquals(
+                "French audio stopped: Retry gets the current version",
+                DownloadPresentationPolicy.statusLine(languageRow),
+            )
+            state.rows.forEach {
+                assertTrue(DownloadScreenPolicy.detail(it).endsWith("Reason: What you chose can't be matched now"))
+            }
+        }
     }
 }

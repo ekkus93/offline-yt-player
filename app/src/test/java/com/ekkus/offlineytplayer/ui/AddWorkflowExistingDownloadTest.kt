@@ -21,6 +21,10 @@ class AddWorkflowExistingDownloadTest {
             ExistingDownloadNotice("This download failed earlier. Retry it in Downloads.", isError = true),
             AddWorkflowPolicy.existingDownloadNotice("download failed earlier; retry it in downloads"),
         )
+        assertEquals(
+            ExistingDownloadNotice("Remove this download in Downloads, then add the video again.", isError = true),
+            AddWorkflowPolicy.existingDownloadNotice("download needs a new choice; remove it in downloads first"),
+        )
     }
 
     @Test

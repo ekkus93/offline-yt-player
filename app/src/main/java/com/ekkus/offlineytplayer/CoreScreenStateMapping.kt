@@ -242,7 +242,12 @@ internal fun CoreGatewayResult<List<CoreDownloadSnapshot>>.toDownloadsScreenStat
         val storedTitle = titlesByJobId[snapshot.jobId]?.takeIf { it.isNotBlank() }
         DownloadRowModel(
             id = snapshot.jobId,
-            retryable = storedTitle != null,
+            // A video whose chosen format is gone would only fail the same way again. Retry
+            // on an added language or subtitle file resolves it afresh, which is a new choice.
+            retryable = storedTitle != null && !(
+                DownloadPresentationPolicy.needsNewChoice(snapshot.lastError?.kind) &&
+                    snapshot.audioLanguage == null && snapshot.subtitles == null
+                ),
             audioLanguage = snapshot.audioLanguage?.let(languages::get),
             subtitleName = snapshot.subtitles?.let { SubtitleNames.queued(it.trackId, it.language) },
             title = storedTitle?.let(SourceMetadataPolicy::title) ?: "Untitled download",
