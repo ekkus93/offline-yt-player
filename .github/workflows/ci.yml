@@ -49,7 +49,7 @@ jobs:
       - name: Enforce GitHub-hosted workflow runner policy
         run: python3 -m unittest tests/test_hosted_ci_runner_policy.py
       - name: Guard Android screenshot evidence exports
-        run: python3 -m unittest tests/test_verify_android_golden_exports.py
+        run: python3 -m unittest tests/test_verify_android_golden_exports.py tests/test_golden_audio_case_gate.py
 
   rust:
     name: Rust fmt clippy test
