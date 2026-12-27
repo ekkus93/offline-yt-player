@@ -129,6 +129,7 @@ pub enum FfiErrorKind {
     HttpStatus,
     SourceChanged,
     NoCompatibleFormat,
+    SelectionUnavailable,
     InsufficientStorage,
     IntegrityFailure,
     MissingAsset,
@@ -475,6 +476,7 @@ impl From<&CoreError> for FfiError {
                 ErrorKind::HttpStatus => FfiErrorKind::HttpStatus,
                 ErrorKind::SourceChanged => FfiErrorKind::SourceChanged,
                 ErrorKind::NoCompatibleFormat => FfiErrorKind::NoCompatibleFormat,
+                ErrorKind::SelectionUnavailable => FfiErrorKind::SelectionUnavailable,
                 ErrorKind::InsufficientStorage => FfiErrorKind::InsufficientStorage,
                 ErrorKind::IntegrityFailure => FfiErrorKind::IntegrityFailure,
                 ErrorKind::MissingAsset => FfiErrorKind::MissingAsset,
@@ -595,6 +597,10 @@ mod tests {
             ),
             (ErrorKind::NetworkTimeout, FfiErrorKind::NetworkTimeout),
             (ErrorKind::HttpStatus, FfiErrorKind::HttpStatus),
+            (
+                ErrorKind::SelectionUnavailable,
+                FfiErrorKind::SelectionUnavailable,
+            ),
             (ErrorKind::SourceChanged, FfiErrorKind::SourceChanged),
             (
                 ErrorKind::NoCompatibleFormat,

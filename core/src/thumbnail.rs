@@ -96,6 +96,8 @@ pub fn thumbnail_download_asset(media: &MediaInfo) -> Result<Option<DownloadPlan
     crate::validate_http_url(url)?;
     let plan = thumbnail_asset_plan(&media.source.media_id, "jpg", "image/jpeg")?;
     Ok(Some(DownloadPlanAsset {
+        // Artwork is never refreshed.
+        stream_identity: None,
         audio_label: None,
         asset_id: plan.asset_id,
         kind: MediaKind::Thumbnail,

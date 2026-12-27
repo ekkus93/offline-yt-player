@@ -344,6 +344,32 @@ impl MediaSource for YouTubeSource {
         })
     }
 
+    fn legacy_stream_identity(
+        &self,
+        plan: &DownloadPlan,
+        asset: &DownloadPlanAsset,
+    ) -> Option<String> {
+        legacy_stream_identity(plan, asset)
+    }
+
+    /// Each asset is found again by its own stream identity. Planning the download anew
+    /// would choose "the default" or "the best" again, which may by now be another stream.
+    fn refresh_download_plan<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        previous: &'a DownloadPlan,
+    ) -> SourceFuture<'a, Vec<Option<DownloadPlanAsset>>> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| source_changed("Missing canonical YouTube URL"))?;
+            let extracted = self.fetch(canonical)?;
+            refreshed_assets_from_fresh_media(media, canonical, &extracted, previous)
+        })
+    }
+
     fn plan_subtitle<'a>(
         &'a self,
         media: &'a MediaInfo,
@@ -571,6 +597,84 @@ fn plan_download_assets_from_fresh_media(
     })
 }
 
+/// What names a YouTube stream under any link: the itag, the audio language track (also for
+/// the original, because the plain itag goes to whichever track is original at the time) and
+/// the compressed-loudness marker.
+fn stream_identity(stream: &ExtractedStream) -> String {
+    let itag = stream.id.split('@').next().unwrap_or_default();
+    let mut identity = format!("youtube:itag={itag}");
+    if let Some(track) = &stream.audio_track {
+        identity.push_str(";track=");
+        identity.push_str(&track.id);
+    }
+    if stream.drc {
+        identity.push_str(";drc");
+    }
+    identity
+}
+
+/// An older plan names one stream only where the quality choice does: the video of
+/// `format:<itag>`. Neither "the original audio" nor a language track says which format.
+fn legacy_stream_identity(plan: &DownloadPlan, asset: &DownloadPlanAsset) -> Option<String> {
+    if asset.kind == MediaKind::Video {
+        let itag = plan.quality.choice_id.strip_prefix("format:")?;
+        return Some(format!("youtube:itag={itag}"));
+    }
+    crate::subtitle::legacy_subtitle_identity(asset)
+}
+
+/// For each asset of `previous`: the very stream it was planned from, with a current link.
+fn refreshed_assets_from_fresh_media(
+    media: &MediaInfo,
+    canonical: &str,
+    extracted: &ExtractedYouTubeMedia,
+    previous: &DownloadPlan,
+) -> Result<Vec<Option<DownloadPlanAsset>>, CoreError> {
+    let fresh = normalize_extracted_media(canonical, extracted)?;
+    let media_id = &media.source.media_id;
+    previous
+        .assets
+        .iter()
+        .map(|old| {
+            if old.kind == MediaKind::Subtitle {
+                let Some((_, track_id)) = crate::subtitle::subtitle_track_of(&old.asset_id) else {
+                    return Ok(None);
+                };
+                return match plan_subtitle_from_fresh_media(media, canonical, extracted, track_id) {
+                    Ok(planned) => Ok(Some(planned)),
+                    Err(error) if error.kind == ErrorKind::NoCompatibleFormat => Ok(None),
+                    Err(error) => Err(error),
+                };
+            }
+            let identity = old
+                .stream_identity
+                .clone()
+                .or_else(|| legacy_stream_identity(previous, old));
+            let stream = identity.and_then(|identity| {
+                extracted
+                    .streams
+                    .iter()
+                    .find(|stream| stream_identity(stream) == identity)
+            });
+            let Some(stream) = stream.filter(|stream| {
+                fresh
+                    .formats
+                    .iter()
+                    .any(|format| format.format_id == stream.id && format.compatible_direct_play)
+            }) else {
+                return Ok(None);
+            };
+            match crate::extra_audio_identity(old.kind, &old.asset_id) {
+                Some(extra) => {
+                    extra_audio_asset(stream, &extra.language, &extra.track_id, media_id)
+                }
+                None => asset(stream, &old.asset_id, old.kind, media_id),
+            }
+            .map(Some)
+        })
+        .collect()
+}
+
 fn plan_subtitle_from_fresh_media(
     media: &MediaInfo,
     canonical: &str,
@@ -698,6 +802,7 @@ fn asset(
     };
     Ok(DownloadPlanAsset {
         audio_label: None,
+        stream_identity: Some(stream_identity(stream)),
         asset_id: asset_id.to_owned(),
         kind,
         url: stream.url.clone(),
@@ -722,6 +827,7 @@ fn extra_audio_asset(
     };
     Ok(DownloadPlanAsset {
         audio_label: None,
+        stream_identity: Some(stream_identity(stream)),
         asset_id: crate::extra_audio_asset_id(language, track_id),
         kind: MediaKind::Audio,
         url: stream.url.clone(),

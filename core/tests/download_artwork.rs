@@ -48,6 +48,7 @@ impl Setup {
         let path = dir.path().join("library.sqlite3");
         let asset =
             |asset_id: &str, kind, file: &str, relative_path: &str, bytes| DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: None,
                 asset_id: asset_id.into(),
                 kind,

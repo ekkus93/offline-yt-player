@@ -22,6 +22,9 @@ use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
 use sha2::{Digest, Sha256};
 
 pub const DIRECT_LINK_PROVIDER: &str = "direct-link";
+/// A direct link names exactly one stream: the file at that address.
+const DIRECT_LINK_STREAM: &str = "direct-link:file";
+
 const CHOICE_ID: &str = "original";
 /// Fixed message for a direct link whose server does not return a media file.
 pub(crate) const NOT_MEDIA_MESSAGE: &str = "The link did not return a media file";
@@ -309,6 +312,15 @@ impl MediaSource for DirectLinkSource {
         })
     }
 
+    /// The link is the stream, in an old plan as in a new one.
+    fn legacy_stream_identity(
+        &self,
+        _plan: &DownloadPlan,
+        asset: &DownloadPlanAsset,
+    ) -> Option<String> {
+        matches!(asset.kind, MediaKind::Video | MediaKind::Audio).then(|| DIRECT_LINK_STREAM.into())
+    }
+
     fn download_plan<'a>(
         &'a self,
         media: &'a MediaInfo,
@@ -337,6 +349,7 @@ impl MediaSource for DirectLinkSource {
                 duration_ms: media.duration_ms,
                 quality: original_choice(format),
                 assets: vec![DownloadPlanAsset {
+                    stream_identity: Some(DIRECT_LINK_STREAM.into()),
                     audio_label: None,
                     asset_id: if media_type.audio_only {
                         "audio"

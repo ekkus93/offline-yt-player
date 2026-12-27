@@ -17,6 +17,9 @@ pub enum FfiDownloadControlOpenError {
 pub const ENQUEUE_ALREADY_IN_LIBRARY: &str = "download is already in the library";
 pub const ENQUEUE_ALREADY_IN_DOWNLOADS: &str = "download is already in downloads";
 pub const ENQUEUE_FAILED_EARLIER: &str = "download failed earlier; retry it in downloads";
+/// The failed download cannot go on with what was chosen for it, so Retry would not help.
+pub const ENQUEUE_NEEDS_NEW_CHOICE: &str =
+    "download needs a new choice; remove it in downloads first";
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiDownloadControlResult {
@@ -332,6 +335,14 @@ impl FfiDownloadControlService {
                 | DownloadState::RetryWait
                 | DownloadState::Paused => return refuse(ENQUEUE_ALREADY_IN_DOWNLOADS),
                 // Retry keeps the partial; a fresh enqueue would not.
+                DownloadState::Failed
+                    if existing
+                        .last_error
+                        .as_ref()
+                        .is_some_and(|error| error.kind == ErrorKind::SelectionUnavailable) =>
+                {
+                    return refuse(ENQUEUE_NEEDS_NEW_CHOICE);
+                }
                 DownloadState::Failed => return refuse(ENQUEUE_FAILED_EARLIER),
                 DownloadState::Completed if self.library.get(job_id)?.is_some() => {
                     return refuse(ENQUEUE_ALREADY_IN_LIBRARY);
@@ -611,6 +622,10 @@ mod stale_control_tests {
             ENQUEUE_FAILED_EARLIER,
             "download failed earlier; retry it in downloads"
         );
+        assert_eq!(
+            ENQUEUE_NEEDS_NEW_CHOICE,
+            "download needs a new choice; remove it in downloads first"
+        );
     }
 
     #[test]
@@ -635,6 +650,7 @@ mod stale_control_tests {
                     compatibility: crate::Compatibility::Preferred,
                 },
                 assets: vec![crate::DownloadPlanAsset {
+                    stream_identity: None,
                     audio_label: None,
                     asset_id: "video".into(),
                     kind: crate::MediaKind::Video,

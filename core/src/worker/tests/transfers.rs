@@ -663,6 +663,7 @@ fn a_plan_with_extra_audio_languages_stores_each_language_beside_the_original() 
     );
     work.plan.assets[0].asset_id = "video".into();
     let audio = |asset_id: String, file: &str| DownloadPlanAsset {
+        stream_identity: None,
         audio_label: None,
         asset_id,
         kind: MediaKind::Audio,

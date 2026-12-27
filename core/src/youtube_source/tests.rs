@@ -23,6 +23,7 @@ fn fresh_stream_becomes_executable_provider_neutral_asset() {
         audio_codec: Some("aac".into()),
         audio_channels: Some(2),
         audio_track: None,
+        drc: false,
     };
     let planned = asset(&stream, "video", MediaKind::Video, "dQw4w9WgXcQ").unwrap();
     assert_eq!(planned.url, stream.url);

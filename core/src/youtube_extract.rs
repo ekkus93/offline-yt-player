@@ -42,6 +42,9 @@ pub(crate) struct ExtractedStream {
     /// Present when the provider lists this audio stream once per language.
     #[serde(default)]
     pub audio_track: Option<ExtractedAudioTrack>,
+    /// Set for the loudness-compressed rendition a provider lists under the same itag.
+    #[serde(default)]
+    pub drc: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,6 +356,7 @@ mod tests {
                     audio_codec: Some("aac".into()),
                     audio_channels: Some(2),
                     audio_track: None,
+                    drc: false,
                 },
                 ExtractedStream {
                     id: "137".into(),
@@ -368,6 +372,7 @@ mod tests {
                     audio_codec: None,
                     audio_channels: None,
                     audio_track: None,
+                    drc: false,
                 },
             ],
             subtitles: vec![ExtractedSubtitle {

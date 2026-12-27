@@ -91,6 +91,7 @@ fn a_language_added_through_the_ffi_is_downloaded_beside_the_original() {
     let path = database.to_string_lossy().into_owned();
     let library = LibraryStore::open(&database).unwrap();
     let asset = |id: &str, kind, file: &str| DownloadPlanAsset {
+        stream_identity: None,
         audio_label: None,
         asset_id: id.into(),
         kind,
@@ -184,6 +185,7 @@ fn subtitles_added_through_the_ffi_are_downloaded_beside_the_video() {
                 compatibility: Compatibility::Preferred,
             },
             assets: vec![DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,

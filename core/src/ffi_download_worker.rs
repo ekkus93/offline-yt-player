@@ -362,6 +362,7 @@ mod asset_identity_tests {
         let job_id = "https://fixture.invalid/watch/one";
         let digest = Sha256::digest(job_id.as_bytes());
         let mut asset = DownloadPlanAsset {
+            stream_identity: None,
             audio_label: None,
             asset_id: "video".into(),
             kind: MediaKind::Video,
@@ -416,6 +417,7 @@ mod asset_identity_tests {
                         compatibility: Compatibility::Preferred,
                     },
                     assets: vec![DownloadPlanAsset {
+                        stream_identity: None,
                         audio_label: None,
                         asset_id: "video".into(),
                         kind: MediaKind::Video,
@@ -477,6 +479,7 @@ mod asset_identity_tests {
             let database_path = workspace.path().join("downloads.sqlite3");
             let job_id = format!("invalid-{defect}");
             let first = DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,

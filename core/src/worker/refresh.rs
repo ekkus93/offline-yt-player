@@ -104,15 +104,26 @@ impl DownloadWorker {
             {
                 continue;
             }
-            let fresh = planned
-                .get(index)
-                .and_then(Option::as_ref)
-                .filter(|fresh| crate::link_refresh::same_asset(asset, fresh));
+            // Only the very stream that was selected may replace a link: another one can
+            // match its container and size and would be joined onto the bytes already here.
+            let identity = asset
+                .stream_identity
+                .clone()
+                .or_else(|| source.legacy_stream_identity(plan, asset));
+            let fresh = planned.get(index).and_then(Option::as_ref).filter(|fresh| {
+                identity.is_some()
+                    && fresh.stream_identity == identity
+                    && crate::link_refresh::same_asset(asset, fresh)
+            });
             let Some(fresh) = fresh else {
                 if language_job.is_some()
                     || crate::extra_audio_identity(asset.kind, &asset.asset_id).is_none()
                 {
-                    return Err(no_longer_offered(asset));
+                    return Err(if identity.is_some() {
+                        no_longer_offered(asset)
+                    } else {
+                        choose_again(asset)
+                    });
                 }
                 changed |= unavailable.insert(asset.asset_id.clone());
                 continue;
@@ -124,6 +135,7 @@ impl DownloadWorker {
                 continue;
             }
             changed = true;
+            asset.stream_identity = identity;
             if same_size && same_digest {
                 same_bytes.push((index, asset.url.clone()));
             }
@@ -200,7 +212,17 @@ pub(super) fn no_longer_offered(asset: &crate::DownloadPlanAsset) -> CoreError {
     } else {
         "The source no longer offers the requested format"
     };
-    CoreError::new(ErrorKind::NoCompatibleFormat, message, false)
+    CoreError::new(ErrorKind::SelectionUnavailable, message, false)
+}
+
+/// A plan saved before stream identities were kept does not say which stream to fetch.
+fn choose_again(asset: &crate::DownloadPlanAsset) -> CoreError {
+    let message = if crate::extra_audio_identity(asset.kind, &asset.asset_id).is_some() {
+        "This audio language needs to be chosen again"
+    } else {
+        "This download needs its format chosen again"
+    };
+    CoreError::new(ErrorKind::SelectionUnavailable, message, false)
 }
 
 fn superseded(message: &str) -> CoreError {

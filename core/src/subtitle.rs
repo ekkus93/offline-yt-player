@@ -65,6 +65,18 @@ pub fn subtitle_asset_plan(
     })
 }
 
+/// A subtitle track is its own stream: the source's track id names it.
+pub(crate) fn subtitle_stream_identity(track_id: &str) -> String {
+    format!("subtitle:{track_id}")
+}
+
+pub(crate) fn legacy_subtitle_identity(asset: &DownloadPlanAsset) -> Option<String> {
+    (asset.kind == MediaKind::Subtitle)
+        .then(|| subtitle_track_of(&asset.asset_id))
+        .flatten()
+        .map(|(_, track_id)| subtitle_stream_identity(track_id))
+}
+
 /// Converts a selected, freshly resolved subtitle track and URL into the same bounded,
 /// provider-neutral asset model used by the download worker. Provider URLs are deliberately not
 /// persisted in `LocalAsset`; only the resulting local path, language-bearing asset id, MIME, size,
@@ -77,6 +89,7 @@ pub fn subtitle_download_asset(
     crate::validate_http_url(url)?;
     let plan = subtitle_asset_plan(item_id, track)?;
     Ok(DownloadPlanAsset {
+        stream_identity: Some(subtitle_stream_identity(&track.track_id)),
         // The names a saved file needs to be told apart without asking the source again.
         audio_label: Some(AudioTrackLabel {
             language: plan.language.clone(),

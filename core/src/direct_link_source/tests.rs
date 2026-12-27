@@ -139,6 +139,12 @@ fn resolves_video_link_with_size_title_and_single_original_choice() {
     assert_eq!(asset.mime_type.as_deref(), Some("video/mp4"));
     assert!(asset.relative_path.ends_with(".mp4"));
     assert!(!asset.relative_path.contains("secret"));
+    // The link is the stream, also for a plan saved before identities were kept.
+    assert!(asset.stream_identity.is_some());
+    assert_eq!(
+        source.legacy_stream_identity(&plan, asset),
+        asset.stream_identity
+    );
     assert!(block_on(source.download_plan(&media, "720p")).is_err());
 }
 

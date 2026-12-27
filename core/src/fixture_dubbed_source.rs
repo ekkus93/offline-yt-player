@@ -198,6 +198,11 @@ impl DubbedFixtureSource {
     }
 }
 
+/// The manifest has one file per track.
+fn stream_identity(track_id: &str) -> String {
+    format!("fixture-track:{track_id}")
+}
+
 impl MediaSource for DubbedFixtureSource {
     fn id(&self) -> &'static str {
         FIXTURE_SOURCE_ID
@@ -306,6 +311,7 @@ impl MediaSource for DubbedFixtureSource {
                 .ok_or_else(nothing_to_download)?;
             let file = track_file(&manifest_url, &track.file)?;
             let mut assets = vec![DownloadPlanAsset {
+                stream_identity: Some(stream_identity(&track.track_id)),
                 asset_id: crate::ORIGINAL_AUDIO_ASSET_ID.into(),
                 kind: MediaKind::Audio,
                 url: file.url.into(),
@@ -397,6 +403,7 @@ impl MediaSource for DubbedFixtureSource {
                 })?;
             let file = track_file(&manifest_url, &track.file)?;
             Ok(DownloadPlanAsset {
+                stream_identity: Some(stream_identity(&track.track_id)),
                 asset_id: extra_audio_asset_id(&track.language, &track.track_id),
                 kind: MediaKind::Audio,
                 url: file.url.into(),

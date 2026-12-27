@@ -62,6 +62,7 @@ fn label(asset_id: &str) -> Option<AudioTrackLabel> {
 
 fn asset(fixture: &Fixture, asset_id: &str, kind: MediaKind, file: &str) -> DownloadPlanAsset {
     DownloadPlanAsset {
+        stream_identity: None,
         audio_label: label(asset_id),
         asset_id: asset_id.into(),
         kind,

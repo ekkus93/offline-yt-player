@@ -161,6 +161,7 @@ struct Setup {
 
 fn planned(server: &str, asset_id: &str, kind: MediaKind, file: &str) -> DownloadPlanAsset {
     DownloadPlanAsset {
+        stream_identity: None,
         audio_label: None,
         asset_id: asset_id.into(),
         kind,

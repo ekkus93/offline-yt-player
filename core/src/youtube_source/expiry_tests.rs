@@ -25,6 +25,8 @@ const ORIGINAL: &str = "140";
 const FRENCH: &str = "140@fr.4";
 const DUB_ASSET: &str = "audio:fr:fr.4";
 const DUB_JOB: &str = "audio:fr:fr.4@job";
+const SPANISH: &str = "140@es.1";
+const SUBTITLE: &str = "subtitle";
 
 /// One stream the source offers: its name on the server, and how YouTube describes it.
 #[derive(Debug, Clone)]
@@ -34,6 +36,7 @@ struct Offered {
     track: Option<(&'static str, bool)>,
     video: bool,
     bitrate: u64,
+    drc: bool,
 }
 
 fn video(name: &'static str) -> Offered {
@@ -42,6 +45,7 @@ fn video(name: &'static str) -> Offered {
         track: None,
         video: true,
         bitrate: 1_000,
+        drc: false,
     }
 }
 
@@ -51,6 +55,7 @@ fn audio(name: &'static str, track: &'static str, original: bool, bitrate: u64) 
         track: Some((track, original)),
         video: false,
         bitrate,
+        drc: false,
     }
 }
 
@@ -66,6 +71,10 @@ struct World {
     /// Changes a file's content and entity tag.
     revisions: BTreeMap<String, u8>,
     no_validators: bool,
+    /// Send this `Last-Modified` in place of an entity tag.
+    modified: Option<String>,
+    /// The source lists one English subtitle track.
+    subtitles: bool,
     /// `(name, range start)` of every request.
     requests: Vec<(String, u64)>,
 }
@@ -148,6 +157,7 @@ impl Fixture {
                     display_name: id.into(),
                     is_original,
                 }),
+                drc: offered.drc,
             })
             .collect();
         YouTubeSource {
@@ -156,7 +166,17 @@ impl Fixture {
                 duration_ms: Some(1_000),
                 thumbnail_url: None,
                 streams,
-                subtitles: Vec::new(),
+                subtitles: world
+                    .subtitles
+                    .then(|| ExtractedSubtitle {
+                        id: ".en".into(),
+                        url: format!("{}/{}/{SUBTITLE}", self.address, world.generation),
+                        language: "en".into(),
+                        label: None,
+                        auto_generated: false,
+                    })
+                    .into_iter()
+                    .collect(),
             }),
             ..YouTubeSource::default()
         }
@@ -213,9 +233,11 @@ fn serve(mut stream: TcpStream, world: &Mutex<World>) {
             return;
         }
         let revision = world.revisions.get(name).copied().unwrap_or(0);
-        let etag = (!world.no_validators)
-            .then(|| format!("ETag: \"{name}-{revision}\"\r\n"))
-            .unwrap_or_default();
+        let etag = match &world.modified {
+            _ if world.no_validators => String::new(),
+            Some(modified) => format!("Last-Modified: {modified}\r\n"),
+            None => format!("ETag: \"{name}-{revision}\"\r\n"),
+        };
         let cut = world.cuts.remove(name);
         (world.body(name), etag, cut)
     };
@@ -247,16 +269,27 @@ struct App {
 impl App {
     /// A download planned by the adapter from what the source offers now.
     fn queued(offered: Vec<Offered>, choice: &str, languages: &[&str]) -> Self {
+        Self::planned(offered, choice, languages, None)
+    }
+
+    fn planned(
+        offered: Vec<Offered>,
+        choice: &str,
+        languages: &[&str],
+        subtitle: Option<&str>,
+    ) -> Self {
         let fixture = Fixture::start(offered);
         {
             let mut world = fixture.world();
+            world.subtitles = subtitle.is_some();
+            world.sizes.insert(SUBTITLE.into(), 500);
             for offered in world.offered.clone() {
                 let size = if offered.video { 300_000 } else { 120_000 };
                 world.sizes.insert(offered.name.into(), size);
             }
             // Every stream a later answer can name, at the size of its kind.
             for name in [
-                "136", "139", "141", "139@fr.4", "141@fr.4", "140@ko.2", "140@es.1",
+                "136", "139", "141", "139@fr.4", "141@fr.4", "140@ko.2", SPANISH,
             ] {
                 let size = if name == "136" { 300_000 } else { 120_000 };
                 world.sizes.entry(name.into()).or_insert(size);
@@ -266,7 +299,7 @@ impl App {
         let media = futures::executor::block_on(source.resolve(PAGE)).unwrap();
         let languages: Vec<String> = languages.iter().map(|&id| id.to_owned()).collect();
         let plan = futures::executor::block_on(
-            source.download_plan_with_audio_tracks(&media, choice, None, None, &languages),
+            source.download_plan_with_audio_tracks(&media, choice, subtitle, None, &languages),
         )
         .unwrap();
         let app = Self {
@@ -362,6 +395,44 @@ impl App {
         assert_eq!(self.fixture.requests_for(ORIGINAL), [0]);
     }
 
+    /// The completed download's plan, for a download added beside it.
+    fn work_of_video(&self) -> crate::DownloadPlan {
+        self.work(JOB).plan
+    }
+
+    fn identities(&self, job: &str) -> Vec<Option<String>> {
+        let plan = self.work(job).plan;
+        plan.assets.into_iter().map(|a| a.stream_identity).collect()
+    }
+
+    /// Rewrites the stored plan as an app without stream identities saved it.
+    fn forget_identities(&self, job: &str) {
+        let mut work = self.work(job);
+        for asset in &mut work.plan.assets {
+            asset.stream_identity = None;
+        }
+        let stored = serde_json::to_string(&work.plan).unwrap();
+        assert!(!stored.contains("stream_identity"));
+        DurableDownloadWorkStore::open(self.database())
+            .unwrap()
+            .save(&work)
+            .unwrap();
+    }
+
+    /// A file the download saved before it failed; it is not in the Library.
+    fn saved(&self, file: &str) -> Vec<u8> {
+        std::fs::read(self.directory.path().join("items/abcdefghijk").join(file)).unwrap()
+    }
+
+    fn assert_choose_again(&self, job: &str, message: &str) {
+        let row = self.row(job);
+        assert_eq!(row.state, DownloadState::Failed, "{:?}", row.last_error);
+        let error = row.last_error.unwrap();
+        assert_eq!(error.kind, ErrorKind::SelectionUnavailable, "{error:?}");
+        assert!(!error.retryable);
+        assert_eq!(error.message, message);
+    }
+
     fn file(&self, asset_id: &str) -> Vec<u8> {
         let item = self.library().get(JOB).unwrap().expect("library item");
         let asset = item
@@ -398,7 +469,6 @@ fn selected_with_french() -> Vec<Offered> {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn a_missing_original_is_not_replaced_by_an_equal_size_stream() {
     for status in [403, 410] {
         let app = App::queued(selected(), "format:137", &[]);
@@ -413,7 +483,6 @@ fn a_missing_original_is_not_replaced_by_an_equal_size_stream() {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn a_reordered_default_does_not_displace_the_selected_original() {
     for status in [403, 410] {
         let app = App::queued(selected(), "format:137", &[]);
@@ -430,7 +499,6 @@ fn a_reordered_default_does_not_displace_the_selected_original() {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn a_plain_itag_that_now_names_another_language_is_not_the_original() {
     for status in [403, 410] {
         let app = App::queued(selected(), "format:137", &[]);
@@ -450,7 +518,6 @@ fn a_plain_itag_that_now_names_another_language_is_not_the_original() {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn a_missing_language_format_is_not_replaced_by_another_one() {
     for status in [403, 410] {
         let app = App::queued(selected_with_french(), "format:137", &["fr.4"]);
@@ -464,7 +531,6 @@ fn a_missing_language_format_is_not_replaced_by_another_one() {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn a_better_language_stream_does_not_displace_the_selected_one() {
     for status in [403, 410] {
         let app = App::queued(selected_with_french(), "format:137", &["fr.4"]);
@@ -481,7 +547,6 @@ fn a_better_language_stream_does_not_displace_the_selected_one() {
 }
 
 #[test]
-#[ignore = "reproduces R5: the current code substitutes another stream"]
 fn audio_only_does_not_replace_its_missing_stream() {
     for status in [403, 410] {
         let app = App::queued(selected(), "audio-only", &[]);
@@ -507,4 +572,295 @@ fn a_missing_video_format_is_not_replaced() {
         app.assert_no_request(&["136"]);
         assert_eq!(app.row(JOB).state, DownloadState::Failed, "{status}");
     }
+}
+
+const GONE: &str = "The source no longer offers the requested format";
+
+#[test]
+fn the_plan_records_the_stream_each_default_resolved_to() {
+    let app = App::planned(selected_with_french(), "format:137", &["fr.4"], Some(".en"));
+    assert_eq!(
+        app.identities(JOB),
+        [
+            Some("youtube:itag=137".to_owned()),
+            Some("youtube:itag=140;track=ko.2".to_owned()),
+            Some("youtube:itag=140;track=fr.4".to_owned()),
+            Some("subtitle:.en".to_owned()),
+        ]
+    );
+    let audio_only = App::queued(selected(), "audio-only", &[]);
+    assert_eq!(
+        audio_only.identities(JOB),
+        [Some("youtube:itag=140;track=ko.2".to_owned())]
+    );
+    // The language's own download keeps the stream that was chosen with the video.
+    app.fixture.world().cuts.insert(FRENCH.into(), 50_000);
+    app.run(JOB, 10);
+    assert_eq!(
+        app.identities(DUB_JOB),
+        [Some("youtube:itag=140;track=fr.4".to_owned())]
+    );
+}
+
+#[test]
+fn the_same_stream_resumes_where_it_stopped_under_a_fresh_link() {
+    for (status, modified) in [(403, None), (410, Some("Sat, 26 Dec 2026 10:00:00 GMT"))] {
+        let app = App::queued(selected(), "format:137", &[]);
+        app.fixture.world().modified = modified.map(str::to_owned);
+        app.expire_mid_download(ORIGINAL, status, selected());
+        assert_eq!(app.row(JOB).state, DownloadState::Completed, "{status}");
+        // Cut, refused, resumed.
+        assert_eq!(app.fixture.requests_for(ORIGINAL), [0, 50_000, 50_000]);
+        assert_eq!(app.fixture.requests_for(VIDEO), [0]);
+        assert_eq!(app.file("video"), app.body(VIDEO));
+        assert_eq!(app.file("audio"), app.body(ORIGINAL));
+    }
+}
+
+#[test]
+fn changed_or_missing_validators_restart_only_that_file() {
+    // Whether the server used a modification date, and what changes once the links expire.
+    type Change = (Option<&'static str>, fn(&mut World));
+    let changes: [Change; 3] = [
+        (None, |world| {
+            world.revisions.insert(ORIGINAL.into(), 1);
+        }),
+        (Some("Sat, 26 Dec 2026 10:00:00 GMT"), |world| {
+            world.revisions.insert(ORIGINAL.into(), 1);
+            world.modified = Some("Sun, 27 Dec 2026 10:00:00 GMT".into());
+        }),
+        (None, |world| {
+            world.revisions.insert(ORIGINAL.into(), 1);
+            world.no_validators = true;
+        }),
+    ];
+    for status in [403, 410] {
+        for (modified, change) in changes {
+            let app = App::queued(selected(), "format:137", &[]);
+            app.fixture.world().modified = modified.map(str::to_owned);
+            app.fixture.world().cuts.insert(ORIGINAL.into(), 50_000);
+            app.run(JOB, 10);
+            app.fixture.expire(status);
+            change(&mut app.fixture.world());
+            app.run(JOB, LATER);
+            assert_eq!(app.row(JOB).state, DownloadState::Completed, "{status}");
+            assert_eq!(app.fixture.requests_for(ORIGINAL).last(), Some(&0));
+            assert_eq!(app.file("audio"), app.body(ORIGINAL));
+            assert_eq!(app.fixture.requests_for(VIDEO), [0]);
+        }
+    }
+}
+
+#[test]
+fn a_refused_substitute_keeps_the_saved_video_and_the_partial_bytes() {
+    for status in [403, 410] {
+        let app = App::queued(selected(), "format:137", &[]);
+        app.expire_mid_download(
+            ORIGINAL,
+            status,
+            vec![video(VIDEO), audio("139", "ko.2", true, 128)],
+        );
+        app.assert_choose_again(JOB, GONE);
+        assert_eq!(app.saved("video.mp4"), app.body(VIDEO));
+        assert_eq!(
+            app.saved(".audio.m4a.partial"),
+            app.body(ORIGINAL)[..50_000]
+        );
+        assert_eq!(app.fixture.requests_for(ORIGINAL), [0, 50_000]);
+        // Asking again by hand changes nothing: it is the same plan.
+        let control =
+            crate::FfiDownloadControlService::open(app.database().to_string_lossy().into_owned())
+                .unwrap();
+        assert!(control.retry(JOB.into()).updated);
+        app.run(JOB, LATER * 2);
+        app.assert_choose_again(JOB, GONE);
+        app.assert_no_request(&["139"]);
+        assert_eq!(app.fixture.requests_for(VIDEO), [0]);
+        // Adding the video again says to remove this first; after that it is a new choice.
+        let refused = control.enqueue(JOB.into()).error.expect("refused").message;
+        assert_eq!(
+            refused,
+            crate::ffi_download_control::ENQUEUE_NEEDS_NEW_CHOICE
+        );
+    }
+}
+
+#[test]
+fn another_rendition_of_the_same_itag_is_another_stream() {
+    let app = App::queued(selected(), "format:137", &[]);
+    let mut compressed = selected();
+    compressed[1].drc = true;
+    app.expire_mid_download(ORIGINAL, 403, compressed);
+    app.assert_choose_again(JOB, GONE);
+    assert_eq!(app.fixture.requests_for(ORIGINAL), [0, 50_000]);
+
+    let parsed = parse_stream(&serde_json::json!({
+        "itag": 140, "url": "https://media.example/a", "isDrc": true,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""
+    }))
+    .unwrap()
+    .unwrap();
+    assert!(parsed.drc);
+}
+
+#[test]
+fn completed_languages_stay_when_another_one_is_gone() {
+    let job = "audio:es:es.1@job";
+    for status in [403, 410] {
+        let mut offered = selected_with_french();
+        offered.push(audio(SPANISH, "es.1", false, 128));
+        let app = App::queued(offered, "format:137", &["fr.4", "es.1"]);
+        app.fixture.world().cuts.insert(SPANISH.into(), 50_000);
+        app.run(JOB, 10);
+        assert_eq!(app.row(JOB).state, DownloadState::Completed);
+        app.fixture.expire(status);
+        let mut now = selected_with_french();
+        now.push(audio("139@fr.4", "es.1", false, 128));
+        app.fixture.offer(now);
+        app.run(job, LATER);
+        app.assert_choose_again(job, "The source no longer offers this audio language");
+        app.assert_no_request(&["139@fr.4"]);
+        assert_eq!(app.file(DUB_ASSET), app.body(FRENCH));
+        assert_eq!(app.fixture.requests_for(FRENCH), [0]);
+        app.assert_video_untouched();
+    }
+}
+
+/// A language added to a saved video later is its own download, planned on its own.
+#[test]
+fn a_language_added_later_keeps_its_stream_across_an_expiry() {
+    for (status, replaced) in [(403, false), (410, false), (403, true), (410, true)] {
+        let app = App::queued(selected(), "format:137", &[]);
+        app.run(JOB, 10);
+        app.fixture.offer(selected_with_french());
+        app.fixture.world().sizes.insert(FRENCH.into(), 120_000);
+        let source = app.fixture.source();
+        let media = futures::executor::block_on(source.resolve(PAGE)).unwrap();
+        let asset =
+            futures::executor::block_on(source.plan_extra_audio_language(&media, "fr.4", "m4a"))
+                .unwrap();
+        let mut plan = app.work_of_video();
+        plan.quality.choice_id = "audio-language-add".into();
+        plan.assets = vec![asset];
+        DurableDownloadWorkStore::open(app.database())
+            .unwrap()
+            .enqueue_if_absent(&DurableDownloadWorkItem {
+                job_id: DUB_JOB.into(),
+                plan,
+                created_at_epoch_ms: 2,
+            })
+            .unwrap();
+        app.fixture.world().cuts.insert(FRENCH.into(), 50_000);
+        app.run(DUB_JOB, 20);
+        app.fixture.expire(status);
+        if replaced {
+            let mut now = selected();
+            now.push(audio("139@fr.4", "fr.4", false, 128));
+            app.fixture.offer(now);
+        }
+        app.run(DUB_JOB, LATER);
+        if replaced {
+            app.assert_choose_again(DUB_JOB, "The source no longer offers this audio language");
+            app.assert_no_request(&["139@fr.4"]);
+        } else {
+            assert_eq!(app.row(DUB_JOB).state, DownloadState::Completed);
+            assert_eq!(app.fixture.requests_for(FRENCH), [0, 50_000, 50_000]);
+            assert_eq!(app.file(DUB_ASSET), app.body(FRENCH));
+        }
+        app.assert_video_untouched();
+    }
+}
+
+#[test]
+fn subtitles_are_found_again_by_their_track() {
+    for (status, offered) in [(403, true), (410, false)] {
+        let app = App::planned(selected(), "format:137", &[], Some(".en"));
+        app.fixture.world().cuts.insert(ORIGINAL.into(), 50_000);
+        app.run(JOB, 10);
+        app.fixture.expire(status);
+        app.fixture.world().subtitles = offered;
+        app.run(JOB, LATER);
+        if offered {
+            assert_eq!(app.row(JOB).state, DownloadState::Completed);
+            assert_eq!(app.file("subtitle:en:.en"), app.body(SUBTITLE));
+        } else {
+            app.assert_choose_again(JOB, "The source no longer offers these subtitles");
+        }
+    }
+}
+
+#[test]
+fn an_old_plan_without_identities_downloads_as_before_until_a_link_expires() {
+    let app = App::queued(selected_with_french(), "format:137", &["fr.4"]);
+    app.forget_identities(JOB);
+    app.run(JOB, 10);
+    assert_eq!(app.row(JOB).state, DownloadState::Completed);
+    assert_eq!(app.file(DUB_ASSET), app.body(FRENCH));
+}
+
+#[test]
+fn an_old_plan_refreshes_the_video_its_quality_choice_names() {
+    for status in [403, 410] {
+        let app = App::queued(selected(), "format:137", &[]);
+        app.fixture.world().cuts.insert(VIDEO.into(), 50_000);
+        app.run(JOB, 10);
+        app.forget_identities(JOB);
+        app.fixture.expire(status);
+        app.run(JOB, LATER);
+        // The video is found again by `format:137`; which audio format was meant is unknown.
+        app.assert_choose_again(JOB, "This download needs its format chosen again");
+        assert_eq!(app.fixture.requests_for(VIDEO), [0, 50_000]);
+        assert_eq!(app.saved(".video.mp4.partial"), app.body(VIDEO)[..50_000]);
+    }
+}
+
+#[test]
+fn an_old_plan_with_its_audio_saved_still_finishes_its_video() {
+    for status in [403, 410] {
+        let app = App::queued(selected(), "format:137", &[]);
+        // Transfers run in plan order, so put the audio first to have it saved.
+        let mut work = app.work(JOB);
+        work.plan.assets.reverse();
+        DurableDownloadWorkStore::open(app.database())
+            .unwrap()
+            .save(&work)
+            .unwrap();
+        app.fixture.world().cuts.insert(VIDEO.into(), 50_000);
+        app.run(JOB, 10);
+        app.forget_identities(JOB);
+        app.fixture.expire(status);
+        app.run(JOB, LATER);
+        assert_eq!(app.row(JOB).state, DownloadState::Completed, "{status}");
+        assert_eq!(app.fixture.requests_for(ORIGINAL), [0]);
+        assert_eq!(app.fixture.requests_for(VIDEO), [0, 50_000, 50_000]);
+        assert_eq!(app.file("video"), app.body(VIDEO));
+        assert_eq!(app.file("audio"), app.body(ORIGINAL));
+    }
+}
+
+#[test]
+fn an_old_plan_for_audio_alone_asks_for_a_new_choice() {
+    for status in [403, 410] {
+        let app = App::queued(selected(), "audio-only", &[]);
+        app.fixture.world().cuts.insert(ORIGINAL.into(), 50_000);
+        app.run(JOB, 10);
+        app.forget_identities(JOB);
+        app.fixture.expire(status);
+        app.run(JOB, LATER);
+        app.assert_choose_again(JOB, "This download needs its format chosen again");
+        assert_eq!(app.fixture.requests_for(ORIGINAL), [0, 50_000]);
+    }
+}
+
+#[test]
+fn an_old_language_download_asks_for_a_new_choice() {
+    let app = App::queued(selected_with_french(), "format:137", &["fr.4"]);
+    app.fixture.world().cuts.insert(FRENCH.into(), 50_000);
+    app.run(JOB, 10);
+    app.forget_identities(DUB_JOB);
+    app.fixture.expire(410);
+    app.run(DUB_JOB, LATER);
+    app.assert_choose_again(DUB_JOB, "This audio language needs to be chosen again");
+    assert_eq!(app.fixture.requests_for(FRENCH), [0, 50_000]);
+    app.assert_video_untouched();
 }

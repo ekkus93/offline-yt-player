@@ -43,6 +43,7 @@ impl Fixture {
                 compatibility: Compatibility::Preferred,
             },
             assets: vec![DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: None,
                 asset_id: "video".into(),
                 kind: MediaKind::Video,

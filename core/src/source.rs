@@ -79,9 +79,22 @@ pub trait MediaSource: Send + Sync {
         }
     }
 
+    /// The stream identity of `asset` in a plan persisted before identities were kept, where
+    /// the plan itself still says which stream it was; `None` where it does not, and then
+    /// the asset cannot be refreshed. A subtitle's asset id names its track.
+    fn legacy_stream_identity(
+        &self,
+        _plan: &DownloadPlan,
+        asset: &DownloadPlanAsset,
+    ) -> Option<String> {
+        crate::subtitle::legacy_subtitle_identity(asset)
+    }
+
     /// Fresh links for a download queued earlier, after its links stopped working. `media`
     /// comes from resolving the same item again. For each asset of `previous`, in order:
     /// the same format or track with a current link, or `None` when it is no longer offered.
+    /// Each answer carries its `stream_identity`; a link is replaced only where that equals
+    /// the one planned.
     /// An adapter that needs more than the plan says to find its formats again overrides
     /// this.
     fn refresh_download_plan<'a>(
@@ -306,6 +319,8 @@ impl MediaSource for DirectFixtureSource {
                     compatibility: crate::domain::Compatibility::Preferred,
                 },
                 assets: vec![DownloadPlanAsset {
+                    // One file per media id.
+                    stream_identity: Some(format!("fixture-file:{}", fixture.media_id)),
                     audio_label: None,
                     asset_id: "combined".into(),
                     kind: MediaKind::Video,

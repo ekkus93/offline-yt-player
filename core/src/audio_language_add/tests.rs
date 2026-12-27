@@ -112,6 +112,7 @@ impl MediaSource for FixtureSource {
                 }
             };
             Ok(DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: Some(label(language, track_id, name)),
                 asset_id: crate::extra_audio_asset_id(language, track_id),
                 kind: MediaKind::Audio,
@@ -213,6 +214,7 @@ impl Setup {
 
 fn planned(server: &str, asset_id: &str, kind: MediaKind, file: &str) -> DownloadPlanAsset {
     DownloadPlanAsset {
+        stream_identity: None,
         audio_label: (asset_id == "audio").then(|| label("ko", "ko.2", "Korean")),
         asset_id: asset_id.into(),
         kind,

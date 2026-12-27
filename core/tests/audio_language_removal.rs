@@ -94,6 +94,7 @@ fn asset(
     file: &str,
 ) -> DownloadPlanAsset {
     DownloadPlanAsset {
+        stream_identity: None,
         audio_label: asset_id.contains("fr.4").then(|| AudioTrackLabel {
             language: "fr".into(),
             track_id: "fr.4".into(),

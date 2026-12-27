@@ -396,6 +396,7 @@ pub(super) fn parse_stream(v: &Value) -> Result<Option<ExtractedStream>, CoreErr
             .and_then(Value::as_u64)
             .and_then(|n| u8::try_from(n).ok()),
         audio_track: None,
+        drc: v.get("isDrc").and_then(Value::as_bool) == Some(true),
     }))
 }
 

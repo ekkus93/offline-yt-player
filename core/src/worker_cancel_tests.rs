@@ -61,6 +61,7 @@ fn durable_cancel_stops_active_work_and_persists_terminal_state() {
                 compatibility: Compatibility::Preferred,
             },
             assets: vec![DownloadPlanAsset {
+                stream_identity: None,
                 audio_label: None,
                 asset_id: "combined".into(),
                 kind: MediaKind::Video,

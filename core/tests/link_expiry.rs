@@ -296,6 +296,7 @@ impl Source {
         };
         let size = self.fixture.world().sizes[id] as u64;
         DownloadPlanAsset {
+            stream_identity: Some(format!("expiry-fixture:{id}")),
             asset_id: id.into(),
             kind,
             url: self.fixture.link(id),
@@ -802,7 +803,7 @@ fn a_video_format_that_is_no_longer_offered_is_a_final_failure() {
 
     app.run(JOB, 10);
 
-    let error = app.assert_failed(JOB, ErrorKind::NoCompatibleFormat);
+    let error = app.assert_failed(JOB, ErrorKind::SelectionUnavailable);
     assert!(error.message.contains("no longer offers"), "{error:?}");
     app.run(JOB, LATER);
     assert_eq!(app.fixture.resolves(), 1, "not retried by itself");
@@ -818,7 +819,7 @@ fn a_missing_subtitle_fails_the_download_but_keeps_what_was_saved() {
 
     app.run(JOB, LATER);
 
-    app.assert_failed(JOB, ErrorKind::NoCompatibleFormat);
+    app.assert_failed(JOB, ErrorKind::SelectionUnavailable);
     assert!(app.root().join("items/job/video.mp4").is_file());
 }
 
@@ -832,7 +833,7 @@ fn a_dub_that_is_no_longer_offered_does_not_fail_the_video() {
 
     app.assert_completed();
     app.assert_files(&[VIDEO, AUDIO, SUBS]);
-    let error = app.assert_failed(DUB_JOB, ErrorKind::NoCompatibleFormat);
+    let error = app.assert_failed(DUB_JOB, ErrorKind::SelectionUnavailable);
     assert!(error.message.contains("no longer offers"), "{error:?}");
     assert!(app.fixture.requests_for(DUB).is_empty());
 }
@@ -1285,7 +1286,7 @@ fn subtitles_dropped_by_the_source_fail_only_their_own_download() {
 
     app.run(SUBS_JOB, 2_000);
 
-    let error = app.assert_failed(SUBS_JOB, ErrorKind::NoCompatibleFormat);
+    let error = app.assert_failed(SUBS_JOB, ErrorKind::SelectionUnavailable);
     assert_eq!(error.message, "The source no longer offers these subtitles");
     app.assert_completed();
     app.assert_files(&[VIDEO, AUDIO]);

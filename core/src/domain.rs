@@ -195,6 +195,12 @@ pub struct DownloadPlanAsset {
     /// Defaulted because plans persisted before names were kept have no such field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_label: Option<AudioTrackLabel>,
+    /// Which of the source's streams this asset was planned from, in the source's own terms:
+    /// opaque outside its adapter, and the same for the same stream under a fresh link. A
+    /// "default" choice is recorded as the stream it stood for. Absent in plans persisted
+    /// before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_identity: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +222,9 @@ pub enum ErrorKind {
     HttpStatus,
     SourceChanged,
     NoCompatibleFormat,
+    /// What was selected for a queued download can no longer be fetched, or an older plan
+    /// does not say what that was. Only a new choice by the viewer goes on from here.
+    SelectionUnavailable,
     InsufficientStorage,
     IntegrityFailure,
     MissingAsset,
@@ -292,5 +301,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(asset.audio_label, None);
+        assert_eq!(asset.stream_identity, None);
     }
 }

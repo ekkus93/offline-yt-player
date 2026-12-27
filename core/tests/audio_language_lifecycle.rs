@@ -85,6 +85,7 @@ fn asset(server: &Server, asset_id: &str, kind: MediaKind, file: &str) -> Downlo
         auto_generated: false,
     };
     DownloadPlanAsset {
+        stream_identity: None,
         audio_label: match asset_id {
             "audio" => Some(label("ko", "ko.2", "Korean")),
             "audio:fr:fr.4" => Some(label("fr", "fr.4", "French")),
