@@ -24,9 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
-import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiSourceAnalysisGateway
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,7 +32,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -249,24 +246,6 @@ class LibraryAddAudioLanguageFixtureSourceInstrumentedTest : LibraryAudioLanguag
         assumeFixtureSource(manifestUrl)
         MainActivityDependencyOverrides.clearForInstrumentation()
         return manifestUrl
-    }
-
-    /** A download of a link owns the directory named after that link. */
-    private fun itemOf(manifestUrl: String) =
-        "by-job-" + MessageDigest.getInstance("SHA-256").digest(manifestUrl.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-
-    /** Skips on a core without the test-only source, which is every core not built for this. */
-    private fun assumeFixtureSource(manifestUrl: String) {
-        GeneratedUniffiSourceAnalysisGateway.open().use { gateway ->
-            val analysis = gateway.analyze(manifestUrl)
-            assertNull(analysis.error)
-            // Without the feature the manifest's name makes it an ordinary direct link.
-            assumeTrue(
-                "core built without the fixture-sources feature",
-                analysis.value?.sourceProvider != "direct-link",
-            )
-        }
     }
 
     private fun dubbedManifest(): ByteArray {

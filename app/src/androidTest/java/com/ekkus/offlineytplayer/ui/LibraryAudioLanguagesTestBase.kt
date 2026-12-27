@@ -23,12 +23,14 @@ import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiCoreGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryDetailsGateway
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryPlaybackGateway
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiSourceAnalysisGateway
 import com.ekkus.offlineytplayer.downloads.DownloadForegroundService
 import com.ekkus.offlineytplayer.playback.PlaybackSessionService
 import com.ekkus.offlineytplayer.playback.stopPlaybackServiceIfRunning
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 
@@ -272,13 +275,36 @@ abstract class LibraryAudioLanguagesTestBase {
         }
     }
 
+    /** A download of a link owns the directory named after that link. */
+    protected fun itemOf(manifestUrl: String) =
+        "by-job-" + MessageDigest.getInstance("SHA-256").digest(manifestUrl.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    /** Skips on a core without the test-only source, which is every core not built for this. */
+    protected fun assumeFixtureSource(manifestUrl: String) {
+        GeneratedUniffiSourceAnalysisGateway.open().use { gateway ->
+            val analysis = gateway.analyze(manifestUrl)
+            assertNull(analysis.error)
+            // Without the feature the manifest's name makes it an ordinary direct link.
+            assumeTrue(
+                "core built without the fixture-sources feature",
+                analysis.value?.sourceProvider != "direct-link",
+            )
+        }
+    }
+
     /** Serves the packaged media fixtures on the loopback interface until closed. */
     protected inner class MediaServer {
         private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<String>()
 
+        /** While null, asking for the manifest is answered with a server error. */
         @Volatile
         var manifest: ByteArray? = null
+
+        /** While set, every connection is closed unanswered, as with no network. */
+        @Volatile
+        var offline = false
 
         /** While set and not counted down, the German file is requested but not sent. */
         @Volatile
@@ -295,11 +321,14 @@ abstract class LibraryAudioLanguagesTestBase {
                             while (!reader.readLine().isNullOrEmpty()) Unit
                             val file = path.removePrefix("/")
                             requests += file
+                            if (offline) return@use
                             if (file == GermanFixture) holdGerman?.await(60, TimeUnit.SECONDS)
-                            val body = if (file == ManifestFile) checkNotNull(manifest) else asset(file)
+                            val found = if (file == ManifestFile) manifest else asset(file)
+                            val status = if (found == null) "500 Internal Server Error" else "200 OK"
+                            val body = found ?: ByteArray(0)
                             it.getOutputStream().apply {
                                 write(
-                                    "HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                    "HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
                                         .toByteArray(),
                                 )
                                 write(body)

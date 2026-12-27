@@ -26,6 +26,7 @@ fi
 failed=0
 for name in \
     LibraryAddAudioLanguageFixtureSourceInstrumentedTest \
+    LibraryAudioReplacementFlowFixtureSourceInstrumentedTest \
     LibraryAddSubtitlesFixtureSourceInstrumentedTest \
     AddRefusedLinkFixtureSourceInstrumentedTest
 do
@@ -36,6 +37,8 @@ do
             aDeletedLanguageFileIsRepairedAndPlaysOfflineAsTheRememberedChoice
             aReplacedLanguageStaysUntilItsReplacementIsSavedAndItsRemovalConfirmed
             anAudioOnlyDownloadFromTheAddPagePlaysWithoutAVideoFile" ;;
+        LibraryAudioReplacementFlowFixtureSourceInstrumentedTest) methods="
+            aReplacedLanguageGoesOnlyAfterFailuresLossAndRepairAreBehindIt" ;;
         LibraryAddSubtitlesFixtureSourceInstrumentedTest) methods="
             addingSubtitlesFromThePageDownloadsThemAndThePlayerShowsThem
             deletedSubtitlesAreRepairedFromThePage" ;;

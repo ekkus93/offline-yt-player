@@ -16,7 +16,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ekkus.offlineytplayer.MainActivityDependencyOverrides
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiSourceAnalysisGateway
 import java.io.File
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -105,11 +104,6 @@ class LibraryAddSubtitlesFixtureSourceInstrumentedTest : LibrarySubtitlesTestBas
         MainActivityDependencyOverrides.clearForInstrumentation()
         return manifestUrl
     }
-
-    /** A download of a link owns the directory named after that link. */
-    private fun itemOf(manifestUrl: String) =
-        "by-job-" + MessageDigest.getInstance("SHA-256").digest(manifestUrl.toByteArray())
-            .joinToString("") { "%02x".format(it) }
 
     private fun manifest(): ByteArray {
         fun subtitle(language: String, id: String, name: String, auto: Boolean, fixture: String) = JSONObject()

@@ -20,6 +20,7 @@ UI = "com.ekkus.offlineytplayer.ui"
 # The lane's classes, in the order it runs them, with their method counts.
 CLASSES = {
     "LibraryAddAudioLanguageFixtureSourceInstrumentedTest": 4,
+    "LibraryAudioReplacementFlowFixtureSourceInstrumentedTest": 1,
     "LibraryAddSubtitlesFixtureSourceInstrumentedTest": 2,
     "AddRefusedLinkFixtureSourceInstrumentedTest": 3,
 }
