@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -425,6 +426,54 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.waitUntil(15_000) { assetIds(item) == all - "audio:fr:fr.1" }
             assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/es.1.webm", "video.mp4")
             assertNull(playback(item).selectedAudioTrackId)
+        }
+    }
+
+    @Test
+    fun cancelingARemovalOfLongNamedLanguagesKeepsEveryFileAndConfirmingRemovesThoseListed() {
+        val item = "audio-languages-long-names"
+        val french = "Français (France), version doublée avec audiodescription pour les personnes aveugles"
+        val german = "Deutsch (Deutschland), synchronisierte Fassung mit Audiodeskription und Erläuterungen"
+        fun named(asset: org.json.JSONObject, language: String, track: String, name: String) = asset.put(
+            "audio_label",
+            org.json.JSONObject().put("language", language).put("track_id", track).put("display_name", name),
+        )
+        seedDownload(
+            item,
+            item,
+            listOf(
+                video(item), original(item),
+                named(french(item), "fr", "fr.1", french), named(german(item), "de", "de.1", german),
+            ),
+        )
+        val files = arrayOf("audio.m4a", "audio/de.1.webm", "audio/fr.1.m4a", "video.mp4")
+        val assets = listOf("audio", "audio:de:de.1", "audio:fr:fr.1", "video")
+
+        openApp().use {
+            awaitCompleted(item)
+            openAudioLanguages("English, $german, $french")
+            val before = files.map { File(itemDirectory(item), it).readBytes() }
+            listOf(french, german).forEach {
+                scrollTo(it)
+                row(it).performClick()
+            }
+            compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithTag(removalReviewRowTag("To be removed", "fr.1")).assert(hasText(french))
+            compose.onNodeWithTag(removalReviewRowTag("To be removed", "de.1")).assert(hasText(german))
+
+            compose.onNodeWithText("Cancel removal").performClick()
+            compose.waitForIdle()
+            assertFiles(item, *files)
+            files.zip(before).forEach { (file, bytes) ->
+                assertArrayEquals(file, bytes, File(itemDirectory(item), file).readBytes())
+            }
+            assertEquals(assets, assetIds(item))
+
+            compose.onNodeWithText("Use these languages").performClick()
+            compose.onNodeWithText("Confirm removal").performClick()
+            compose.waitUntil(15_000) { assetIds(item) == listOf("audio", "video") }
+            assertFiles(item, "audio.m4a", "video.mp4")
+            assertArrayEquals(before[0], File(itemDirectory(item), "audio.m4a").readBytes())
         }
     }
 

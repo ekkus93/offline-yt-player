@@ -56,6 +56,7 @@ for base_class in \
     com.ekkus.offlineytplayer.ui.LibraryAudioLanguagesRealLibraryInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibrarySubtitlesRealLibraryInstrumentedTest \
     com.ekkus.offlineytplayer.ui.SettingsLargeTextReachInstrumentedTest \
+    com.ekkus.offlineytplayer.ui.RemovalReviewInstrumentedTest \
     com.ekkus.offlineytplayer.ui.AddDefaultQualityInstrumentedTest \
     com.ekkus.offlineytplayer.ui.LibraryAudioOnlyInstrumentedTest \
     com.ekkus.offlineytplayer.ui.PlayerAudioLanguageInstrumentedTest \
