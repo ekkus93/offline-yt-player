@@ -372,6 +372,21 @@ impl MediaSource for YouTubeSource {
         })
     }
 
+    fn plan_formats<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+    ) -> SourceFuture<'a, Vec<(String, DownloadPlanAsset)>> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| source_changed("Missing canonical YouTube URL"))?;
+            let extracted = self.fetch(canonical)?;
+            planned_formats_from_fresh_media(media, canonical, &extracted)
+        })
+    }
+
     fn plan_subtitle<'a>(
         &'a self,
         media: &'a MediaInfo,
@@ -678,6 +693,38 @@ fn refreshed_assets_from_fresh_media(
                 None => asset(stream, &old.asset_id, old.kind, media_id),
             }
             .map(Some)
+        })
+        .collect()
+}
+
+/// Every stream that plays as it is, named as a plan of this adapter would name its file.
+fn planned_formats_from_fresh_media(
+    media: &MediaInfo,
+    canonical: &str,
+    extracted: &ExtractedYouTubeMedia,
+) -> Result<Vec<(String, DownloadPlanAsset)>, CoreError> {
+    let fresh = normalize_extracted_media(canonical, extracted)?;
+    let several_audio_tracks = has_several_audio_tracks(&fresh);
+    fresh
+        .formats
+        .iter()
+        .filter(|format| format.compatible_direct_play)
+        .map(|format| {
+            let stream = extracted
+                .streams
+                .iter()
+                .find(|stream| stream.id == format.format_id)
+                .ok_or_else(|| source_changed("Selected YouTube stream URL was absent"))?;
+            let (asset_id, kind) = if format.video.is_some() {
+                ("video", MediaKind::Video)
+            } else {
+                (crate::ORIGINAL_AUDIO_ASSET_ID, MediaKind::Audio)
+            };
+            let mut planned = asset(stream, asset_id, kind, &media.source.media_id)?;
+            if kind == MediaKind::Audio {
+                planned.audio_label = audio_label(format).filter(|_| several_audio_tracks);
+            }
+            Ok((format.format_id.clone(), planned))
         })
         .collect()
 }

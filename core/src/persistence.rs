@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 mod attachments;
 mod audio_selection;
+mod choose_again;
 mod follow_ups;
 mod link_refresh;
 mod rows;
@@ -15,6 +16,7 @@ mod snapshots;
 mod tests;
 
 pub(crate) use attachments::AttachmentChange;
+pub(crate) use choose_again::{PlanReplacement, StoppedPlan};
 pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
 pub(crate) use link_refresh::RefreshRecord;
 pub(crate) use rows::is_temporary;

@@ -6,6 +6,7 @@ pub mod asset_validation;
 mod audio_inventory;
 mod audio_language_add;
 pub mod audio_tracks;
+pub mod choose_again;
 pub mod concurrency;
 pub mod deletion;
 pub mod direct_link_source;
@@ -72,6 +73,7 @@ pub use audio_inventory::{
     FfiLibraryAudioInventoryResult,
 };
 pub use audio_tracks::*;
+pub use choose_again::*;
 pub use concurrency::*;
 pub use deletion::*;
 pub use domain::*;

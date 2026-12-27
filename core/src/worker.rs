@@ -18,6 +18,8 @@ mod settlement;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use refresh::saved_asset;
+
 #[derive(Debug, Clone)]
 pub struct DownloadWorkItem {
     pub job_id: String,
@@ -1086,7 +1088,7 @@ fn audio_language_follow_up(
     }
 }
 
-fn total_expected_bytes<'a>(
+pub(crate) fn total_expected_bytes<'a>(
     assets: impl IntoIterator<Item = &'a crate::DownloadPlanAsset>,
 ) -> Option<u64> {
     let mut total = 0_u64;

@@ -1012,3 +1012,64 @@ fn a_repair_keeps_its_stream_and_its_authorization_across_an_expiry() {
         }
     }
 }
+
+fn choose_first(app: &App) -> String {
+    let fixture = app.fixture.clone();
+    let choices = crate::download_choices(&app.library(), app.directory.path(), JOB, move |_| {
+        Ok(Arc::new(fixture.source()) as Arc<dyn MediaSource>)
+    })
+    .unwrap();
+    let piece = &choices.missing[0];
+    let option = piece.options[0].option_id.clone();
+    let fixture = app.fixture.clone();
+    let written = crate::choose_download_again(
+        &app.library(),
+        app.directory.path(),
+        JOB,
+        choices.revision.as_deref().unwrap(),
+        &[crate::FfiStreamSelection {
+            piece_id: piece.piece_id.clone(),
+            option_id: option.clone(),
+        }],
+        move |_| Ok(Arc::new(fixture.source()) as Arc<dyn MediaSource>),
+    )
+    .unwrap();
+    assert!(written);
+    option
+}
+
+/// The stream the adapter offers for a new choice is one it finds again after another expiry.
+#[test]
+fn an_original_chosen_again_is_downloaded_and_survives_another_expiry() {
+    let app = App::queued(selected(), "format:137", &[]);
+    app.expire_mid_download(
+        ORIGINAL,
+        403,
+        vec![video(VIDEO), audio("139", "ko.2", true, 48)],
+    );
+    assert_eq!(app.row(JOB).state, DownloadState::Failed);
+
+    assert_eq!(choose_first(&app), "youtube:itag=139;track=ko.2");
+    app.fixture.expire(410);
+    app.run(JOB, LATER * 2);
+
+    assert_eq!(app.row(JOB).state, DownloadState::Completed);
+    assert_eq!(app.file("audio"), app.body("139"));
+    assert_eq!(app.file("video"), app.body(VIDEO));
+    assert_eq!(app.fixture.requests_for(VIDEO), [0]);
+}
+
+#[test]
+fn an_old_audio_only_plan_can_be_chosen_again() {
+    let app = App::queued(selected(), AUDIO_ONLY_CHOICE_ID, &[]);
+    app.forget_identities(JOB);
+    app.fixture.expire(403);
+    app.run(JOB, 10);
+    assert_eq!(app.row(JOB).state, DownloadState::Failed);
+
+    assert_eq!(choose_first(&app), "youtube:itag=140;track=ko.2");
+    app.run(JOB, LATER);
+
+    assert_eq!(app.row(JOB).state, DownloadState::Completed);
+    assert_eq!(app.file("audio"), app.body(ORIGINAL));
+}

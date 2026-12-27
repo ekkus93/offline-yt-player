@@ -1,6 +1,6 @@
 use crate::{
     CoreError, DownloadState, DownloadStateMachine, DurableDownloadSnapshot,
-    DurableDownloadWorkStore, ErrorKind, LibraryStore,
+    DurableDownloadWorkStore, ErrorKind, FfiDownloadChoices, FfiStreamSelection, LibraryStore,
     build_download_work_if_supported_source_url_with_audio_tracks,
 };
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ pub const ENQUEUE_ALREADY_IN_DOWNLOADS: &str = "download is already in downloads
 pub const ENQUEUE_FAILED_EARLIER: &str = "download failed earlier; retry it in downloads";
 /// The failed download cannot go on with what was chosen for it, so Retry would not help.
 pub const ENQUEUE_NEEDS_NEW_CHOICE: &str =
-    "download needs a new choice; remove it in downloads first";
+    "download needs a new choice; choose it again in downloads";
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiDownloadControlResult {
@@ -224,6 +224,47 @@ impl FfiDownloadControlService {
             &track_id,
             |url| crate::SourceRegistry::production().select(url),
         ))
+    }
+
+    /// What a failed whole-video download whose selected stream is gone can be given instead.
+    /// The source is resolved again; nothing is changed.
+    pub fn download_choices(&self, library_root: String, job_id: String) -> FfiDownloadChoices {
+        crate::choose_again::download_choices(
+            &self.library,
+            std::path::Path::new(&library_root),
+            &job_id,
+            |url| crate::SourceRegistry::production().select(url),
+        )
+        .unwrap_or_else(|error| FfiDownloadChoices::failed(&error))
+    }
+
+    /// Applies what the viewer chose from `download_choices` to that same download and queues
+    /// it, keeping the files already saved. `updated: false` without an error means the
+    /// download changed since `revision` was read; nothing was written.
+    pub fn choose_download_again(
+        &self,
+        library_root: String,
+        job_id: String,
+        revision: String,
+        selections: Vec<FfiStreamSelection>,
+    ) -> FfiDownloadControlResult {
+        match crate::choose_again::choose_download_again(
+            &self.library,
+            std::path::Path::new(&library_root),
+            &job_id,
+            &revision,
+            &selections,
+            |url| crate::SourceRegistry::production().select(url),
+        ) {
+            Ok(updated) => FfiDownloadControlResult {
+                updated,
+                error: None,
+            },
+            Err(error) => FfiDownloadControlResult {
+                updated: false,
+                error: Some(crate::ffi::FfiError::from(&error)),
+            },
+        }
     }
 
     pub fn pause(&self, job_id: String) -> FfiDownloadControlResult {
@@ -624,7 +665,7 @@ mod stale_control_tests {
         );
         assert_eq!(
             ENQUEUE_NEEDS_NEW_CHOICE,
-            "download needs a new choice; remove it in downloads first"
+            "download needs a new choice; choose it again in downloads"
         );
     }
 

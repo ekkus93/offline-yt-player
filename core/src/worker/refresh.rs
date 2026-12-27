@@ -172,36 +172,46 @@ impl DownloadWorker {
         job_id: &str,
         asset: &crate::DownloadPlanAsset,
     ) -> Result<Option<LocalAsset>, CoreError> {
-        let Some((relative_path, bytes, sha256)) =
-            self.library.staged_asset(job_id, &asset.asset_id)?
-        else {
-            return Ok(None);
-        };
-        if relative_path != asset.relative_path
-            || asset
-                .expected_sha256
-                .as_ref()
-                .zip(sha256.as_ref())
-                .is_some_and(|(expected, saved)| !expected.eq_ignore_ascii_case(saved))
-        {
-            return Ok(None);
-        }
-        let Some(sha256) = sha256 else {
-            return Ok(None);
-        };
-        if !crate::download::file_is(&self.library_root.join(&relative_path), bytes, &sha256) {
-            return Ok(None);
-        }
-        Ok(Some(LocalAsset {
-            asset_id: asset.asset_id.clone(),
-            kind: asset.kind,
-            relative_path,
-            bytes,
-            sha256: Some(sha256),
-            mime_type: asset.mime_type.clone(),
-            audio_label: asset.audio_label.clone(),
-        }))
+        saved_asset(&self.library, &self.library_root, job_id, asset)
     }
+}
+
+/// The file an earlier attempt of `job_id` saved for `asset`, if its size and SHA-256 are
+/// still what was saved.
+pub(crate) fn saved_asset(
+    library: &crate::LibraryStore,
+    library_root: &std::path::Path,
+    job_id: &str,
+    asset: &crate::DownloadPlanAsset,
+) -> Result<Option<LocalAsset>, CoreError> {
+    let Some((relative_path, bytes, sha256)) = library.staged_asset(job_id, &asset.asset_id)?
+    else {
+        return Ok(None);
+    };
+    if relative_path != asset.relative_path
+        || asset
+            .expected_sha256
+            .as_ref()
+            .zip(sha256.as_ref())
+            .is_some_and(|(expected, saved)| !expected.eq_ignore_ascii_case(saved))
+    {
+        return Ok(None);
+    }
+    let Some(sha256) = sha256 else {
+        return Ok(None);
+    };
+    if !crate::download::file_is(&library_root.join(&relative_path), bytes, &sha256) {
+        return Ok(None);
+    }
+    Ok(Some(LocalAsset {
+        asset_id: asset.asset_id.clone(),
+        kind: asset.kind,
+        relative_path,
+        bytes,
+        sha256: Some(sha256),
+        mime_type: asset.mime_type.clone(),
+        audio_label: asset.audio_label.clone(),
+    }))
 }
 
 pub(super) fn no_longer_offered(asset: &crate::DownloadPlanAsset) -> CoreError {

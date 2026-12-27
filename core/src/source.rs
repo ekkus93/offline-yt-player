@@ -105,6 +105,17 @@ pub trait MediaSource: Send + Sync {
         Box::pin(crate::link_refresh::plan_again(self, media, previous))
     }
 
+    /// For choosing a file of a download again: each format of `media` that can be fetched
+    /// as a file of its own, by format id, with the asset that fetches it under a freshly
+    /// resolved link. The asset carries the stream identity and, where the source names
+    /// audio tracks, the track's names. A source whose streams cannot go away offers none.
+    fn plan_formats<'a>(
+        &'a self,
+        _media: &'a MediaInfo,
+    ) -> SourceFuture<'a, Vec<(String, DownloadPlanAsset)>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The one asset that adds a subtitle file to a video downloaded earlier, with a freshly
     /// resolved link.
     fn plan_subtitle<'a>(
