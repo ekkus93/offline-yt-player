@@ -315,7 +315,9 @@ class MainActivity : ComponentActivity() {
                 )
                 initialTitles == null -> DownloadsScreenState.Failed("Download metadata is unavailable until startup reconciliation completes.")
                 initialTitles.isFailure -> DownloadsScreenState.Failed("Download presentation metadata is unavailable.")
-                else -> openedCore!!.readInitialDownloadsStateSafely(initialTitles.getOrThrow(), libraryRoot)
+                else -> openedCore!!.readInitialDownloadsStateSafely(
+                    initialTitles.getOrThrow(), libraryRoot, initialAudio, initialSubtitles,
+                )
             }
             if (isFinishing || isDestroyed) {
                 core.getOrNull()?.close(); controls.getOrNull()?.close(); playback.getOrNull()?.close(); details.getOrNull()?.close(); mutations.getOrNull()?.close(); sources.getOrNull()?.close()
@@ -377,6 +379,19 @@ class MainActivity : ComponentActivity() {
                                     checkNotNull(downloadPresentationGateway) { "Download presentation gateway is unavailable" }
                                         .titlesByJobId()
                                 }
+                                // A row for one added file is named from its own video's
+                                // inventory, read only while such a row is listed.
+                                val snapshots = result.value.orEmpty()
+                                val audioNames = if (snapshots.any { it.audioLanguage != null }) {
+                                    runCatching {
+                                        libraryPlaybackGateway?.listAudioInventory(libraryRoot.absolutePath)
+                                    }.getOrNull()
+                                } else null
+                                val subtitleNames = if (snapshots.any { it.subtitles != null }) {
+                                    runCatching {
+                                        libraryPlaybackGateway?.listSubtitleInventory(libraryRoot.absolutePath)
+                                    }.getOrNull()
+                                } else null
                                 runOnUiThread {
                                     if (!isDestroyed && statePublicationGate.permits(token)) {
                                         uiState.downloadsState = titles.fold(
@@ -390,6 +405,8 @@ class MainActivity : ComponentActivity() {
                                                         downloadConnectivity,
                                                     ),
                                                     libraryRoot = libraryRoot,
+                                                    audioInventory = audioNames,
+                                                    subtitleInventory = subtitleNames,
                                                 )
                                             },
                                             onFailure = { DownloadsScreenState.Failed("Download presentation metadata is unavailable.") },

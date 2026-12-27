@@ -172,6 +172,7 @@ internal fun libraryAudioRows(
     }
     // One naming for the whole page, so a stored and an offered twin are told apart too.
     val names = AudioTrackNames.names(
+        row.id,
         listOf(NamedAudioTrack(null, stored.originalLanguage, stored.originalDisplayName)) +
             extras.map { it.first } +
             more.map { NamedAudioTrack(it.trackId, it.language, it.displayName) },

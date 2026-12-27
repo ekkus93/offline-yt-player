@@ -15,7 +15,7 @@ class AudioTrackNamesTest {
 
     private val original = NamedAudioTrack(null, "es", "Spanish")
 
-    private fun names(vararg tracks: NamedAudioTrack) = AudioTrackNames.names(tracks.toList(), Locale.ENGLISH)
+    private fun names(vararg tracks: NamedAudioTrack) = AudioTrackNames.names("video", tracks.toList(), Locale.ENGLISH)
 
     @Test
     fun uniqueNamesAreLeftAlone() {

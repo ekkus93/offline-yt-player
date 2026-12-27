@@ -286,7 +286,8 @@ class AudioLanguagePolicyTest {
             CoreSourceAudioTrack("es.5", "es", "Latin Spanish", isOriginal = false, estimatedBytes = 1),
         ).audioLanguageChoice()
         twins.tracks.forEach(twins::name)
-        val queued = CoreAudioLanguageDownload("item", "es", "es.5")
+        // The item the Add screen's download becomes is the analyzed link.
+        val queued = CoreAudioLanguageDownload("https://youtu.be/abc", "es", "es.5")
 
         assertEquals(
             "Latin Spanish (track es.5)",

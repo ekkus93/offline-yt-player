@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import com.ekkus.offlineytplayer.coregateway.CoreAudioInventoryTrack
 import com.ekkus.offlineytplayer.coregateway.CoreAudioLanguageDownload
 import com.ekkus.offlineytplayer.coregateway.plausibleDownloadBytes
 import com.ekkus.offlineytplayer.playback.AudioTrackNames
@@ -22,6 +23,8 @@ internal data class AudioLanguageChoice(
     val selectedTrackIds: List<String>,
     /** Why extra languages cannot be chosen for this quality, or null when they can. */
     val unavailableReason: String?,
+    /** The Library item the download will be: its link. Names are remembered under it. */
+    val itemId: String? = null,
 ) {
     val visible: Boolean get() = tracks.isNotEmpty()
 
@@ -32,6 +35,7 @@ internal data class AudioLanguageChoice(
 
     private val names: Map<String, String> by lazy {
         val labels = AudioTrackNames.names(
+            itemId,
             tracks.map { NamedAudioTrack(it.trackId, it.language, it.displayName, it.isOriginal) },
         )
         tracks.mapIndexed { index, track -> track.trackId to labels[index] }.toMap()
@@ -87,6 +91,8 @@ internal fun DownloadSetupState.audioLanguageChoice(
         selectedTrackIds = if (reason != null) emptyList()
         else tracks.filter { !it.isOriginal && it.trackId in wanted }.map { it.trackId }.distinct(),
         unavailableReason = reason,
+        // The core stores a new download under its link, which is also its job id.
+        itemId = sourceUrl.takeIf(String::isNotBlank),
     )
 }
 
@@ -160,21 +166,35 @@ internal data class DownloadRowAudioLanguage(
 }
 
 /**
- * The language rows of the queue, named by the shared rule with the queued tracks of one video
- * taken together. The job carries no name, so one seen earlier from the source is used.
+ * The language rows of the queue, named by the shared rule with each video's own tracks taken
+ * together. A job carries no name: [inventory] has the one stored with that video, for a saved
+ * language and for a queued one.
  */
 internal fun downloadRowAudioLanguages(
     downloads: List<CoreAudioLanguageDownload>,
     locale: Locale = Locale.getDefault(),
+    inventory: Map<String, List<CoreAudioInventoryTrack>> = emptyMap(),
 ): Map<CoreAudioLanguageDownload, DownloadRowAudioLanguage> =
-    downloads.distinct().groupBy { it.itemId }.values.flatMap { item ->
-        val names = AudioTrackNames.names(
-            item.map {
-                NamedAudioTrack(it.trackId, it.language, AudioTrackNames.seenDisplayName(it.trackId, it.language))
-            },
-            locale,
-        )
-        item.mapIndexed { index, download ->
-            download to DownloadRowAudioLanguage(download.itemId, download.language, download.trackId, names[index])
+    downloads.distinct().groupBy { it.itemId }.flatMap { (itemId, item) ->
+        val saved = inventory[itemId].orEmpty().filter { it.trackId.isNotBlank() }.distinctBy { it.trackId }
+        val listed = saved.mapTo(mutableSetOf()) { it.trackId }
+        val tracks = saved.map { Triple(it.trackId, it.language, it.displayName) } +
+            item.filter { it.trackId !in listed }.distinctBy { it.trackId }
+                .map { Triple(it.trackId, it.language, null as String?) }
+        val names = tracks.map { it.first }.zip(
+            AudioTrackNames.names(
+                itemId,
+                tracks.map { (trackId, language, displayName) ->
+                    NamedAudioTrack(
+                        trackId,
+                        language,
+                        displayName ?: AudioTrackNames.seenDisplayName(itemId, trackId, language),
+                    )
+                },
+                locale,
+            ),
+        ).toMap()
+        item.map {
+            it to DownloadRowAudioLanguage(it.itemId, it.language, it.trackId, names.getValue(it.trackId))
         }
     }.toMap()

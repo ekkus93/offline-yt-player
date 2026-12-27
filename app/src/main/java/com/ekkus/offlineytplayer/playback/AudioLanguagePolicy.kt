@@ -58,6 +58,7 @@ internal object AudioLanguagePolicy {
             stored.extraTracks.filter { it.trackId.isNotBlank() }.distinctBy { it.trackId }
         }
         val names = AudioTrackNames.names(
+            asset.itemId,
             listOf(NamedAudioTrack(null, stored.originalLanguage, stored.originalDisplayName)) +
                 extras.map { NamedAudioTrack(it.trackId, it.language, it.displayName) },
             locale,
