@@ -35,7 +35,7 @@ jobs:
       - name: Local device smoke wrapper tests
         run: python3 -m unittest tests/test_run_local_device_smoke.py
       - name: Changed golden PNG log printer tests
-        run: python3 -m unittest tests/test_print_changed_golden_pngs.py tests/test_extract_golden_pngs_from_log.py
+        run: python3 -m unittest tests/test_print_changed_golden_pngs.py tests/test_extract_golden_pngs_from_log.py tests/test_golden_pixel_diff.py
       - name: Base Android smoke driver contract tests
         run: python3 -m unittest tests/test_run_base_android_smoke.py
       - name: Gradle-free instrumentation runner tests
