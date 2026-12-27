@@ -209,6 +209,23 @@ internal object DownloadPresentationPolicy {
     fun unrecognizedReason(raw: String?, kind: String? = null): String? =
         raw?.takeIf { it.isNotBlank() && recognizedKind(kind) == null }
             ?.let(::redactedReason)?.takeIf { it.isNotEmpty() && recognizedFailure(it) == null }
+            ?.let(::withoutAddresses)
+
+    /**
+     * The details show a reason nobody has read, so more goes than [redactedReason] takes: an
+     * address keeps only its host, a file path on the phone goes, and so does a signature or
+     * token written outside an address.
+     */
+    private fun withoutAddresses(redacted: String): String = redacted
+        .replace(addressPath, "$1/[REDACTED]")
+        .replace(filePath, "[REDACTED_PATH]")
+        .replace(secretValue, "$1=[REDACTED]")
+
+    private val wholeAddress = Regex("""(?i)(?<![\w/])(?:https?:)?//[^\s"'()<>]+""")
+    private val addressPath = Regex("""(?i)((?<![\w/])(?:https?:)?//[^/\s?#"'()<>]+)[/?#][^\s"'()<>]*""")
+    private val filePath = Regex("""(?<![\w./\]\-])(?:file:/{0,2})?/(?:[^/\s"'():]+/)+[^\s"'():,;]*""")
+    private val secretValue =
+        Regex("""(?i)\b([\w-]*(?:sig|signature|token|secret|password|api_?key))=(?!\[REDACTED)[^\s&;,"'()]+""")
 
     /** Takes the generated name ("NETWORK_TIMEOUT") or the core's ("NetworkTimeout"). */
     private fun recognizedKind(kind: String?): String? = when (kind?.replace("_", "")?.lowercase()) {
@@ -221,7 +238,8 @@ internal object DownloadPresentationPolicy {
     private fun redactedReason(raw: String) = SourceMetadataPolicy.diagnostic(raw).trim()
 
     private fun recognizedFailure(redacted: String): String? {
-        val lower = redacted.lowercase()
+        // The words of an address or path say nothing: the app's own folder has "offline" in it.
+        val lower = redacted.replace(wholeAddress, "").replace(filePath, "").lowercase()
         return when {
             "not enough" in lower && ("storage" in lower || "space" in lower) ||
                 "no space left" in lower || "disk full" in lower -> NoStorage
