@@ -103,7 +103,8 @@ required_methods() {
             noKindOfFailedAdditionCostsTheViewerAStoredLanguage
             removingAReplacedLanguageNeedsEveryReplacementOnThisPhone
             tracksWithTheReservedLookingIdsAreListedPlayedRememberedAndRemoved
-            tracksWithOneNameAreToldApartAndTheOneChosenForRemovalIsRemoved" ;;
+            tracksWithOneNameAreToldApartAndTheOneChosenForRemovalIsRemoved
+            oneTrackIdInTwoVideosKeepsItsOwnNameOnEveryScreenAndRemovingOneLeavesTheOther" ;;
         LibrarySubtitlesRealLibraryInstrumentedTest) echo "
             savedSubtitlesAreListedAndMoreNeedAConnection
             removingAsksFirstAndDeletesOnlyThatSubtitle
