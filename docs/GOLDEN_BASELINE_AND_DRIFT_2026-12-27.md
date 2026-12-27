@@ -164,11 +164,18 @@ Changes to pinned digests after `096078c`.
 
 ## Owner approvals
 
-The approval column records what the main coordinating session reported to the agent that wrote this document. Except for `9a088f5`, no tracked file or commit message found here names the owner as having approved a golden image. Dates are approximate. The reported counts are: 19 hashes (2026-12-24), 2 retakes and 4 hashes (2026-12-25), 4 Add screenshots (2026-12-25/26) and 2 Downloads screenshots (2026-12-26).
+Three tracked statements and one commit message record owner review:
+
+- `docs/HANDOFF_2026-12-24_SESSION_END.md`: the pinned goldens were "reviewed by the owner on 2026-12-24". It names no cases.
+- `docs/UI_UX_SPEC_2026-12-23.md`, earlier-status note: "as of `2be0269`, 24 golden screenshots are reviewed by the owner and pinned". This is one statement about the set, not a case-by-case record. `2be0269` comes after `9a088f5` and the test file is unchanged from there to `39035c9`, so it refers to the current pins.
+- The status line of the same specification records the owner's acceptance of the document on 2026-12-26. That is acceptance of the specification, not a viewing of images.
+- The `9a088f5` commit message: "The owner reviewed and approved the new downloads_failure and downloads_failure_dark screenshots."
+
+The finer breakdown in the table is what the main coordinating session reported to the agent that wrote this document, with approximate dates: 19 hashes (2026-12-24), 2 retakes and 4 hashes (2026-12-25), 4 Add screenshots (2026-12-25/26) and 2 Downloads screenshots (2026-12-26).
 
 Which 19 cases the first approval covered was not reported. The mapping below is an inference: `ea4f824` ("pin the reviewed Marquee Glass golden hashes") changed exactly 19 pins, every case then existing except `player_fullscreen_hidden`. The words "reviewed" in the subjects of `ea4f824`, `b183e67` and `2ddd60c` record that a review happened, not who did it.
 
-| Case | Current pin set by | Hash matched in CI | Owner approval of the current image |
+| Case | Current pin set by | Hash matched in CI | Owner approval of the current image, by case |
 |---|---|---|---|
 | `library_empty` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
 | `library_populated` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
@@ -189,13 +196,11 @@ Which 19 cases the first approval covered was not reported. The mapping below is
 | `player_dark` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
 | `settings_hub_dark` | `ea4f824` | 51782069709, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
 | `player_fullscreen` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
-| `player_fullscreen_hidden` | `abc1078` | 51782069709, 51782949885, 52060773937 | **No recorded approval** |
+| `player_fullscreen_hidden` | `abc1078` | 51782069709, 51782949885, 52060773937 | **No case-specific approval recorded.** Only the UI specification's statement about all 24 covers it |
 | `add_audio_summary` | `2ddd60c` | 52060773937 | Reported by the main session, 2026-12-25/26 (approximate): the four Add screenshots |
 | `add_audio_languages_short` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
 | `add_audio_languages_long` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
 | `player_audio_languages` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
-
-The UI specification (`docs/UI_UX_SPEC_2026-12-23.md`, status line) records that the owner accepted that document on 2026-12-26 and that it describes the app including the 24 screenshots pinned at `2be0269`. That is acceptance of the specification, not a recorded case-by-case viewing of the images, and it is not counted above.
 
 ## Pin history before `ea4f824`
 
@@ -235,6 +240,8 @@ Before the 2026-12-24 redesign several cases pinned more than one digest ("runne
 | `cfa9adf` | 2: `downloads_failure`, `downloads_failure_dark` | test(android): pin the reviewed CI raster variants of the downloads_failure goldens |
 
 ## Drift investigation (FIX-20)
+
+`docs/HANDOFF_2026-12-24_SESSION_END.md` ("Correction, 2026-12-25") already records the same 12 cases, the six recovered images, and about 40 local boots that did not reproduce the drift. This record adds the digests, the images and the runs below.
 
 ### Environment
 
