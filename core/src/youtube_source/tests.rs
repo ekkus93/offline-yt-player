@@ -1262,6 +1262,7 @@ fn watch_page_silent_server_times_out_without_exposing_provider_details() {
             .timeout(Duration::from_millis(100))
             .build()
             .expect("bounded fixture HTTP client"),
+        extraction: None,
     };
     let err = source
         .fetch_watch_page(&format!("http://{addr}/watch?sig=PRIVATE_TOKEN"))

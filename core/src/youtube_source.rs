@@ -20,6 +20,8 @@ use serde_json::Value;
 use std::io::Read;
 
 #[cfg(test)]
+mod expiry_tests;
+#[cfg(test)]
 mod lifecycle_tests;
 mod parse;
 #[cfg(test)]
@@ -91,6 +93,9 @@ fn innertube_visionos_request(video_id: &str, visitor_data: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct YouTubeSource {
     client: Client,
+    /// Stands in for the network in tests, so that planning runs as in production.
+    #[cfg(test)]
+    extraction: Option<ExtractedYouTubeMedia>,
 }
 
 impl Default for YouTubeSource {
@@ -102,6 +107,8 @@ impl Default for YouTubeSource {
                 .redirect(reqwest::redirect::Policy::limited(MAX_PROVIDER_REDIRECTS))
                 .build()
                 .expect("static YouTube HTTP client configuration"),
+            #[cfg(test)]
+            extraction: None,
         }
     }
 }
@@ -109,6 +116,10 @@ impl Default for YouTubeSource {
 impl YouTubeSource {
     fn fetch(&self, url: &str) -> Result<ExtractedYouTubeMedia, CoreError> {
         let recognized = recognize_youtube_video_url(url)?;
+        #[cfg(test)]
+        if let Some(extraction) = &self.extraction {
+            return Ok(extraction.clone());
+        }
         let html = self.fetch_watch_html(&recognized.canonical_url)?;
         match parse_watch_html(&html) {
             // The watch page can answer with sign-in gating or with only
