@@ -55,6 +55,8 @@ private val PillShape = RoundedCornerShape(12.dp)
 /** Where the badge may sit over its icon: this far in from the right edge and down from the top. */
 private val BadgeOverIconWidth = 6.dp
 private val BadgeOverIconHeight = 8.dp
+/** Kept between the badge and the next tab, whose highlight may start right at the edge. */
+private val BadgeTabGap = 1.dp
 /** Inside the current destination's pill, which has the name to its right and little room above. */
 private val PillBadgeOverhang = 4.dp
 private val PillBadgeOverIconHeight = 5.dp
@@ -171,13 +173,21 @@ private fun RowScope.IconDestination(item: AppDestination, attention: Int, onCli
             .heightIn(min = 64.dp),
         contentAlignment = Alignment.Center,
     ) {
-        DestinationIcon(item, selected = false, attention = attention, size = 24.dp)
+        DestinationIcon(item, selected = false, attention = attention, size = 24.dp, fillsTab = true)
     }
 }
 
 /** Navigation icon; the Downloads destination carries an error badge counting downloads that need attention. */
 @Composable
-private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: Int, size: Dp, inPill: Boolean = false) {
+private fun DestinationIcon(
+    item: AppDestination,
+    selected: Boolean,
+    attention: Int,
+    size: Dp,
+    inPill: Boolean = false,
+    // The icon is centered in the whole tab, so the badge has to stop at the tab's edge.
+    fillsTab: Boolean = false,
+) {
     val tint: Color = if (selected) MaterialTheme.colorScheme.primary else unselectedColor()
     val icon = @Composable {
         Icon(
@@ -206,16 +216,25 @@ private fun DestinationIcon(item: AppDestination, selected: Boolean, attention: 
         badge = badge,
         maxOverhang = if (inPill) PillBadgeOverhang else Dp.Infinity,
         overIconHeight = if (inPill) PillBadgeOverIconHeight else BadgeOverIconHeight,
+        keepInTab = fillsTab,
     )
 }
 
 /**
  * The badge on the icon's top right corner. It takes no room of its own and grows away from the
- * icon, so a wider number never hides more of it; only when [maxOverhang] stops it on the right
- * does it reach further left, along the top edge. (Material's BadgedBox covers over a third.)
+ * icon, so a wider number never hides more of it; only when [maxOverhang] or, with [keepInTab],
+ * the tab's edge stops it on the right does it reach further left, along the top edge. (Material's
+ * BadgedBox covers over a third.) [keepInTab] takes the width offered to be the tab's, with the
+ * icon centered in it.
  */
 @Composable
-private fun CornerBadge(icon: @Composable () -> Unit, badge: @Composable () -> Unit, maxOverhang: Dp, overIconHeight: Dp) {
+private fun CornerBadge(
+    icon: @Composable () -> Unit,
+    badge: @Composable () -> Unit,
+    maxOverhang: Dp,
+    overIconHeight: Dp,
+    keepInTab: Boolean,
+) {
     Layout(contents = listOf(icon, badge)) { (icons, badges), constraints ->
         val anchor = icons.single().measure(constraints)
         val marker = badges.single().measure(Constraints())
@@ -223,6 +242,10 @@ private fun CornerBadge(icon: @Composable () -> Unit, badge: @Composable () -> U
             anchor.placeRelative(0, 0)
             var x = anchor.width - BadgeOverIconWidth.roundToPx()
             if (maxOverhang != Dp.Infinity) x = minOf(x, anchor.width + maxOverhang.roundToPx() - marker.width)
+            if (keepInTab) {
+                val tabEdge = (anchor.width + constraints.maxWidth) / 2
+                x = minOf(x, tabEdge - BadgeTabGap.roundToPx() - marker.width)
+            }
             marker.placeRelative(x, overIconHeight.roundToPx() - marker.height)
         }
     }
