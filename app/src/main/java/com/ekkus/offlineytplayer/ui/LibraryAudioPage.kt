@@ -246,14 +246,17 @@ internal fun libraryAudioReplacementNote(adding: List<String>, keeping: List<Str
         "${keeping.joinToString(", ")} $stays on this phone until you remove $them."
 }
 
+/** The languages asked for that are not on this phone yet, leaving out those being removed. */
+private fun libraryAudioUnsaved(changes: List<AudioChange>, removing: List<String>): List<AudioChange> = changes.filter {
+    it.kind != AudioChangeKind.Remove && it.phase != AudioChangePhase.Done && it.trackId !in removing
+}
+
 /**
  * Warns beside a removal that a language asked for is not on this phone yet. The tracks being
  * removed do not count, even when their own repair failed.
  */
 internal fun libraryAudioUnsavedNote(changes: List<AudioChange>, removing: List<String>): String {
-    val unsaved = changes.filter {
-        it.kind != AudioChangeKind.Remove && it.phase != AudioChangePhase.Done && it.trackId !in removing
-    }.map { it.name }
+    val unsaved = libraryAudioUnsaved(changes, removing).map { it.name }
     if (unsaved.isEmpty()) return ""
     return " ${unsaved.joinToString(", ")} ${if (unsaved.size == 1) "is" else "are"} not saved yet."
 }
@@ -285,6 +288,25 @@ internal fun libraryAudioRemovalQuestion(removing: List<LibraryAudioRow>): Strin
     val frees = saved.takeIf { it.isNotEmpty() && it.all { row -> row.bytes != null } }
         ?.let { " Frees ${DisplayFormat.bytes(saved.sumOf { row -> row.bytes ?: 0L })}." }
     return "Remove $names from this phone?${frees.orEmpty()}"
+}
+
+/** The heading above the rows when the removal step names more than one language. */
+internal fun libraryAudioRemovalHeading(removing: List<LibraryAudioRow>): String {
+    val count = "these ${removing.size} languages"
+    if (removing.all { audioRowStatus(it) != AudioRowStatus.Saved && it.saved?.fileState == CoreAudioFileState.Missing }) {
+        return "Remove $count from this video? Their files are already missing."
+    }
+    val saved = removing.filter { audioRowStatus(it) == AudioRowStatus.Saved }
+    val frees = saved.takeIf { it.isNotEmpty() && it.all { row -> row.bytes != null } }
+        ?.let { " Frees ${DisplayFormat.bytes(saved.sumOf { row -> row.bytes ?: 0L })}." }
+    return "Remove $count from this phone?${frees.orEmpty()} The original audio stays."
+}
+
+/** What happens to one track the removal step names. */
+internal fun removalRowDetail(fileState: CoreAudioFileState?, saved: Boolean, bytes: Long?): String = when {
+    saved -> "Deleted from this phone.${bytes?.let { " Frees ${DisplayFormat.bytes(it)}." }.orEmpty()}"
+    fileState == CoreAudioFileState.Missing -> "File is already missing. It is removed from this video."
+    else -> "File is damaged. It is deleted from this phone."
 }
 
 private sealed interface Offer {
@@ -346,16 +368,33 @@ internal fun LibraryAudioPage(
     var wanted by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
     // The track ids the removal step is asking about; nothing is deleted until it is confirmed.
     var confirming by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
+    // The languages that replaced it when it was asked, as they were shown.
+    var confirmingRequired by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
+    // The control that asked, and the one to give focus back to as the removal step closes.
+    var invoker by rememberSaveable(row.id) { mutableStateOf("") }
+    var returnTo by remember(row.id) { mutableStateOf<String?>(null) }
     // Whether that removal was offered because other languages replace the one in question.
     var confirmingReplaced by rememberSaveable(row.id) { mutableStateOf(false) }
     val replacing = replacements.firstOrNull { confirmingReplaced && it.old.trackId in confirming }
     // A replacement lost while the viewer decides takes the confirmation away again.
     val blocked = replacing != null && !audioReplacementReady(replacing, inventory)
 
-    fun ask(trackIds: List<String>, replaced: Boolean = false) {
+    fun ask(trackIds: List<String>, replaced: Boolean = false, from: String = "") {
         confirming = ArrayList(trackIds)
         confirmingReplaced = replaced
+        confirmingRequired = ArrayList(
+            replacements.firstOrNull { replaced && it.old.trackId in trackIds }?.required.orEmpty().map { it.trackId },
+        )
+        invoker = from
     }
+
+    fun dismiss() {
+        returnTo = invoker
+        ask(emptyList())
+    }
+
+    @Composable
+    fun focusFor(control: String): Modifier = returnFocus(returnTo == control) { returnTo = null }
 
     /**
      * Asked for, and the inventory does not show its download yet: not to be asked for a second
@@ -385,8 +424,14 @@ internal fun LibraryAudioPage(
     }
     val adding = rows.filter { audioRowStatus(it) == AudioRowStatus.Offered && checked(it) && !requested(it) }
     val dropping = rows.filter { audioRowStatus(it) == AudioRowStatus.Saved && !checked(it) }
+    val reviewing = confirming.isNotEmpty() && (!confirmingReplaced || replacing != null)
+    // Only what was asked about, and is still all there, can be confirmed.
+    val changed = reviewing && (
+        removing.map { it.key.trackId.orEmpty() }.toSet() != confirming.toSet() ||
+            replacing != null && replacing.required.map { it.trackId } != confirmingRequired
+        )
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = removing.isNotEmpty()) { ask(emptyList()) }
+    BackHandler(enabled = reviewing) { dismiss() }
 
     fun target(audio: LibraryAudioRow) = AudioTarget(audio.key.trackId.orEmpty(), audio.name)
 
@@ -396,7 +441,7 @@ internal fun LibraryAudioPage(
             return
         }
         if (adding.isEmpty()) {
-            ask(dropping.mapNotNull { it.key.trackId })
+            ask(dropping.mapNotNull { it.key.trackId }, from = ApplyControl)
             return
         }
         // Additions only. What was unchecked is kept and offered for removal once they are saved.
@@ -407,6 +452,7 @@ internal fun LibraryAudioPage(
     }
 
     fun confirmRemoval() {
+        if (changed) return
         val targets = removing.map(::target)
         val outcome = if (confirmingReplaced) {
             // Checked again here, and by the core as it deletes.
@@ -423,6 +469,12 @@ internal fun LibraryAudioPage(
     val notices = audioChangeNotices(mine, replacements, inventory)
     val ready = audioRemovalsReady(replacements, inventory)
         .filter { offered -> rows.any { it.key.trackId == offered.old.trackId } }
+    // The control that asked may be gone by now; the page's own action is always there.
+    val gone = returnTo?.let { control ->
+        control != ApplyControl && rows.none { RowControl + it.key.trackId == control && audioRowRemovable(it) } &&
+            ready.none { ReplacedControl + it.old.trackId == control }
+    }
+    if (!reviewing && gone == true) returnTo = ApplyControl
     val list = rememberLazyListState()
     // A result must not arrive above what the viewer can see.
     LaunchedEffect(notices) { if (notices.isNotEmpty()) list.animateScrollToItem(0) }
@@ -430,7 +482,7 @@ internal fun LibraryAudioPage(
     val artwork = rememberLibraryArtwork(row.thumbnailPath)
     val glow = (artwork?.color ?: libraryTint(row.id)).copy(alpha = if (isLightGround()) 0.14f else 0.28f)
     Column(Modifier.fillMaxSize().videoGlow(glow)) {
-        LibraryPageBar("Back to video details") { if (removing.isEmpty()) onBack() else ask(emptyList()) }
+        LibraryPageBar("Back to video details") { if (reviewing) dismiss() else onBack() }
         Column(Modifier.padding(horizontal = ScreenMargin)) {
             LibraryTitle("Audio languages")
             if (!isLargestText()) {
@@ -443,7 +495,46 @@ internal fun LibraryAudioPage(
                 )
             }
         }
-        LazyColumn(
+        if (reviewing) {
+            val question = when {
+                blocked && replacing != null -> audioRemovalBlockedWarning(replacing, inventory)
+                removing.size == 1 -> libraryAudioRemovalQuestion(removing) +
+                    libraryAudioUnsavedNote(mine, removing.mapNotNull { it.key.trackId })
+                removing.size > 1 -> libraryAudioRemovalHeading(removing)
+                else -> ""
+            }
+            val listed = removing.takeIf { it.size > 1 }.orEmpty()
+            val unsaved = if (listed.isEmpty() || blocked) {
+                emptyList()
+            } else {
+                libraryAudioUnsaved(mine, listed.mapNotNull { it.key.trackId })
+            }
+            RemovalReview(
+                question,
+                listOf(
+                    RemovalReviewSection(
+                        "To be removed",
+                        listed.map {
+                            val saved = audioRowStatus(it) == AudioRowStatus.Saved
+                            val detail = removalRowDetail(it.saved?.fileState, saved, it.bytes)
+                            RemovalReviewRow(it.key.trackId.orEmpty(), it.name, detail)
+                        },
+                    ),
+                    RemovalReviewSection(
+                        "Replaced by",
+                        replacing?.let { audioReplacementStates(it, inventory) }.orEmpty().map { (target, state) ->
+                            RemovalReviewRow(target.trackId, target.name, state)
+                        },
+                    ),
+                    RemovalReviewSection(
+                        "Not saved yet",
+                        unsaved.map { RemovalReviewRow(it.trackId, it.name, "Not on this phone yet.") },
+                    ),
+                ),
+                changed,
+                Modifier.weight(1f),
+            )
+        } else LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp),
             state = list,
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -453,7 +544,8 @@ internal fun LibraryAudioPage(
                     AudioResults(
                         notices,
                         removable = ready.map { it.old },
-                        onRemove = { ask(listOf(it.trackId), replaced = true) },
+                        onRemove = { ask(listOf(it.trackId), replaced = true, from = ReplacedControl + it.trackId) },
+                        removeModifier = { focusFor(ReplacedControl + it.trackId) },
                         onDismiss = { changes.log.acknowledge(row.id, inventory) }
                             .takeIf { audioResultsDismissable(mine, replacements, inventory) },
                     )
@@ -499,7 +591,10 @@ internal fun LibraryAudioPage(
                         removable = audioRowRemovable(audio),
                         enabled = !busy,
                         onFetch = { changes.repair(row.id, target(audio), libraryRootPath, downloadGateway) },
-                        onRemove = { ask(listOf(audio.key.trackId.orEmpty())) },
+                        onRemove = {
+                            ask(listOf(audio.key.trackId.orEmpty()), from = RowControl + audio.key.trackId)
+                        },
+                        removeModifier = focusFor(RowControl + audio.key.trackId),
                     )
                 }
             }
@@ -526,25 +621,15 @@ internal fun LibraryAudioPage(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(start = ScreenMargin, end = ScreenMargin, top = 14.dp, bottom = 20.dp),
         ) {
-            if (removing.isNotEmpty()) {
-                // Taller than the draft's summary: every track to be deleted has to be readable.
-                AudioFooterText(
-                    if (blocked && replacing != null) {
-                        audioRemovalBlockedWarning(replacing, inventory)
-                    } else {
-                        libraryAudioRemovalQuestion(removing) +
-                            libraryAudioUnsavedNote(mine, removing.mapNotNull { it.key.trackId })
-                    },
-                    maxLines = 8,
-                )
+            if (reviewing) {
                 LibraryButtonPair(
                     stacked = isLargeText(),
                     cancelLabel = "Cancel removal",
-                    onCancel = { ask(emptyList()) },
+                    onCancel = { dismiss() },
                     confirmLabel = "Confirm removal",
                     onConfirm = { confirmRemoval() },
                     confirmTone = GlassButtonTone.Destructive,
-                    confirmEnabled = !busy && !blocked,
+                    confirmEnabled = !busy && !blocked && !changed,
                 )
             } else {
                 val replacement = libraryAudioReplacementNote(adding.map { it.name }, dropping.map { it.name })
@@ -558,7 +643,7 @@ internal fun LibraryAudioPage(
                     "Use these languages",
                     onClick = { apply() },
                     tone = GlassButtonTone.Primary,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(focusFor(ApplyControl)),
                     enabled = !busy,
                     minHeight = 54.dp,
                 )
@@ -568,14 +653,14 @@ internal fun LibraryAudioPage(
 }
 
 @Composable
-internal fun AudioFooterText(text: String, maxLines: Int = 4) {
+internal fun AudioFooterText(text: String) {
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        maxLines = maxLines,
+        maxLines = 4,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -593,6 +678,7 @@ internal fun StoredAudioProblemRow(
     // What the file is, in the spoken names of the row and its buttons.
     kind: String = "audio",
     description: String? = null,
+    removeModifier: Modifier = Modifier,
 ) {
     Column(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(
@@ -621,7 +707,7 @@ internal fun StoredAudioProblemRow(
                         "Remove",
                         onClick = onRemove,
                         tone = GlassButtonTone.Destructive,
-                        modifier = Modifier.semantics { contentDescription = "Remove $name $kind" },
+                        modifier = removeModifier.semantics { contentDescription = "Remove $name $kind" },
                         enabled = enabled,
                     )
                 }
@@ -640,6 +726,7 @@ private fun AudioResults(
     removable: List<AudioTarget>,
     onRemove: (AudioTarget) -> Unit,
     onDismiss: (() -> Unit)?,
+    removeModifier: @Composable (AudioTarget) -> Modifier,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -652,7 +739,12 @@ private fun AudioResults(
             color = MaterialTheme.colorScheme.onSurface,
         )
         removable.forEach {
-            ProgramTextButton("Remove ${it.name}", onClick = { onRemove(it) }, tone = GlassButtonTone.Destructive)
+            ProgramTextButton(
+                "Remove ${it.name}",
+                onClick = { onRemove(it) },
+                tone = GlassButtonTone.Destructive,
+                modifier = removeModifier(it),
+            )
         }
         onDismiss?.let { ProgramTextButton("Dismiss", onClick = it, tone = GlassButtonTone.Quiet) }
     }

@@ -575,7 +575,11 @@ private fun audioAttention(
     if (change?.underway == true || change?.phase == AudioChangePhase.Failed) return null
     val track = inventory.firstOrNull { it.trackId == target.trackId }
     if (track?.downloadState?.unfinished == true) return null
-    val problem = when {
+    return "${replacementName(target, inventory)} needs attention: ${audioProblem(track)}."
+}
+
+private fun audioProblem(track: CoreAudioInventoryTrack?): String =
+    when {
         track == null -> "it is not saved"
         track.fileState == CoreAudioFileState.Inaccessible -> "its file can't be checked right now"
         track.fileState == CoreAudioFileState.UnsafePath -> "its file can't be used"
@@ -585,7 +589,22 @@ private fun audioAttention(
         track.fileState == CoreAudioFileState.Damaged -> "its file is damaged"
         else -> "it is not saved"
     }
-    return "${replacementName(target, inventory)} needs attention: $problem."
+
+/** Each language a replacement waits for, named, with whether it is on this phone. */
+internal fun audioReplacementStates(
+    replacement: AudioReplacement,
+    inventory: List<CoreAudioInventoryTrack>?,
+): List<Pair<AudioTarget, String>> {
+    val blockers = audioReplacementBlockers(replacement, inventory)
+    return replacement.required.map { target ->
+        val track = inventory?.firstOrNull { it.trackId == target.trackId }
+        val state = when {
+            target !in blockers -> "Saved on this phone. It stays."
+            inventory == null || track?.downloadState?.unfinished == true -> "Not saved yet."
+            else -> "Needs attention: ${audioProblem(track)}."
+        }
+        AudioTarget(target.trackId, replacementName(target, inventory)) to state
+    }
 }
 
 private val CoreDownloadState.unfinished: Boolean

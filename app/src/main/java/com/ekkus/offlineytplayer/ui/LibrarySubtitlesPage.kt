@@ -188,6 +188,17 @@ internal fun librarySubtitleRemovalQuestion(
     return "$question ${adding.joinToString(", ") { it.name }} will be downloaded."
 }
 
+/** The heading above the rows when the removal step lists them one by one. */
+internal fun librarySubtitleRemovalHeading(removing: List<LibrarySubtitleRow>): String {
+    val count = if (removing.size == 1) "this subtitle track" else "these ${removing.size} subtitle tracks"
+    val missing = removing.all {
+        subtitleRowStatus(it) != SubtitleRowStatus.Saved && it.saved?.fileState == CoreAudioFileState.Missing
+    }
+    if (!missing) return "Remove $count from this phone? The video stays."
+    val its = if (removing.size == 1) "Its file is" else "Their files are"
+    return "Remove $count from this video? $its already missing."
+}
+
 /** The note below the rows, or null when the list says everything. */
 internal fun librarySubtitleNote(readable: Boolean, offer: SubtitleOffer, rows: List<LibrarySubtitleRow>): String? {
     if (!readable) return "Saved subtitles could not be checked. Try again later."
@@ -268,6 +279,11 @@ internal fun LibrarySubtitlesPage(
     var wanted by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
     // The track ids the removal step is asking about; nothing is deleted until it is confirmed.
     var confirming by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
+    // The track ids the same step said it would download.
+    var confirmingAdding by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
+    // The control that asked, and the one to give focus back to as the removal step closes.
+    var invoker by rememberSaveable(row.id) { mutableStateOf("") }
+    var returnTo by remember(row.id) { mutableStateOf<String?>(null) }
 
     /** Asked for, and the inventory does not show its download yet. */
     fun requested(subtitle: LibrarySubtitleRow): Boolean {
@@ -293,14 +309,35 @@ internal fun LibrarySubtitlesPage(
     }
     val adding = rows.filter { subtitleRowStatus(it) == SubtitleRowStatus.Offered && checked(it) && !requested(it) }
     val dropping = rows.filter { subtitleRowStatus(it) == SubtitleRowStatus.Saved && !checked(it) }
+    val reviewing = confirming.isNotEmpty()
+    // Only what was asked about, and is still all there, can be confirmed.
+    val changed = reviewing && (
+        removing.map { it.trackId }.toSet() != confirming.toSet() ||
+            adding.map { it.trackId }.toSet() != confirmingAdding.toSet()
+        )
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = removing.isNotEmpty()) { confirming = arrayListOf() }
+
+    fun ask(trackIds: List<String>, from: String) {
+        confirming = ArrayList(trackIds)
+        confirmingAdding = ArrayList(adding.map { it.trackId })
+        invoker = from
+    }
+
+    fun dismiss() {
+        returnTo = invoker
+        confirming = arrayListOf()
+    }
+
+    @Composable
+    fun focusFor(control: String): Modifier = returnFocus(returnTo == control) { returnTo = null }
+
+    BackHandler(enabled = reviewing) { dismiss() }
 
     fun target(subtitle: LibrarySubtitleRow) = AudioTarget(subtitle.trackId, subtitle.name)
 
     fun apply() {
         when {
-            dropping.isNotEmpty() -> confirming = ArrayList(dropping.map { it.trackId })
+            dropping.isNotEmpty() -> ask(dropping.map { it.trackId }, ApplyControl)
             adding.isNotEmpty() -> {
                 val outcome = changes.add(row.id, adding.map(::target), downloadGateway)
                 wanted = arrayListOf()
@@ -311,6 +348,7 @@ internal fun LibrarySubtitlesPage(
     }
 
     fun confirmRemoval() {
+        if (changed) return
         val targets = removing.map(::target)
         val removal = changes.remove(row.id, targets, libraryRootPath, mutationGateway)
         val addition = adding.takeIf { it.isNotEmpty() }
@@ -326,6 +364,11 @@ internal fun LibrarySubtitlesPage(
     }
 
     val notices = subtitleChangeNotices(mine)
+    // The control that asked may be gone by now; the page's own action is always there.
+    val gone = returnTo?.let { control ->
+        control != ApplyControl && rows.none { RowControl + it.trackId == control && subtitleRowRemovable(it) }
+    }
+    if (!reviewing && gone == true) returnTo = ApplyControl
     val list = rememberLazyListState()
     // A result must not arrive above what the viewer can see.
     LaunchedEffect(notices) { if (notices.isNotEmpty()) list.animateScrollToItem(0) }
@@ -333,7 +376,7 @@ internal fun LibrarySubtitlesPage(
     val artwork = rememberLibraryArtwork(row.thumbnailPath)
     val glow = (artwork?.color ?: libraryTint(row.id)).copy(alpha = if (isLightGround()) 0.14f else 0.28f)
     Column(Modifier.fillMaxSize().videoGlow(glow)) {
-        LibraryPageBar("Back to video details") { if (removing.isEmpty()) onBack() else confirming = arrayListOf() }
+        LibraryPageBar("Back to video details") { if (reviewing) dismiss() else onBack() }
         Column(Modifier.padding(horizontal = ScreenMargin)) {
             LibraryTitle("Subtitles")
             if (!isLargestText()) {
@@ -346,7 +389,34 @@ internal fun LibrarySubtitlesPage(
                 )
             }
         }
-        LazyColumn(
+        if (reviewing) {
+            val listed = removing.size > 1 || adding.size > 1
+            RemovalReview(
+                when {
+                    removing.isEmpty() -> ""
+                    listed -> librarySubtitleRemovalHeading(removing)
+                    else -> librarySubtitleRemovalQuestion(removing, adding)
+                },
+                listOf(
+                    RemovalReviewSection(
+                        "To be removed",
+                        removing.takeIf { listed }.orEmpty().map {
+                            val saved = subtitleRowStatus(it) == SubtitleRowStatus.Saved
+                            val detail = removalRowDetail(it.saved?.fileState, saved, it.bytes)
+                            RemovalReviewRow(it.trackId, it.name, detail)
+                        },
+                    ),
+                    RemovalReviewSection(
+                        "To be downloaded",
+                        adding.takeIf { listed }.orEmpty().map {
+                            RemovalReviewRow(it.trackId, it.name, librarySubtitleDetail(it))
+                        },
+                    ),
+                ),
+                changed,
+                Modifier.weight(1f),
+            )
+        } else LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp),
             state = list,
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -422,7 +492,8 @@ internal fun LibrarySubtitlesPage(
                         removable = subtitleRowRemovable(subtitle),
                         enabled = !busy,
                         onFetch = { changes.repair(row.id, target(subtitle), libraryRootPath, downloadGateway) },
-                        onRemove = { confirming = arrayListOf(subtitle.trackId) },
+                        onRemove = { ask(listOf(subtitle.trackId), RowControl + subtitle.trackId) },
+                        removeModifier = focusFor(RowControl + subtitle.trackId),
                         kind = "subtitles",
                         description = "$spoken, ${librarySubtitleDetail(subtitle, offeredNow(subtitle))}",
                     )
@@ -444,16 +515,15 @@ internal fun LibrarySubtitlesPage(
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(start = ScreenMargin, end = ScreenMargin, top = 14.dp, bottom = 20.dp),
         ) {
-            if (removing.isNotEmpty()) {
-                AudioFooterText(librarySubtitleRemovalQuestion(removing, adding), maxLines = 8)
+            if (reviewing) {
                 LibraryButtonPair(
                     stacked = isLargeText(),
                     cancelLabel = "Cancel removal",
-                    onCancel = { confirming = arrayListOf() },
+                    onCancel = { dismiss() },
                     confirmLabel = "Confirm removal",
                     onConfirm = { confirmRemoval() },
                     confirmTone = GlassButtonTone.Destructive,
-                    confirmEnabled = !busy,
+                    confirmEnabled = !busy && !changed,
                 )
             } else {
                 AudioFooterText(librarySubtitleTotal(rows, checkedIds))
@@ -461,7 +531,7 @@ internal fun LibrarySubtitlesPage(
                     "Use these subtitles",
                     onClick = { apply() },
                     tone = GlassButtonTone.Primary,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(focusFor(ApplyControl)),
                     enabled = !busy,
                     minHeight = 54.dp,
                 )
