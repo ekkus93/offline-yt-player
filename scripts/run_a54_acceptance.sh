@@ -103,6 +103,7 @@ required_methods() {
             aFailedReplacementKeepsTheOldLanguageAndTheFailureOutlivesTheActivity
             noKindOfFailedAdditionCostsTheViewerAStoredLanguage
             removingAReplacedLanguageNeedsEveryReplacementOnThisPhone
+            cancelingARemovalOfLongNamedLanguagesKeepsEveryFileAndConfirmingRemovesThoseListed
             tracksWithTheReservedLookingIdsAreListedPlayedRememberedAndRemoved
             tracksWithOneNameAreToldApartAndTheOneChosenForRemovalIsRemoved
             oneTrackIdInTwoVideosKeepsItsOwnNameOnEveryScreenAndRemovingOneLeavesTheOther" ;;
