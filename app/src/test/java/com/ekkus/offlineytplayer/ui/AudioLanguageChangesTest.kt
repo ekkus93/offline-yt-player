@@ -181,11 +181,22 @@ class AudioLanguageChangesTest {
         assertEquals(emptyList<String>(), changes.notices(failed))
         gateway.addedAudioLanguages.clear()
 
-        changes.repair("item", spanish, "/library", gateway).await()
+        changes.repair("item", spanish, "/library", gateway, neverSaved = true).await()
+        assertTrue(changes.notices(failed).contains("Downloading Spanish audio. See Downloads."))
         changes.log.reconcile("item", allSaved)
+        assertTrue(changes.notices(allSaved).contains("Spanish audio is saved."))
 
         assertEquals(emptyList<Pair<String, String>>(), gateway.addedAudioLanguages)
         assertEquals(listOf("de.1"), changes.offered(allSaved))
+    }
+
+    @Test
+    fun aStoredLanguageFetchedAgainIsRepaired() = runBlocking {
+        val changes = changes()
+        changes.repair("item", spanish, "/library", gateway).await()
+        assertEquals(listOf("Downloading Spanish audio again. See Downloads."), changes.notices())
+        changes.log.reconcile("item", allSaved)
+        assertEquals(listOf("Spanish audio is repaired."), changes.notices(allSaved))
     }
 
     @Test

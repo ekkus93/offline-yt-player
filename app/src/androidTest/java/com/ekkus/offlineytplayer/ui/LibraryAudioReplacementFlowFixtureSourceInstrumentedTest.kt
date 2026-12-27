@@ -210,6 +210,7 @@ class LibraryAudioReplacementFlowFixtureSourceInstrumentedTest : LibraryAudioLan
             // Android is asked again, by the real scheduler.
             tap(hasContentDescription("Retry Spanish audio"))
             arrives(spanish)
+            awaitNotice("Spanish audio is saved.")
             awaitNotice("French is still on this phone.")
             assertRemovalOffered()
             assertState("Spanish is saved and French is only offered for removal")

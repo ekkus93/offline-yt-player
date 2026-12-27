@@ -127,15 +127,20 @@ internal class SubtitleChanges(
         return fetch(itemId, fresh, SubtitleChangeKind.Add) { trackId -> downloads?.addSubtitle(itemId, trackId) }
     }
 
-    /** Repairs stored subtitles, or retries a download that failed. */
+    /**
+     * Repairs stored subtitles, or retries a download that failed. Subtitles that were
+     * [neverSaved] are still being added, and their results say so.
+     */
     fun repair(
         itemId: String,
         target: AudioTarget,
         libraryRoot: String?,
         downloads: AppDownloadControlGateway?,
+        neverSaved: Boolean = false,
     ): Deferred<Boolean> {
+        val kind = if (neverSaved) SubtitleChangeKind.Add else SubtitleChangeKind.Repair
         val fresh = listOf(target).filterNot { find(itemId, it.trackId)?.phase == SubtitleChangePhase.Starting }
-        return fetch(itemId, fresh, SubtitleChangeKind.Repair) { trackId ->
+        return fetch(itemId, fresh, kind) { trackId ->
             libraryRoot?.let { downloads?.repairSubtitle(it, itemId, trackId) }
         }
     }

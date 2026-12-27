@@ -594,7 +594,15 @@ internal fun LibraryAudioPage(
                         fetch = audioRowFetchLabel(audio, offeredNow(audio)),
                         removable = audioRowRemovable(audio),
                         enabled = !busy,
-                        onFetch = { changes.repair(row.id, target(audio), libraryRootPath, downloadGateway) },
+                        onFetch = {
+                            changes.repair(
+                                row.id,
+                                target(audio),
+                                libraryRootPath,
+                                downloadGateway,
+                                neverSaved = audio.saved?.fileState == CoreAudioFileState.NotSaved,
+                            )
+                        },
                         onRemove = {
                             ask(listOf(audio.key.trackId.orEmpty()), from = RowControl + audio.key.trackId)
                         },

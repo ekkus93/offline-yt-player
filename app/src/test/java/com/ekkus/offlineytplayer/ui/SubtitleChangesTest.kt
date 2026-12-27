@@ -85,4 +85,14 @@ class SubtitleChangesTest {
         assertEquals(listOf(Triple("/library", "item", "en.1")), gateway.repairedSubtitles)
         assertEquals(listOf("English subtitles were queued but Android could not start them."), notices())
     }
+
+    @Test
+    fun retryingSubtitlesThatWereNeverSavedAddsThemAndOthersAreRepaired() = runBlocking {
+        for ((neverSaved, expected) in listOf(true to "saved", false to "repaired")) {
+            changes.repair("item", english, "/library", gateway, neverSaved).await()
+            changes.reconcile("item", listOf(track(state = CoreAudioFileState.Present)))
+            assertEquals(listOf("English subtitles are $expected."), notices())
+            changes.acknowledge("item")
+        }
+    }
 }

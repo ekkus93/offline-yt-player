@@ -491,7 +491,15 @@ internal fun LibrarySubtitlesPage(
                         fetch = subtitleRowFetchLabel(subtitle, offeredNow(subtitle)),
                         removable = subtitleRowRemovable(subtitle),
                         enabled = !busy,
-                        onFetch = { changes.repair(row.id, target(subtitle), libraryRootPath, downloadGateway) },
+                        onFetch = {
+                            changes.repair(
+                                row.id,
+                                target(subtitle),
+                                libraryRootPath,
+                                downloadGateway,
+                                neverSaved = subtitle.saved?.fileState == CoreAudioFileState.NotSaved,
+                            )
+                        },
                         onRemove = { ask(listOf(subtitle.trackId), RowControl + subtitle.trackId) },
                         removeModifier = focusFor(RowControl + subtitle.trackId),
                         kind = "subtitles",

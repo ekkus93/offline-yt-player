@@ -349,16 +349,21 @@ internal class AudioLanguageChanges(
         return fetch(itemId, fresh, AudioChangeKind.Add) { trackId -> downloads?.addAudioLanguage(itemId, trackId) }
     }
 
-    /** Repairs a stored language, or retries one whose download failed. */
+    /**
+     * Repairs a stored language, or retries one whose download failed. One that was
+     * [neverSaved] is still being added, and its results say so.
+     */
     fun repair(
         itemId: String,
         target: AudioTarget,
         libraryRoot: String?,
         downloads: AppDownloadControlGateway?,
+        neverSaved: Boolean = false,
     ): Deferred<Boolean> {
+        val kind = if (neverSaved) AudioChangeKind.Add else AudioChangeKind.Repair
         val fresh = listOf(target).filterNot { log.find(itemId, it.trackId)?.phase == AudioChangePhase.Starting }
-        fresh.forEach { log.put(starting(itemId, it, AudioChangeKind.Repair)) }
-        return fetch(itemId, fresh, AudioChangeKind.Repair) { trackId ->
+        fresh.forEach { log.put(starting(itemId, it, kind)) }
+        return fetch(itemId, fresh, kind) { trackId ->
             libraryRoot?.let { downloads?.repairAudioLanguage(it, itemId, trackId) }
         }
     }
