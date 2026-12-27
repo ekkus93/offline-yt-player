@@ -196,11 +196,17 @@ Which 19 cases the first approval covered was not reported. The mapping below is
 | `player_dark` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
 | `settings_hub_dark` | `ea4f824` | 51782069709, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
 | `player_fullscreen` | `ea4f824` | 51782069709, 51782949885, 52060773937 | Reported by the main session, 2026-12-24 (approximate): one of 19 hashes (case list inferred) |
-| `player_fullscreen_hidden` | `abc1078` | 51782069709, 51782949885, 52060773937 | **No case-specific approval recorded.** Only the UI specification's statement about all 24 covers it |
+| `player_fullscreen_hidden` | `abc1078` | 51782069709, 51782949885, 52060773937 | No case-specific approval before 2026-12-27; approved by name that day (below) |
 | `add_audio_summary` | `2ddd60c` | 52060773937 | Reported by the main session, 2026-12-25/26 (approximate): the four Add screenshots |
 | `add_audio_languages_short` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
 | `add_audio_languages_long` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
 | `player_audio_languages` | `b183e67` | 52060773937 | Reported by the main session, 2026-12-25 (approximate): four hashes, after two retakes |
+
+### Owner decision, 2026-12-27
+
+The owner viewed all 24 current images on one review page, each labeled with its case name, and approved all of them, including `player_fullscreen_hidden`. The images came from the Android 10 run at `8deeaec`, whose digests equal the current pins. This is a dated, named approval of every case in the table above, and replaces the inferred and missing entries in its last column for the current pins. It says nothing about pins before them.
+
+The same page showed close-ups of the Downloads badge (320 by 640 dp, three text scales, both themes, 1, 9 and 12 failures). The owner accepted the badge as it is, including "9+" touching the top of the download arrow at 2.0x text with Downloads open.
 
 ## Pin history before `ea4f824`
 
@@ -341,5 +347,5 @@ Its `tmp/golden-drift/results.txt` (20-case pins of that time) reports 14 cases 
 - One failing run is the only CI record of the drift. Nobody has rerun `096078c`, so how often it happens is not measured.
 - Six of the twelve CI images are unknown.
 - The expected images are local renders tied to CI by raster digest only.
-- Which image files the owner looked at when approving was not recorded with file digests.
+- Which image files the owner looked at when approving was not recorded with file digests before 2026-12-27.
 - A passing run prints the digests of its captures but no images.
