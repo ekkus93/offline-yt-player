@@ -167,7 +167,7 @@ Changes to pinned digests after `096078c`.
 Three tracked statements and one commit message record owner review:
 
 - `docs/HANDOFF_2026-12-24_SESSION_END.md`: the pinned goldens were "reviewed by the owner on 2026-12-24". It names no cases.
-- `docs/UI_UX_SPEC_2026-12-23.md`, earlier-status note: "as of `2be0269`, 24 golden screenshots are reviewed by the owner and pinned". This is one statement about the set, not a case-by-case record. `2be0269` comes after `9a088f5` and the test file is unchanged from there to `39035c9`, so it refers to the current pins.
+- `docs/UI_UX_SPEC_2026-12-23.md`, earlier-status note: "as of `2be0269`, 24 golden screenshots are reviewed by the owner and pinned". This is one statement about the set, not a case-by-case record. `2be0269` comes after `9a088f5`, and no pin changed from there to `39035c9` (`417ec75` changed an assertion in the test, not a pin), so it refers to the current pins.
 - The status line of the same specification records the owner's acceptance of the document on 2026-12-26. That is acceptance of the specification, not a viewing of images.
 - The `9a088f5` commit message: "The owner reviewed and approved the new downloads_failure and downloads_failure_dark screenshots."
 
