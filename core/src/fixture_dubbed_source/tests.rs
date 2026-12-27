@@ -5,10 +5,11 @@ use super::{FIXTURE_SOURCE_ID, manifest_url, track_file};
 use crate::{
     Compatibility, DownloadPlan, DownloadPlanAsset, DurableDownloadWorkItem,
     DurableDownloadWorkStore, FfiCancellationToken, FfiDownloadControlService,
-    FfiDownloadWorkerService, FfiProductionSourceService, LibraryStore, MediaKind, QualityChoice,
-    SourceIdentity, SourceRegistry,
+    FfiDownloadWorkerService, FfiProductionSourceService, FfiStreamSelection, LibraryStore,
+    MediaKind, QualityChoice, SourceIdentity, SourceRegistry,
 };
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tiny_http::{Response, Server};
 
@@ -231,6 +232,89 @@ fn subtitles_added_through_the_ffi_are_downloaded_beside_the_video() {
             .count(),
         2
     );
+}
+
+/// A video with separate audio whose audio stream is taken away between the video and the
+/// audio: the worker stops the download, and choosing another stream finishes it.
+#[test]
+fn a_stream_taken_from_the_list_can_be_chosen_again() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let item = format!("http://{}/video.oyp-dubbed.mp4", server.server_addr());
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    thread::spawn(move || {
+        let track = |stream: &str, file: &str| {
+            format!(
+                r#"{{"track_id":"en.1","language":"en","name":"English","original":true,
+                "stream":"{stream}","file":"{file}","bytes":{}}}"#,
+                BODY.len()
+            )
+        };
+        let mut streams = track("first", "first.m4a");
+        for request in server.incoming_requests() {
+            let url = request.url().to_owned();
+            seen.lock().unwrap().push(url.clone());
+            if url == "/first.m4a" {
+                streams = track("second", "second.m4a");
+                let _ = request.respond(Response::empty(403));
+                continue;
+            }
+            let body = if url.ends_with(".oyp-dubbed.mp4") {
+                format!(
+                    r#"{{"title":"Dubbed","duration_ms":20000,"audio_tracks":[{streams}],
+                    "videos":[{{"format_id":"v720","width":1280,"height":720,"file":"video.mp4",
+                    "bytes":{}}}]}}"#,
+                    BODY.len()
+                )
+                .into_bytes()
+            } else {
+                BODY.to_vec()
+            };
+            let _ = request.respond(Response::from_data(body));
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join("library.sqlite3")
+        .to_string_lossy()
+        .into_owned();
+    let root = dir.path().to_string_lossy().into_owned();
+    let control = FfiDownloadControlService::open(path.clone()).unwrap();
+    let queued = control.enqueue_with_choice(item.clone(), "format:v720".into());
+    assert!(queued.error.is_none(), "{:?}", queued.error);
+    let worker = FfiDownloadWorkerService::open(path).unwrap();
+    let stopped = worker.execute_job(item.clone(), 10_000, 1);
+    assert!(stopped.failed, "{stopped:?}");
+
+    let choices = control.download_choices(root.clone(), item.clone());
+    assert_eq!(choices.kept.len(), 1, "{choices:?}");
+    let [missing] = choices.missing.as_slice() else {
+        panic!("{choices:?}");
+    };
+    let [option] = missing.options.as_slice() else {
+        panic!("{choices:?}");
+    };
+    let chosen = control.choose_download_again(
+        root,
+        item.clone(),
+        choices.revision.unwrap(),
+        vec![FfiStreamSelection {
+            piece_id: missing.piece_id.clone(),
+            option_id: option.option_id.clone(),
+        }],
+    );
+    assert!(chosen.updated, "{chosen:?}");
+    let result = worker.execute_job(item, 20_000, 1);
+    assert!(result.completed && result.error.is_none(), "{result:?}");
+    let media: Vec<_> = requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|url| !url.ends_with(".oyp-dubbed.mp4"))
+        .cloned()
+        .collect();
+    assert_eq!(media, ["/video.mp4", "/first.m4a", "/second.m4a"]);
 }
 
 /// The Gradle release guard looks for this adapter's id; keep the two spellings together.

@@ -8,6 +8,10 @@
 //! ends like a media file because the app only analyzes links it could have accepted, so
 //! the adapter is registered ahead of the direct-link source.
 //!
+//! The list may also name videos without sound, which are then offered as qualities and
+//! planned with the original audio, and several streams of one track. Editing the list takes
+//! a stream away from a download already planned, as a source can.
+//!
 //! The same adapter also answers, with no request at all, three links that stand for videos
 //! YouTube will not serve (`<name>.oyp-refused.mp4`), so that the app's wording for them
 //! can be seen on a phone without a live request.
@@ -23,7 +27,8 @@ use crate::security::{sanitize_filename, sanitize_title, validate_http_url};
 use crate::{
     AudioFormat, AudioTrackIdentity, AudioTrackLabel, Compatibility, CoreError, DownloadPlan,
     DownloadPlanAsset, ErrorKind, MediaFormat, MediaInfo, MediaKind, MediaSource, QualityChoice,
-    SourceFuture, SourceIdentity, StreamRole, SubtitleFormat, SubtitleTrack, extra_audio_asset_id,
+    SourceFuture, SourceIdentity, StreamRole, SubtitleFormat, SubtitleTrack, VideoFormat,
+    extra_audio_asset_id,
 };
 use reqwest::blocking::Client;
 use serde::Deserialize;
@@ -48,6 +53,19 @@ struct Manifest {
     audio_tracks: Vec<Track>,
     #[serde(default)]
     subtitles: Vec<Subtitle>,
+    #[serde(default)]
+    videos: Vec<Video>,
+}
+
+/// A video without sound.
+#[derive(Deserialize)]
+struct Video {
+    format_id: String,
+    width: u32,
+    height: u32,
+    /// Relative to the manifest's URL; `.mp4` with H.264.
+    file: String,
+    bytes: u64,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +104,20 @@ struct Track {
     /// Relative to the manifest's URL; `.m4a` or `.webm`.
     file: String,
     bytes: u64,
+    /// Tells apart the streams of one track; absent for its only one.
+    #[serde(default)]
+    stream: Option<String>,
+    #[serde(default)]
+    bitrate_bps: Option<u64>,
+}
+
+impl Track {
+    fn format_id(&self) -> String {
+        match &self.stream {
+            Some(stream) => format!("{}/{stream}", self.track_id),
+            None => self.track_id.clone(),
+        }
+    }
 }
 
 /// A track's link, checked to be on the manifest's server, and its container.
@@ -139,13 +171,19 @@ fn loopback_url(url: &str) -> Option<Url> {
     .then_some(parsed)
 }
 
-fn track_file(manifest: &Url, file: &str) -> Result<TrackFile, CoreError> {
+/// A link the manifest names, checked to be on its server.
+fn linked(manifest: &Url, file: &str) -> Result<Url, CoreError> {
     let url = manifest
         .join(file)
         .map_err(|_| refused("fixture track has no usable link"))?;
     if url.origin() != manifest.origin() {
         return Err(refused("fixture track is not on the manifest's server"));
     }
+    Ok(url)
+}
+
+fn track_file(manifest: &Url, file: &str) -> Result<TrackFile, CoreError> {
+    let url = linked(manifest, file)?;
     let (container, mime_type) = if url.path().ends_with(".m4a") {
         ("m4a", "audio/mp4")
     } else if url.path().ends_with(".webm") {
@@ -198,9 +236,47 @@ impl DubbedFixtureSource {
     }
 }
 
-/// The manifest has one file per track.
-fn stream_identity(track_id: &str) -> String {
-    format!("fixture-track:{track_id}")
+/// The manifest has one file per format.
+fn stream_identity(format_id: &str) -> String {
+    format!("fixture-track:{format_id}")
+}
+
+fn video_asset(manifest_url: &Url, video: &Video) -> Result<DownloadPlanAsset, CoreError> {
+    let url = linked(manifest_url, &video.file)?;
+    if !url.path().ends_with(".mp4") {
+        return Err(refused("fixture video has an unsupported container"));
+    }
+    Ok(DownloadPlanAsset {
+        stream_identity: Some(format!("fixture-video:{}", video.format_id)),
+        asset_id: "video".into(),
+        kind: MediaKind::Video,
+        url: url.into(),
+        relative_path: "items/fixture/video.mp4".into(),
+        expected_bytes: Some(video.bytes),
+        expected_sha256: None,
+        mime_type: Some("video/mp4".into()),
+        audio_label: None,
+    })
+}
+
+fn original_asset(manifest_url: &Url, track: &Track) -> Result<DownloadPlanAsset, CoreError> {
+    let file = track_file(manifest_url, &track.file)?;
+    Ok(DownloadPlanAsset {
+        stream_identity: Some(stream_identity(&track.format_id())),
+        asset_id: crate::ORIGINAL_AUDIO_ASSET_ID.into(),
+        kind: MediaKind::Audio,
+        url: file.url.into(),
+        relative_path: format!("items/fixture/audio.{}", file.container),
+        expected_bytes: Some(track.bytes),
+        expected_sha256: None,
+        mime_type: Some(file.mime_type.into()),
+        audio_label: Some(AudioTrackLabel {
+            language: track.language.clone(),
+            track_id: track.track_id.clone(),
+            display_name: track.name.clone(),
+            auto_generated: false,
+        }),
+    })
 }
 
 impl MediaSource for DubbedFixtureSource {
@@ -218,22 +294,22 @@ impl MediaSource for DubbedFixtureSource {
                 return Err(crate::youtube_source::playability_refusal(status));
             }
             let (manifest_url, manifest) = Self::fetch(url)?;
-            let formats = manifest
+            let mut formats = manifest
                 .audio_tracks
                 .iter()
                 .map(|track| {
                     let file = track_file(&manifest_url, &track.file)?;
                     Ok(MediaFormat {
-                        format_id: track.track_id.clone(),
+                        format_id: track.format_id(),
                         container: file.container.into(),
                         mime_type: Some(file.mime_type.into()),
                         role: StreamRole::AudioOnly,
-                        bitrate_bps: None,
+                        bitrate_bps: track.bitrate_bps,
                         content_length: Some(track.bytes),
                         video: None,
                         audio: Some(AudioFormat {
                             codec: file.container.into(),
-                            bitrate_bps: None,
+                            bitrate_bps: track.bitrate_bps,
                             channels: None,
                             language: Some(track.language.clone()),
                             track: Some(AudioTrackIdentity {
@@ -246,6 +322,24 @@ impl MediaSource for DubbedFixtureSource {
                     })
                 })
                 .collect::<Result<Vec<_>, CoreError>>()?;
+            for video in &manifest.videos {
+                formats.push(MediaFormat {
+                    format_id: video.format_id.clone(),
+                    container: "mp4".into(),
+                    mime_type: Some("video/mp4".into()),
+                    role: StreamRole::VideoOnly,
+                    bitrate_bps: None,
+                    content_length: Some(video.bytes),
+                    video: Some(VideoFormat {
+                        width: video.width,
+                        height: video.height,
+                        fps: None,
+                        codec: "h264".into(),
+                    }),
+                    audio: None,
+                    compatible_direct_play: true,
+                });
+            }
             Ok(MediaInfo {
                 source: SourceIdentity {
                     provider: FIXTURE_SOURCE_ID.into(),
@@ -261,18 +355,21 @@ impl MediaSource for DubbedFixtureSource {
         })
     }
 
-    /// "720p" stands for a video and has nothing to download. "Audio only" downloads the
-    /// original track, with the chosen languages and subtitles.
+    /// Without videos in the list, "720p" stands for one and has nothing to download. "Audio
+    /// only" downloads the original track, with the chosen languages and subtitles.
     fn choices<'a>(&'a self, media: &'a MediaInfo) -> SourceFuture<'a, Vec<QualityChoice>> {
         Box::pin(async move {
-            let mut choices = vec![QualityChoice {
-                choice_id: "fixture".into(),
-                label: "720p".into(),
-                estimated_bytes: None,
-                video_height: Some(720),
-                audio_only: false,
-                compatibility: Compatibility::Preferred,
-            }];
+            let mut choices = crate::youtube_extract::curate_quality_choices(media);
+            if choices.is_empty() {
+                choices.push(QualityChoice {
+                    choice_id: "fixture".into(),
+                    label: "720p".into(),
+                    estimated_bytes: None,
+                    video_height: Some(720),
+                    audio_only: false,
+                    compatibility: Compatibility::Preferred,
+                });
+            }
             choices.extend(crate::youtube_extract::audio_only_choice(media));
             Ok(choices)
         })
@@ -291,12 +388,14 @@ impl MediaSource for DubbedFixtureSource {
         media: &'a MediaInfo,
         choice_id: &'a str,
         subtitle_track_id: Option<&'a str>,
-        _audio_format_id: Option<&'a str>,
+        audio_format_id: Option<&'a str>,
         extra_audio_track_ids: &'a [String],
     ) -> SourceFuture<'a, DownloadPlan> {
         Box::pin(async move {
-            let quality = crate::youtube_extract::audio_only_choice(media)
-                .filter(|choice| choice.choice_id == choice_id)
+            let quality = crate::youtube_extract::curate_quality_choices(media)
+                .into_iter()
+                .chain(crate::youtube_extract::audio_only_choice(media))
+                .find(|choice| choice.choice_id == choice_id)
                 .ok_or_else(nothing_to_download)?;
             let canonical = media
                 .source
@@ -304,28 +403,27 @@ impl MediaSource for DubbedFixtureSource {
                 .as_deref()
                 .ok_or_else(|| refused("missing fixture manifest link"))?;
             let (manifest_url, manifest) = Self::fetch(canonical)?;
+            let mut assets = Vec::new();
+            if let Some(id) = quality.choice_id.strip_prefix("format:") {
+                let video = manifest
+                    .videos
+                    .iter()
+                    .find(|video| video.format_id == id)
+                    .ok_or_else(nothing_to_download)?;
+                assets.push(video_asset(&manifest_url, video)?);
+            }
+            let format_id = audio_format_id
+                .or_else(|| {
+                    crate::default_original_audio(&media.formats)
+                        .map(|format| format.format_id.as_str())
+                })
+                .ok_or_else(nothing_to_download)?;
             let track = manifest
                 .audio_tracks
                 .iter()
-                .find(|track| track.original)
+                .find(|track| track.original && track.format_id() == format_id)
                 .ok_or_else(nothing_to_download)?;
-            let file = track_file(&manifest_url, &track.file)?;
-            let mut assets = vec![DownloadPlanAsset {
-                stream_identity: Some(stream_identity(&track.track_id)),
-                asset_id: crate::ORIGINAL_AUDIO_ASSET_ID.into(),
-                kind: MediaKind::Audio,
-                url: file.url.into(),
-                relative_path: format!("items/fixture/audio.{}", file.container),
-                expected_bytes: Some(track.bytes),
-                expected_sha256: None,
-                mime_type: Some(file.mime_type.into()),
-                audio_label: Some(AudioTrackLabel {
-                    language: track.language.clone(),
-                    track_id: track.track_id.clone(),
-                    display_name: track.name.clone(),
-                    auto_generated: false,
-                }),
-            }];
+            assets.push(original_asset(&manifest_url, track)?);
             for extra in extra_audio_track_ids {
                 assets.push(self.plan_extra_audio_language(media, extra, "").await?);
             }
@@ -339,6 +437,28 @@ impl MediaSource for DubbedFixtureSource {
                 quality,
                 assets,
             })
+        })
+    }
+
+    fn plan_formats<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+    ) -> SourceFuture<'a, Vec<(String, DownloadPlanAsset)>> {
+        Box::pin(async move {
+            let canonical = media
+                .source
+                .canonical_url
+                .as_deref()
+                .ok_or_else(|| refused("missing fixture manifest link"))?;
+            let (manifest_url, manifest) = Self::fetch(canonical)?;
+            let mut planned = Vec::new();
+            for video in &manifest.videos {
+                planned.push((video.format_id.clone(), video_asset(&manifest_url, video)?));
+            }
+            for track in manifest.audio_tracks.iter().filter(|track| track.original) {
+                planned.push((track.format_id(), original_asset(&manifest_url, track)?));
+            }
+            Ok(planned)
         })
     }
 
