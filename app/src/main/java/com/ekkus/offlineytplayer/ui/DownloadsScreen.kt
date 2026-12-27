@@ -86,6 +86,19 @@ internal object DownloadScreenPolicy {
         val row = rows.firstOrNull { it.id == rowId } ?: return true
         return row.state.name != stateWhenShown
     }
+    /**
+     * The message that a stopped download was queued again, or that Android could not start it,
+     * holds until that download starts. Returns the state to remember it by, or null once it is
+     * out of date. The row reads as it did when stopped until the list is refreshed, so a stop
+     * after it was seen queued is a new one.
+     */
+    fun queuedMessageState(rowId: String, remembered: String?, rows: List<DownloadRowModel>): String? {
+        val row = rows.firstOrNull { it.id == rowId } ?: return null
+        if (row.state == DownloadUiState.Active) {
+            return row.state.name.takeIf { row.queued || row.waitingLabel != null }
+        }
+        return remembered.takeIf { it == row.state.name }
+    }
     /** The value of the "Showing" row that stands in for the filters at the largest text. */
     fun showingLabel(filter: String, count: Int) = "$filter, $count ${if (count == 1) "download" else "downloads"}"
     fun detail(row: DownloadRowModel) = listOf(
@@ -115,6 +128,8 @@ internal fun DownloadsScreen(
     var messageRowState by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the message is a row's details, which tapping that row again puts away.
     var messageIsDetails by rememberSaveable { mutableStateOf(false) }
+    // Whether the message holds until its download starts, whichever filter is on.
+    var messageUntilStarted by rememberSaveable { mutableStateOf(false) }
     val rows = (state as? DownloadsScreenState.Ready)?.rows.orEmpty()
     val latestRows by rememberUpdatedState(rows)
     val clearMessage = {
@@ -122,16 +137,23 @@ internal fun DownloadsScreen(
         messageRowId = null
         messageRowState = null
         messageIsDetails = false
+        messageUntilStarted = false
     }
     val showMessage = { text: String, rowId: String ->
         messageIsDetails = false
+        messageUntilStarted = false
         message = text
         messageRowId = rowId
         messageRowState = latestRows.firstOrNull { it.id == rowId }?.state?.name
     }
-    LaunchedEffect(state, filter, messageRowId, messageRowState) {
+    LaunchedEffect(state, filter, messageRowId, messageRowState, messageUntilStarted) {
         val readyRows = (state as? DownloadsScreenState.Ready)?.rows ?: return@LaunchedEffect
         val rowId = messageRowId ?: return@LaunchedEffect
+        if (messageUntilStarted) {
+            val current = DownloadScreenPolicy.queuedMessageState(rowId, messageRowState, readyRows)
+            if (current == null) clearMessage() else messageRowState = current
+            return@LaunchedEffect
+        }
         if (DownloadScreenPolicy.messageIsOutdated(rowId, messageRowState, readyRows) ||
             readyRows.any { it.id == rowId && !DownloadScreenPolicy.matchesFilter(it, filter) }
         ) {
@@ -153,7 +175,10 @@ internal fun DownloadsScreen(
                 gateway = controlGateway,
                 onClose = { said ->
                     choosingAgain = null
-                    said?.let { showMessage(it, jobId) }
+                    said?.let {
+                        showMessage(it, jobId)
+                        messageUntilStarted = true
+                    }
                 },
             )
             return

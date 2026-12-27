@@ -196,6 +196,38 @@ class ChooseAgainScreenInstrumentedTest {
     }
 
     @Test
+    fun theQueuedMessageStaysUntilTheDownloadStarts() {
+        messageStaysUntilTheDownloadStarts("Download queued again for")
+    }
+
+    @Test
+    fun theCouldNotStartWarningStaysUntilTheDownloadStarts() {
+        gateway.written = CoreGatewayResult(true, CoreGatewayError("scheduler_rejected", "refused", true))
+        messageStaysUntilTheDownloadStarts("but Android could not start it yet.")
+    }
+
+    /** Chosen under the Failed filter, which the download leaves as soon as it is queued. */
+    private fun messageStaysUntilTheDownloadStarts(text: String) {
+        var row by mutableStateOf(video)
+        compose.setContent { Screen(row) }
+        compose.onNodeWithText("Failed").performClick()
+        open()
+        pick("AAC, 48 kbps")
+        download.performClick()
+        waitFor(text)
+
+        val queued = video.copy(state = DownloadUiState.Active, queued = true, error = null, errorKind = null)
+        compose.runOnIdle { row = queued }
+        compose.waitForIdle()
+        compose.onNodeWithText("No downloads match the Failed filter").assertIsDisplayed()
+        compose.onNodeWithText(text, substring = true).assertIsDisplayed()
+
+        compose.runOnIdle { row = queued.copy(queued = false) }
+        compose.waitForIdle()
+        compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun cancelAndBackChangeNothing() {
         show()
         open()

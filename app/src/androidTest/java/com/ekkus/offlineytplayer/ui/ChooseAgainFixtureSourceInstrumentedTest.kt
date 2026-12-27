@@ -153,8 +153,8 @@ class ChooseAgainFixtureSourceInstrumentedTest : LibraryAudioLanguagesTestBase()
 
     /**
      * The job stays Failed until the choice is saved, so its leaving that state is awaited first.
-     * The "Download queued again" message is not: it is put away as soon as the list shows the new
-     * state, which can be before the test looks.
+     * The "Download queued again" message is not: it goes as soon as the download starts,
+     * which can be before the test looks; `ChooseAgainScreenInstrumentedTest` covers it.
      */
     private fun downloadAndAwaitCompletion() {
         download().assertIsEnabled().performClick()

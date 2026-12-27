@@ -2,6 +2,7 @@ package com.ekkus.offlineytplayer.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,6 +61,25 @@ class DownloadsOperationalScreenTest {
         assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, "Canceled", emptyList()))
         // A row that had already gone when the message was shown.
         assertTrue(DownloadScreenPolicy.messageIsOutdated(canceled.id, null, listOf(canceled)))
+    }
+
+    @Test
+    fun aQueuedAgainMessageHoldsUntilTheDownloadStarts() {
+        val stopped = row(DownloadUiState.Failed).copy(id = "job")
+        val queued = row(DownloadUiState.Active).copy(id = "job", queued = true)
+        fun state(remembered: String?, vararg rows: DownloadRowModel) =
+            DownloadScreenPolicy.queuedMessageState("job", remembered, rows.toList())
+
+        // The list has not been refreshed yet, then shows it queued.
+        assertEquals("Failed", state("Failed", stopped))
+        assertEquals("Active", state("Failed", queued))
+        assertEquals("Active", state("Active", queued))
+        assertEquals("Active", state("Failed", queued.copy(queued = false, waitingLabel = "Waiting for Wi-Fi")))
+        // It started, stopped again, finished, or left the list.
+        assertNull(state("Active", queued.copy(queued = false)))
+        assertNull(state("Active", stopped))
+        assertNull(state("Failed", row(DownloadUiState.Completed).copy(id = "job")))
+        assertNull(state("Active"))
     }
 
     @Test
