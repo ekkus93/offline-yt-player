@@ -81,6 +81,40 @@ class AudioLanguageChangesTest {
         assertTrue(changes.log.of("item").none { it.kind == AudioChangeKind.Remove && it.phase == AudioChangePhase.Done })
     }
 
+    /** The removals the page would offer now. */
+    private fun AudioLanguageChanges.offered(): List<String> = audioRemovalsReady(log.of("item")).map { it.trackId }
+
+    /**
+     * R1: French and Spanish replace German. The results are dismissed while Spanish is still
+     * downloading, French is lost, then Spanish finishes. German must not be offered.
+     */
+    @Test
+    fun aLostReplacementStillBlocksRemovalAfterTheResultsWereDismissed() = runBlocking {
+        val spanish = AudioTarget("es.1", "Spanish")
+        val changes = changes()
+        assertTrue(changes.add("item", listOf(french, spanish), listOf(german), gateway).await())
+        val oneSaved = listOf(
+            track("de.1", CoreAudioFileState.Present),
+            track("fr.1", CoreAudioFileState.Present),
+            track("es.1", download = CoreDownloadState.DOWNLOADING),
+        )
+        changes.log.reconcile("item", oneSaved)
+        assertEquals(emptyList<String>(), changes.offered())
+        changes.log.acknowledge("item")
+
+        val lost = listOf(
+            track("de.1", CoreAudioFileState.Present),
+            track("fr.1", CoreAudioFileState.Missing),
+            track("es.1", CoreAudioFileState.Present),
+        )
+        changes.log.reconcile("item", lost)
+
+        assertEquals("French is not on this phone", emptyList<String>(), changes.offered())
+        val reopened = changes()
+        reopened.log.reconcile("item", lost)
+        assertEquals("nor after a restart", emptyList<String>(), reopened.offered())
+    }
+
     @Test
     fun oneFailureInABatchKeepsTheOthersAndAskingAgainDoesNotRepeatWhatIsUnderWay() = runBlocking {
         val changes = changes()
