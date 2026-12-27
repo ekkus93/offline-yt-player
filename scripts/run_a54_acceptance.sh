@@ -97,6 +97,7 @@ required_methods() {
             theLaterTapWinsWhenTheEarlierDetailsArriveLast" ;;
         LibraryAudioLanguagesRealLibraryInstrumentedTest) echo "
             removingALanguageDeletesItFromThePageTheDatabaseAndTheDisk
+            offeredSizesAreThoseBesideTheStoredOriginalsContainer
             aLanguageDownloadedForALibraryVideoArrivesOnThePageAndPlays
             aDeletedLanguageFileIsShownAsMissingAndItsStaleRecordCanBeRemoved
             aFailedReplacementKeepsTheOldLanguageAndTheFailureOutlivesTheActivity

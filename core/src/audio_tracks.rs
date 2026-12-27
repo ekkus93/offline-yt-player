@@ -69,12 +69,36 @@ pub(crate) fn audio_track_stream<'a>(
         })
 }
 
+/// The size of the stream that carries `track_id` beside an original in each audio container:
+/// what planning fetches for it (`audio_track_stream`), which depends on that container. The
+/// containers are the two the app plays, and any other the source offers audio in.
+#[must_use]
+pub(crate) fn audio_track_sizes_by_container(
+    formats: &[MediaFormat],
+    track_id: &str,
+) -> Vec<(String, Option<u64>)> {
+    let containers: std::collections::BTreeSet<&str> = formats
+        .iter()
+        .filter(|format| format.role == StreamRole::AudioOnly && format.compatible_direct_play)
+        .map(|format| format.container.as_str())
+        .chain(["m4a", "webm"])
+        .collect();
+    containers
+        .into_iter()
+        .filter_map(|container| {
+            audio_track_stream(formats, track_id, Some(container))
+                .map(|stream| (container.to_owned(), stream.content_length))
+        })
+        .collect()
+}
+
 /// The audio languages a source offers, original first. Empty when the source has a single
 /// audio track, so the app shows no language choice for it.
 ///
 /// Each size is that of the stream a download fetches when the original keeps its default
-/// format. A user who picks an original format in another container gets the languages in
-/// that container where offered, and their sizes can then differ from these.
+/// format. An original in another container (a format picked by name, or the one a saved
+/// video already has) brings the languages in that container where offered:
+/// `audio_track_sizes_by_container` states those sizes.
 #[must_use]
 pub fn available_audio_tracks(media: &MediaInfo) -> Vec<AudioTrack> {
     let original = default_original_audio(&media.formats);

@@ -178,6 +178,9 @@ internal fun libraryAudioRows(
             more.map { NamedAudioTrack(it.trackId, it.language, it.displayName) },
         locale,
     )
+    // A language added now arrives beside the stored original, so its container picks the stream.
+    val originalContainer = details?.assets?.firstOrNull { it.assetId == "audio" }
+        ?.relativePath?.substringAfterLast('.', "")?.takeIf(String::isNotEmpty)
     val original = LibraryAudioRow(
         key = AudioTrackKey.Original,
         name = names.first(),
@@ -197,7 +200,8 @@ internal fun libraryAudioRows(
             )
         } +
         more.mapIndexed { index, it ->
-            LibraryAudioRow(AudioTrackKey.Extra(it.trackId), names[1 + extras.size + index], it.estimatedBytes, stored = false)
+            val bytes = sizeBesideOriginal(it.estimatedBytes, it.containerSizes, originalContainer)
+            LibraryAudioRow(AudioTrackKey.Extra(it.trackId), names[1 + extras.size + index], bytes, stored = false)
         }
 }
 
@@ -261,12 +265,12 @@ internal fun libraryAudioUnsavedNote(changes: List<AudioChange>, removing: List<
     return " ${unsaved.joinToString(", ")} ${if (unsaved.size == 1) "is" else "are"} not saved yet."
 }
 
-/** "2 languages, 78 MB of audio" for the checked rows; the size only when every one states it. */
+/** "2 languages, 78 MB of audio" for the checked rows; "size unknown" unless every one states it. */
 internal fun libraryAudioTotal(rows: List<LibraryAudioRow>, checked: Set<AudioTrackKey>): String {
     val chosen = rows.filter { it.original || it.key in checked }
     val count = if (chosen.size == 1) "1 language" else "${chosen.size} languages"
-    if (chosen.any { it.bytes == null }) return count
-    return "$count, ${DisplayFormat.bytes(chosen.sumOf { it.bytes ?: 0L })} of audio"
+    val total = sumSizes(chosen.map { it.bytes }) ?: return "$count, size unknown"
+    return "$count, ${DisplayFormat.bytes(total)} of audio"
 }
 
 /** Names what confirming will delete, or null when nothing is. */

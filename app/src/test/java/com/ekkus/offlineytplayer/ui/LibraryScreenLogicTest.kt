@@ -270,6 +270,47 @@ class LibraryScreenLogicTest {
         assertEquals("Original, always kept, 39.0 MB", libraryAudioDetail(known))
         assertEquals("Original, always kept, size unknown", libraryAudioDetail(unknown))
         assertEquals("1 language, 39.0 MB of audio", libraryAudioTotal(listOf(known), keys()))
-        assertEquals("1 language", libraryAudioTotal(listOf(unknown), keys()))
+        assertEquals("1 language, size unknown", libraryAudioTotal(listOf(unknown), keys()))
+    }
+
+    /** Offered sizes beside the source's default (webm) original and beside each container. */
+    private val twoContainers = listOf(
+        CoreSourceAudioTrack("fr", "fr", "French", false, 110_000_000, mapOf("m4a" to 90_000_000L, "webm" to 110_000_000L)),
+        CoreSourceAudioTrack("de", "de", "German", false, 70_000_000, mapOf("m4a" to 70_000_000L, "webm" to 70_000_000L)),
+        CoreSourceAudioTrack("es", "es", "Spanish", false, 60_000_000, mapOf("m4a" to null, "webm" to 60_000_000L)),
+    )
+
+    private fun originalFile(name: String) =
+        details(assets = listOf(CoreLibraryDetailAsset("audio", "audio", name, 39_000_000, null, false)))
+
+    @Test
+    fun anOfferedLanguageStatesTheSizeBesideTheStoredOriginalsContainer() {
+        fun offeredRows(details: CoreLibraryDetails?) =
+            libraryAudioRows(withExtras(), details, twoContainers).drop(1).associateBy { it.name }
+
+        val m4a = offeredRows(originalFile("items/i/audio.m4a"))
+        assertEquals(90_000_000L, m4a.getValue("French").bytes)
+        assertEquals(70_000_000L, m4a.getValue("German").bytes)
+        assertNull(m4a.getValue("Spanish").bytes)
+        assertEquals("Size unknown", libraryAudioDetail(m4a.getValue("Spanish")))
+
+        val webm = offeredRows(originalFile("items/i/audio.webm"))
+        assertEquals(110_000_000L, webm.getValue("French").bytes)
+        assertEquals(60_000_000L, webm.getValue("Spanish").bytes)
+
+        // Until the stored file is known, only a size no container changes is stated.
+        val unread = offeredRows(null)
+        assertNull(unread.getValue("French").bytes)
+        assertEquals(70_000_000L, unread.getValue("German").bytes)
+    }
+
+    @Test
+    fun theLibraryFooterAddsTheSizesTheRowsShowAndSaysWhenOneIsUnknown() {
+        val rows = libraryAudioRows(withExtras(), originalFile("items/i/audio.m4a"), twoContainers)
+
+        assertEquals("3 languages, 199 MB of audio", libraryAudioTotal(rows, keys("fr", "de")))
+        assertEquals("3 languages, size unknown", libraryAudioTotal(rows, keys("fr", "es")))
+        val huge = rows.map { it.copy(bytes = Long.MAX_VALUE) }
+        assertEquals("2 languages, size unknown", libraryAudioTotal(huge, keys("fr")))
     }
 }

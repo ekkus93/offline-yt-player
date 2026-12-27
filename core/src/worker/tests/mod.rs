@@ -101,3 +101,27 @@ fn unknown_length_plan(job_id: &str, url: String) -> DownloadWorkItem {
     item.plan.assets[0].expected_bytes = None;
     item
 }
+
+/// A total is stated only when every file states a size and the sum can be held.
+#[test]
+fn a_total_size_is_unknown_rather_than_wrapped() {
+    let sized = |bytes: Option<u64>| {
+        let mut asset = plan("job", "http://127.0.0.1/file".into(), 1)
+            .plan
+            .assets
+            .remove(0);
+        asset.expected_bytes = bytes;
+        asset
+    };
+    let total = |sizes: &[Option<u64>]| {
+        let assets: Vec<_> = sizes.iter().copied().map(sized).collect();
+        total_expected_bytes(&assets)
+    };
+    assert_eq!(total(&[Some(u64::MAX - 1), Some(1)]), Some(u64::MAX));
+    assert_eq!(total(&[Some(u64::MAX), Some(1)]), None);
+    assert_eq!(
+        total(&[Some(i64::MAX as u64), Some(1)]),
+        Some(i64::MAX as u64 + 1)
+    );
+    assert_eq!(total(&[Some(1), None]), None);
+}

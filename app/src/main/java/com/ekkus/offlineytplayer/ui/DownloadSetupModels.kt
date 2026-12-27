@@ -38,6 +38,7 @@ internal data class DownloadSetupState(
     val selectedExtraAudioTrackIds: List<String> = emptyList(),
     /** Sizes of the original audio's formats; a null value is a size the source does not state. */
     val audioEstimatedBytesByFormatId: Map<String, Long?> = emptyMap(),
+    val audioContainerByFormatId: Map<String, String> = emptyMap(),
     /** The format downloaded when [selectedAudioFormatId] is null. */
     val defaultAudioFormatId: String? = null,
     val subtitleLanguagesByLabel: Map<String, String> = emptyMap(),
@@ -138,6 +139,7 @@ internal fun downloadSetupFor(
         subtitleLanguagesByLabel = subtitleLanguagesByLabel,
         subtitleEstimatedBytesByTrackId = analysis.subtitleOptions.associate { it.trackId to it.estimatedBytes },
         audioEstimatedBytesByFormatId = analysis.audioOptions.associate { it.formatId to it.estimatedBytes },
+        audioContainerByFormatId = analysis.audioOptions.associate { it.formatId to it.container },
         defaultAudioFormatId = analysis.audioOptions.firstOrNull { it.isDefault }?.formatId,
         audioTracks = analysis.audioTracks.map { track ->
             SetupAudioTrack(
@@ -147,6 +149,7 @@ internal fun downloadSetupFor(
                 displayName = storedAudioLanguageName(track.language, track.displayName, Locale.getDefault()).orEmpty(),
                 isOriginal = track.isOriginal,
                 estimatedBytes = track.estimatedBytes,
+                containerSizes = track.containerSizes,
             )
         },
     ).withEstimatedSizeLabel()

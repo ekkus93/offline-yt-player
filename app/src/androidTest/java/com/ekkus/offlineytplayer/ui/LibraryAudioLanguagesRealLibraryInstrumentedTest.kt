@@ -130,6 +130,51 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
         }
     }
 
+    /**
+     * The source's default original is in another container than the stored one, so a language
+     * added now is fetched in the stored one's: the row and the footer state that stream's size,
+     * or that it is unknown, never the default's.
+     */
+    @Test
+    fun offeredSizesAreThoseBesideTheStoredOriginalsContainer() {
+        val item = "audio-languages-sizes"
+        offering = { url ->
+            offeringTracks(
+                url,
+                listOf(
+                    CoreSourceAudioTrack("en.1", "en", "English", true, null),
+                    CoreSourceAudioTrack(
+                        "de.1", "de", "German", false, 9_900_000L,
+                        mapOf("m4a" to OfferedGermanBytes, "webm" to 9_900_000L),
+                    ),
+                    CoreSourceAudioTrack(
+                        "es.1", "es", "Spanish", false, 5_500_000L,
+                        mapOf("m4a" to null, "webm" to 5_500_000L),
+                    ),
+                ),
+            )
+        }
+        seedDownload(item, item, listOf(video(item), original(item)))
+        val original = asset(OriginalFixture).size.toLong()
+
+        openApp().use {
+            awaitCompleted(item)
+            openAudioLanguages("English")
+            awaitRow("German")
+            row("German").assert(hasText(DisplayFormat.bytes(OfferedGermanBytes)))
+            scrollTo("Spanish")
+            row("Spanish").assert(hasText("Size unknown"))
+
+            scrollTo("German")
+            row("German").performClick()
+            compose.onNodeWithText("2 languages, ${DisplayFormat.bytes(original + OfferedGermanBytes)} of audio")
+                .assertIsDisplayed()
+            scrollTo("Spanish")
+            row("Spanish").performClick()
+            compose.onNodeWithText("3 languages, size unknown").assertIsDisplayed()
+        }
+    }
+
     @Test
     fun aLanguageDownloadedForALibraryVideoArrivesOnThePageAndPlays() {
         val item = "audio-languages-add"

@@ -45,6 +45,14 @@ pub struct FfiAudioChoice {
     pub is_default: bool,
 }
 
+/// The size of the stream fetched for a language beside an original audio file in `container`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAudioContainerSize {
+    pub container: String,
+    /// `None` where the source does not state it.
+    pub estimated_bytes: Option<u64>,
+}
+
 /// One audio language a source offers (ADR 0008). The original comes first.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiAudioTrack {
@@ -52,7 +60,12 @@ pub struct FfiAudioTrack {
     pub language: String,
     pub display_name: String,
     pub is_original: bool,
+    /// Size beside the default original audio.
     pub estimated_bytes: Option<u64>,
+    /// Size beside an original in each container; empty for the original itself, whose size
+    /// is that of its audio format.
+    #[uniffi(default = [])]
+    pub container_sizes: Vec<FfiAudioContainerSize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -390,6 +403,20 @@ impl From<&MediaInfo> for FfiMediaSummary {
             audio_tracks: crate::available_audio_tracks(value)
                 .into_iter()
                 .map(|track| FfiAudioTrack {
+                    container_sizes: if track.is_original {
+                        Vec::new()
+                    } else {
+                        crate::audio_tracks::audio_track_sizes_by_container(
+                            &value.formats,
+                            &track.track_id,
+                        )
+                        .into_iter()
+                        .map(|(container, estimated_bytes)| FfiAudioContainerSize {
+                            container,
+                            estimated_bytes,
+                        })
+                        .collect()
+                    },
                     track_id: track.track_id,
                     language: track.language,
                     display_name: track.display_name,
@@ -787,6 +814,7 @@ mod tests {
                     display_name: "Korean".into(),
                     is_original: true,
                     estimated_bytes: Some(4_000),
+                    container_sizes: Vec::new(),
                 },
                 FfiAudioTrack {
                     track_id: "fr.4".into(),
@@ -794,6 +822,13 @@ mod tests {
                     display_name: "French".into(),
                     is_original: false,
                     estimated_bytes: Some(4_000),
+                    // No webm stream exists, so an original in webm brings the m4a one.
+                    container_sizes: ["m4a", "webm"]
+                        .map(|container| FfiAudioContainerSize {
+                            container: container.into(),
+                            estimated_bytes: Some(4_000),
+                        })
+                        .to_vec(),
                 },
             ]
         );

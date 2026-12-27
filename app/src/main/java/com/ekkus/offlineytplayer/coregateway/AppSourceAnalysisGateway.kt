@@ -44,7 +44,13 @@ data class CoreSourceAudioTrack(
     val language: String,
     val displayName: String,
     val isOriginal: Boolean,
+    /** Download size beside the default original audio; null when the source does not state it. */
     val estimatedBytes: Long?,
+    /**
+     * Download size beside an original audio file in each container, by container name. The
+     * stream fetched depends on that container. Empty for the original.
+     */
+    val containerSizes: Map<String, Long?> = emptyMap(),
 )
 
 data class CoreSourceAnalysis(
@@ -258,6 +264,10 @@ internal fun mapSourceAudioTrack(option: Any): CoreSourceAudioTrack = CoreSource
     displayName = readSourceString(option, "displayName", "display_name"),
     isOriginal = readSourceRequired(option, "isOriginal", "is_original") as Boolean,
     estimatedBytes = readSourceNullable(option, "estimatedBytes", "estimated_bytes")?.let(::generatedSize),
+    containerSizes = readSourceList(option, "containerSizes", "container_sizes").associate { size ->
+        readSourceString(size, "container") to
+            readSourceNullable(size, "estimatedBytes", "estimated_bytes")?.let(::generatedSize)
+    },
 )
 
 /** A generated size; one too large for a signed Long must not fail the whole analysis. */

@@ -73,8 +73,7 @@ internal object AddPresentation {
     /** For example "2 languages, 78 MB of audio": the original and the chosen languages. */
     fun audioFooter(choice: AudioLanguageChoice): String {
         val count = if (choice.languageCount == 1) "1 language" else "${choice.languageCount} languages"
-        val sizes = choice.tracks.filter(choice::isChecked).map { plausibleDownloadBytes(it.estimatedBytes) }
-        val total = if (sizes.any { it == null }) null else sizes.sumOf { it ?: 0L }
+        val total = choice.checkedEstimatedBytes
         return if (total == null) "$count, size unavailable" else "$count, ${DisplayFormat.setupBytes(total)} of audio"
     }
 

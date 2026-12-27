@@ -25,6 +25,8 @@ mod expiry_tests;
 mod lifecycle_tests;
 mod parse;
 #[cfg(test)]
+mod size_tests;
+#[cfg(test)]
 mod tests;
 
 use parse::*;
@@ -469,6 +471,7 @@ fn plan_download_assets_from_fresh_media(
     let fresh = normalize_extracted_media(canonical, extracted)?;
     // A source with one audio track has no language to name.
     let several_audio_tracks = has_several_audio_tracks(&fresh);
+    let mut choice = choice;
     let mut assets = Vec::new();
     // The video's own file, unless the choice is audio alone.
     let video = if choice.audio_only {
@@ -531,6 +534,10 @@ fn plan_download_assets_from_fresh_media(
             &media.source.media_id,
         )?;
         original.audio_label = audio_label(audio).filter(|_| several_audio_tracks);
+        // "Audio only" is this file, which may be a format other than the default.
+        if choice.audio_only {
+            choice.estimated_bytes = original.expected_bytes;
+        }
         assets.push(original);
         let mut planned_tracks: Vec<&str> = Vec::new();
         for requested in extra_audio_track_ids {

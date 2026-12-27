@@ -1,5 +1,7 @@
 package com.ekkus.offlineytplayer.coregateway
 
+import com.ekkus.offlineytplayer.core.FfiAudioContainerSize
+import com.ekkus.offlineytplayer.core.FfiAudioTrack
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -116,7 +118,31 @@ class AppSourceAnalysisGatewayMappingTest {
         val displayName: String,
         val isOriginal: Boolean,
         val estimatedBytes: ULong?,
+        val containerSizes: List<Any> = emptyList(),
     )
+
+    /** The generated records themselves, so a renamed field cannot pass unnoticed. */
+    @Test
+    fun aTrackKeepsItsSizeBesideEachContainer() {
+        val track = mapSourceAudioTrack(
+            FfiAudioTrack(
+                trackId = "fr.4",
+                language = "fr",
+                displayName = "French",
+                isOriginal = false,
+                estimatedBytes = 110uL,
+                containerSizes = listOf(
+                    FfiAudioContainerSize("m4a", 90uL),
+                    FfiAudioContainerSize("webm", 110uL),
+                    FfiAudioContainerSize("unstated", null),
+                    FfiAudioContainerSize("absurd", ULong.MAX_VALUE),
+                ),
+            ),
+        )
+
+        assertEquals(110L, track.estimatedBytes)
+        assertEquals(mapOf("m4a" to 90L, "webm" to 110L, "unstated" to null, "absurd" to null), track.containerSizes)
+    }
 
     @Test
     fun audioTracksKeepIdentityOriginalFlagAndSize() {

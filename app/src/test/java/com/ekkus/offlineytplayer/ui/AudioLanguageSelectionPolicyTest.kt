@@ -105,6 +105,114 @@ class AudioLanguagePolicyTest {
         assertEquals(1_148L, setup.withAudioFormat("low").estimatedBytesWithExtraAudio())
     }
 
+    private fun containerFormat(id: String, container: String, bytes: Long?, isDefault: Boolean = false) =
+        CoreSourceAudioChoice(id, id, container, 128_000, estimatedBytes = bytes, isDefault = isDefault)
+
+    /** A webm original by default, an m4a one to pick, and French in both containers. */
+    private fun twoContainerSetup(frenchM4a: Long? = 2_000_000) = downloadSetupFor(
+        CoreSourceAnalysis(
+            sourceUrl = "https://youtu.be/abc",
+            title = "Harbor Sunrise",
+            durationMs = null,
+            thumbnailUrl = null,
+            qualityLabel = "1080p",
+            estimatedBytes = null,
+            qualityOptions = listOf(
+                CoreSourceQualityChoice("1080p", 10_000_000, choiceId = "q1080", separateAudio = true),
+                CoreSourceQualityChoice("360p", 4_000_000, choiceId = "q360"),
+                CoreSourceQualityChoice("Audio only", 7_000_000, choiceId = "audio-only", audioOnly = true),
+            ),
+            audioOptions = listOf(
+                containerFormat("251", "webm", 7_000_000, isDefault = true),
+                containerFormat("140", "m4a", 5_000_000),
+            ),
+            audioTracks = listOf(
+                korean.copy(estimatedBytes = 7_000_000),
+                french.copy(
+                    estimatedBytes = 3_000_000,
+                    containerSizes = mapOf("m4a" to frenchM4a, "webm" to 3_000_000L),
+                ),
+            ),
+        ),
+        defaultQuality = DefaultQualitySetting.BestCompatible,
+        subtitleDefault = "None",
+    ).withExtraAudioTracks(listOf("fr.4"))
+
+    /** Quality row, footer, total and language rows of one setup. */
+    private fun figures(setup: DownloadSetupState): List<String> = setup.audioLanguageChoice().let { choice ->
+        listOf(
+            AddPresentation.sizeLine(setup.estimatedSizeLabel, wifiOnly = false),
+            AddPresentation.approximateSize(setupWithQuality(setup, setup.qualityLabel).estimatedSizeLabel),
+            AddPresentation.audioFooter(choice),
+        ) + choice.tracks.map { AddPresentation.audioTrackDetail(it).substringAfterLast(", ") }
+    }
+
+    @Test
+    fun anOriginalInAnotherContainerChangesEveryFigureToTheStreamsFetched() {
+        val setup = twoContainerSetup()
+
+        assertEquals(20_000_000L, setup.estimatedTotalBytes())
+        assertEquals(
+            listOf("About 20.0 MB, on any network", "About 20.0 MB", "2 languages, 10.0 MB of audio", "7.0 MB", "3.0 MB"),
+            figures(setup),
+        )
+
+        val alternate = setup.withAudioFormat("140")
+        assertEquals(17_000_000L, alternate.estimatedTotalBytes())
+        assertEquals(
+            listOf("About 17.0 MB, on any network", "About 17.0 MB", "2 languages, 7.0 MB of audio", "5.0 MB", "2.0 MB"),
+            figures(alternate),
+        )
+        assertEquals(figures(setup), figures(alternate.withAudioFormat(null)))
+    }
+
+    @Test
+    fun changingTheQualityChangesRowFooterAndTotalTogether() {
+        val alternate = twoContainerSetup().withAudioFormat("140")
+
+        // The video holds its audio: no language can be added.
+        val combined = setupWithQuality(alternate, "360p")
+        assertEquals("4.0 MB", combined.estimatedSizeLabel)
+        assertTrue(combined.audioLanguageChoice().selectedTrackIds.isEmpty())
+
+        // "Audio only" is the picked original itself, not the quality's default stream.
+        val audioOnly = setupWithQuality(alternate, "Audio only")
+        assertEquals(7_000_000L, audioOnly.estimatedTotalBytes())
+        assertEquals("2 languages, 7.0 MB of audio", AddPresentation.audioFooter(audioOnly.audioLanguageChoice()))
+        assertEquals(10_000_000L, setupWithQuality(audioOnly.withAudioFormat(null), "Audio only").estimatedTotalBytes())
+
+        assertEquals(17_000_000L, setupWithQuality(audioOnly, "1080p").estimatedTotalBytes())
+    }
+
+    @Test
+    fun anUnstatedSizeInTheAlternateContainerIsNotReplacedByTheDefaultsSize() {
+        val setup = twoContainerSetup(frenchM4a = null)
+        assertEquals("20.0 MB", setup.estimatedSizeLabel)
+
+        val alternate = setup.withAudioFormat("140")
+        assertNull(alternate.estimatedTotalBytes())
+        assertEquals(
+            listOf(
+                "Size unavailable, on any network",
+                "Size unavailable",
+                "2 languages, size unavailable",
+                "5.0 MB",
+                "Size unavailable",
+            ),
+            figures(alternate),
+        )
+    }
+
+    @Test
+    fun aSumTooLargeToHoldIsUnknownRatherThanTheLargestNumber() {
+        assertEquals(Long.MAX_VALUE, sumSizes(listOf(Long.MAX_VALUE - 1, 1L)))
+        assertNull(sumSizes(listOf(Long.MAX_VALUE, 1L)))
+        assertNull(sumSizes(listOf(Long.MAX_VALUE, Long.MAX_VALUE)))
+        assertNull(sumSizes(listOf(1L, null)))
+        assertNull(sumSizes(listOf(1L, -1L)))
+        assertEquals(0L, sumSizes(emptyList()))
+    }
+
     @Test
     fun anUnstatedAudioSizeMakesTheSeparateAudioTotalUnknown() {
         val setup = setupWithFormats(format("low", 100), format("high", null, isDefault = true))
