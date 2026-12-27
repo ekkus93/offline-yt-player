@@ -2,7 +2,7 @@
 
 **2026-12-26:** for the UI, `docs/UI_UX_SPEC_2026-12-23.md` is the reference, accepted by the owner; where this document and it disagree, it wins. Its decisions stay in force.
 
-Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback), and on 2026-12-24 for large text (below)
+Status: accepted for v1; amended by [ADR 0006](0006-landscape-fullscreen-playback.md) (landscape fullscreen playback), and on 2026-12-24 for large text and on 2026-12-27 for removal reviews (both below)
 
 ## Decision
 
@@ -24,6 +24,10 @@ At the default text size every control fits without scrolling, as decided above.
 - **At 1.3x text on the smallest supported screen (320 by 640 dp)**, the Settings list and the Settings pages Downloads, Storage and About may scroll their body in the same way. Their fixed actions stay fixed: Storage's two cleanup buttons and About's Diagnostics row. The owner approved this on 2026-12-24, in place of tightening those pages.
 - No other screen may need scrolling to reach a control at 1.3x or below.
 - Scrolling is vertical only, and a primary action is never inside the scrolling body.
+
+## Removal reviews (amendment, 2026-12-27)
+
+Approved by the owner. When a removal of audio languages or subtitles is being confirmed, the review of what goes and what stays may scroll at any text size, because the list has no fixed length and must not be cut off. The question, Cancel and Confirm stay fixed outside the scrolling list. Scrolling is vertical only.
 
 `SettingsLargeTextReachInstrumentedTest` checks that every last control on those pages can be reached and used at 1.3x on a 320 by 640 dp screen.
 
