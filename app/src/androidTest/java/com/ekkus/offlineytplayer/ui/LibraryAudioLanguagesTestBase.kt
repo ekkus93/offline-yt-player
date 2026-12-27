@@ -310,6 +310,10 @@ abstract class LibraryAudioLanguagesTestBase {
         @Volatile
         var holdGerman: CountDownLatch? = null
 
+        /** Asked as each file is requested; a status line it returns is the answer, with no body. */
+        @Volatile
+        var refusal: (String) -> String? = { null }
+
         init {
             thread(isDaemon = true) {
                 while (!socket.isClosed) {
@@ -323,8 +327,13 @@ abstract class LibraryAudioLanguagesTestBase {
                             requests += file
                             if (offline) return@use
                             if (file == GermanFixture) holdGerman?.await(60, TimeUnit.SECONDS)
-                            val found = if (file == ManifestFile) manifest else asset(file)
-                            val status = if (found == null) "500 Internal Server Error" else "200 OK"
+                            val refused = refusal(file)
+                            val found = when {
+                                refused != null -> null
+                                file == ManifestFile -> manifest
+                                else -> asset(file)
+                            }
+                            val status = refused ?: if (found == null) "500 Internal Server Error" else "200 OK"
                             val body = found ?: ByteArray(0)
                             it.getOutputStream().apply {
                                 write(

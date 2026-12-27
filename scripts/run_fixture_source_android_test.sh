@@ -28,6 +28,7 @@ for name in \
     LibraryAddAudioLanguageFixtureSourceInstrumentedTest \
     LibraryAudioReplacementFlowFixtureSourceInstrumentedTest \
     LibraryAddSubtitlesFixtureSourceInstrumentedTest \
+    ChooseAgainFixtureSourceInstrumentedTest \
     AddRefusedLinkFixtureSourceInstrumentedTest
 do
     test_class=$ui.$name
@@ -42,6 +43,9 @@ do
         LibraryAddSubtitlesFixtureSourceInstrumentedTest) methods="
             addingSubtitlesFromThePageDownloadsThemAndThePlayerShowsThem
             deletedSubtitlesAreRepairedFromThePage" ;;
+        ChooseAgainFixtureSourceInstrumentedTest) methods="
+            theStoppedDownloadFinishesWithTheChosenAudioAndTheSavedVideo
+            cancelChangesNothingAndAnUnreachableSourceCanBeTriedAgain" ;;
         AddRefusedLinkFixtureSourceInstrumentedTest) methods="
             anUnavailableVideoSaysItIsUnavailable
             anOfflineLiveStreamSaysTheSame

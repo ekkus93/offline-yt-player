@@ -22,6 +22,7 @@ CLASSES = {
     "LibraryAddAudioLanguageFixtureSourceInstrumentedTest": 4,
     "LibraryAudioReplacementFlowFixtureSourceInstrumentedTest": 1,
     "LibraryAddSubtitlesFixtureSourceInstrumentedTest": 2,
+    "ChooseAgainFixtureSourceInstrumentedTest": 2,
     "AddRefusedLinkFixtureSourceInstrumentedTest": 3,
 }
 GUARD_TASK = "verifyReleaseRustLibrariesHaveNoFixtureSources"
