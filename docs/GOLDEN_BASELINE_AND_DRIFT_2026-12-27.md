@@ -208,6 +208,33 @@ The owner viewed all 24 current images on one review page, each labeled with its
 
 The same page showed close-ups of the Downloads badge (320 by 640 dp, three text scales, both themes, 1, 9 and 12 failures). The owner accepted the badge as it is, including "9+" touching the top of the download arrow at 2.0x text with Downloads open.
 
+### Second rendering accepted, 2026-12-27
+
+Run 52179921198 at `1a287ef` failed 16 of the 24 cases. Its PNGs, rebuilt from the job log, differ from the approved images in 68 pixels in total, each by 1 of 255 in a color channel. The same app code matched all 24 pins on a local Android 10 emulator.
+
+The owner saw each approved image beside the CI image with every changed pixel marked, and approved the 16 CI images on 2026-12-27. They are pinned as a second accepted digest; any other raster still fails.
+
+| Case | Pixels changed | Second digest | Also drawn by run 51782949885 |
+|---|---|---|---|
+| `add_audio_languages_long` | 15 | `abd3694097a1e78e4769b7bf220a2b3c345ca8db41a56339987c8c5987a9b1c6` | no |
+| `add_audio_languages_short` | 8 | `9641240056da1881da241dad5fb262d6decb79d266e2dc31556af5ea4a265e3f` | no |
+| `add_audio_summary` | 5 | `55c58cbb3b27280eb79f9b35869b60e5dc4305a23d5680449a09e08f21f32520` | no |
+| `add_invalid` | 3 | `5d298a0e9a7cf8c2c555b67c69c02cf96c00cb71d80637c406a5629fbb73eae2` | yes |
+| `add_resolved` | 4 | `73dddaebcc3998dfd128a203fce4fd57d94f622df2f7fa99253f6d129ed91c86` | no |
+| `add_resolved_dark` | 9 | `10fafbe810fe4c303619452fe857a6f3fc7a2307ec79fb0ed5b6838a61e38063` | no |
+| `downloads_active` | 1 | `35fe67e4115fb0aa3f7347730ebcffbe13caed7303f6c753247b38e274c5697d` | yes |
+| `downloads_active_dark` | 1 | `9f47ad5cac8634c5c1dc4f52d9f1414ac9922a9edc66d070ebf57e7b581990f7` | yes |
+| `download_setup` | 6 | `bb5d30cc6a16b11590a1584dea549508a1aa8f3a862ea2ac2fb1da16de8f177d` | no |
+| `downloads_failure` | 1 | `b06bb6fc00bb0ceaee5a3447c02fa791056fce587dac49f60f2adc102bd9d81b` | no |
+| `downloads_failure_dark` | 3 | `dd8f684fa2a7a67995faa4e45a694e5bdee59a84f47bf67019c42afa1bd9cd73` | no |
+| `large_font_settings` | 1 | `d417704f3024082fe178b853f70623aed0dfd23d614b90aa09c0cc9c81d4c649` | yes |
+| `library_populated_dark` | 2 | `cfdf1dbaaa46499cffe6a52251abda58992afe2e7b4971804196015ce614cb5c` | yes |
+| `player` | 5 | `8188e84e722a09bf5373b56a73b9849514d38e1c008db1d7b56441072db5e49c` | yes |
+| `player_audio_languages` | 3 | `de030a5977063edc79cb1a0081e9a94de6737ddbcf836252439dfe86bde52d0e` | no |
+| `settings_hub_dark` | 1 | `bec2cebd2d85e2cbdbbfe4d13f8b543577998ef2818aaf6b568c5319bc327ae9` | yes |
+
+Seven digests recurring in two runs suggests a second, stable rendering on some of GitHub's machines. The logs do not name the host CPU, so the cause is not proven. If a third rendering appears, consider a comparison that allows a 1-step channel difference instead of a third digest.
+
 ## Pin history before `ea4f824`
 
 Before the 2026-12-24 redesign several cases pinned more than one digest ("runner variants"), and pins were replaced many times. Owner approval for those pins has not been recovered here (NEXT-14). `git show <commit>` gives the digests. Listed in history order.
