@@ -36,9 +36,6 @@ internal enum class AudioChangePhase {
     NotScheduled,
     Failed,
     Done,
-
-    /** A removal that was asked for beside an addition; it waits for its own confirmation. */
-    Offered,
 }
 
 /** The outcome of one change to one track of one video. */
@@ -49,13 +46,24 @@ internal data class AudioChange(
     val kind: AudioChangeKind,
     val phase: AudioChangePhase,
     val reason: String? = null,
-    /** For an offered removal: the tracks that were to replace this one. */
-    val waitsFor: List<String> = emptyList(),
     /** Its download has been seen, so one that disappears afterwards is noticed. */
     val jobSeen: Boolean = false,
 ) {
     val underway: Boolean get() = phase == AudioChangePhase.Starting || phase == AudioChangePhase.Queued
 }
+
+/**
+ * A stored language the viewer asked to replace. It is not a message: dismissing the results
+ * keeps it. Its removal is offered only while every [required] language is playable.
+ */
+internal data class AudioReplacement(
+    val itemId: String,
+    val old: AudioTarget,
+    /** Empty when what was to replace [old] is not known: the viewer has to choose again. */
+    val required: List<AudioTarget>,
+    /** Whether the removal was ready when its message was dismissed; null while it shows. */
+    val dismissedReady: Boolean? = null,
+)
 
 internal interface AudioChangeStorage {
     fun read(): String?
@@ -64,27 +72,67 @@ internal interface AudioChangeStorage {
 }
 
 internal class AudioChangeLog(private val storage: AudioChangeStorage) {
-    private val state = MutableStateFlow(decode(storage.read()).map(::recovered))
-    val changes: StateFlow<List<AudioChange>> = state
+    private val state: MutableStateFlow<List<AudioChange>>
+    private val kept: MutableStateFlow<List<AudioReplacement>>
+
+    init {
+        val (changes, replacements) = decode(storage.read())
+        state = MutableStateFlow(changes.map(::recovered))
+        kept = MutableStateFlow(replacements)
+    }
+
+    val changes: StateFlow<List<AudioChange>> get() = state
+    val replacements: StateFlow<List<AudioReplacement>> get() = kept
 
     fun of(itemId: String): List<AudioChange> = state.value.filter { it.itemId == itemId }
 
     fun find(itemId: String, trackId: String): AudioChange? =
         state.value.firstOrNull { it.itemId == itemId && it.trackId == trackId }
 
+    fun replacementsOf(itemId: String): List<AudioReplacement> = kept.value.filter { it.itemId == itemId }
+
+    fun replacement(itemId: String, oldTrackId: String): AudioReplacement? =
+        kept.value.firstOrNull { it.itemId == itemId && it.old.trackId == oldTrackId }
+
     /** A newer change of the same track supersedes the older one. */
     @Synchronized
     fun put(change: AudioChange) =
         set(state.value.filterNot { it.itemId == change.itemId && it.trackId == change.trackId } + change)
 
+    /** A newer request to replace a language supersedes the older one and what was said of it. */
     @Synchronized
-    fun forget(itemId: String) = set(state.value.filterNot { it.itemId == itemId })
+    fun replace(replacement: AudioReplacement) {
+        val itemId = replacement.itemId
+        val trackId = replacement.old.trackId
+        set(
+            state.value.filterNot { it.itemId == itemId && it.trackId == trackId },
+            kept.value.filterNot { it.itemId == itemId && it.old.trackId == trackId } + replacement,
+        )
+    }
 
-    /** The viewer has read the results. What is still under way stays, and so does its removal. */
     @Synchronized
-    fun acknowledge(itemId: String) {
-        val kept = audioResultsKept(of(itemId))
-        set(state.value.filter { it.itemId != itemId || it in kept })
+    fun dropReplacement(itemId: String, oldTrackId: String) =
+        set(replacements = kept.value.filterNot { it.itemId == itemId && it.old.trackId == oldTrackId })
+
+    @Synchronized
+    fun forget(itemId: String) =
+        set(state.value.filterNot { it.itemId == itemId }, kept.value.filterNot { it.itemId == itemId })
+
+    /** The viewer has read the results. What is still under way stays, and every replacement. */
+    @Synchronized
+    fun acknowledge(itemId: String, inventory: List<CoreAudioInventoryTrack>? = null) {
+        val mine = of(itemId)
+        val underway = audioResultsKept(mine)
+        set(
+            state.value.filter { it.itemId != itemId || it in underway },
+            kept.value.map {
+                if (it.itemId != itemId || audioReplacementComing(it, mine, inventory)) {
+                    it
+                } else {
+                    it.copy(dismissedReady = audioReplacementReady(it, inventory))
+                }
+            },
+        )
     }
 
     /** Brings the outcomes of one video up to date with what is stored and being downloaded. */
@@ -98,16 +146,26 @@ internal class AudioChangeLog(private val storage: AudioChangeStorage) {
                     reconciled(change, inventory.firstOrNull { it.trackId == change.trackId })
                 }
             },
+            kept.value.mapNotNull { replacement ->
+                when {
+                    replacement.itemId != itemId -> replacement
+                    // The old language is gone: there is nothing left to replace.
+                    inventory.none { it.trackId == replacement.old.trackId } -> null
+                    // What was dismissed has changed, so it is worth saying again.
+                    replacement.dismissedReady != audioReplacementReady(replacement, inventory) ->
+                        replacement.copy(dismissedReady = null)
+                    else -> replacement
+                }
+            },
         )
     }
 
     private fun reconciled(change: AudioChange, track: CoreAudioInventoryTrack?): AudioChange? {
         if (change.kind == AudioChangeKind.Remove) {
-            return when {
-                change.phase == AudioChangePhase.Offered -> change.takeIf { track != null }
-                change.phase == AudioChangePhase.Failed && track == null ->
-                    change.copy(phase = AudioChangePhase.Done, reason = null)
-                else -> change
+            return if (change.phase == AudioChangePhase.Failed && track == null) {
+                change.copy(phase = AudioChangePhase.Done, reason = null)
+            } else {
+                change
             }
         }
         val present = track?.fileState == CoreAudioFileState.Present
@@ -140,10 +198,11 @@ internal class AudioChangeLog(private val storage: AudioChangeStorage) {
         }
     }
 
-    private fun set(next: List<AudioChange>) {
-        if (next == state.value) return
+    private fun set(next: List<AudioChange> = state.value, replacements: List<AudioReplacement> = kept.value) {
+        if (next == state.value && replacements == kept.value) return
         state.value = next
-        storage.write(encode(next))
+        kept.value = replacements
+        storage.write(encode(next, replacements))
     }
 
     /**
@@ -158,34 +217,98 @@ internal class AudioChangeLog(private val storage: AudioChangeStorage) {
     }
 
     private companion object {
-        fun encode(changes: List<AudioChange>): String = changes.joinToString("\n") { change ->
-            listOf(
-                change.itemId,
-                change.trackId,
-                change.name,
-                change.kind.name,
-                change.phase.name,
-                change.reason.orEmpty(),
-                change.waitsFor.joinToString(",") { URLEncoder.encode(it, "UTF-8") },
-                change.jobSeen.toString(),
-            ).joinToString("\t") { URLEncoder.encode(it, "UTF-8") }
+        // Raw in a line's first field, where an encoded item id can never contain "!".
+        const val ReplacementMark = "!replacement"
+
+        // How a removal waiting for a replacement was stored before it had a line of its own.
+        const val LegacyOffered = "Offered"
+
+        fun encode(changes: List<AudioChange>, replacements: List<AudioReplacement>): String =
+            (changes.map(::encodeChange) + replacements.map(::encodeReplacement)).joinToString("\n")
+
+        fun encodeChange(change: AudioChange): String = fields(
+            change.itemId,
+            change.trackId,
+            change.name,
+            change.kind.name,
+            change.phase.name,
+            change.reason.orEmpty(),
+            "",
+            change.jobSeen.toString(),
+        )
+
+        fun encodeReplacement(replacement: AudioReplacement): String = ReplacementMark + "\t" + fields(
+            replacement.itemId,
+            replacement.old.trackId,
+            replacement.old.name,
+            joined(replacement.required.map { it.trackId }),
+            joined(replacement.required.map { it.name }),
+            replacement.dismissedReady?.toString().orEmpty(),
+        )
+
+        fun fields(vararg values: String): String = values.joinToString("\t") { URLEncoder.encode(it, "UTF-8") }
+
+        fun joined(values: List<String>): String = values.joinToString(",") { URLEncoder.encode(it, "UTF-8") }
+
+        // A name may be empty, so empty parts count.
+        fun split(value: String): List<String> =
+            if (value.isEmpty()) emptyList() else value.split(',').map { URLDecoder.decode(it, "UTF-8") }
+
+        /** An unreadable line is dropped: nothing is then offered for removal on its account. */
+        fun decode(stored: String?): Pair<List<AudioChange>, List<AudioReplacement>> {
+            val changes = mutableListOf<AudioChange>()
+            val replacements = mutableListOf<AudioReplacement>()
+            val legacy = mutableListOf<List<String>>()
+            stored.orEmpty().lines().forEach { line ->
+                runCatching {
+                    val raw = line.split('\t')
+                    val marked = raw.first() == ReplacementMark
+                    val fields = raw.drop(if (marked) 1 else 0).map { URLDecoder.decode(it, "UTF-8") }
+                    when {
+                        marked -> replacements += decodeReplacement(fields)
+                        fields[4] == LegacyOffered -> legacy += fields
+                        else -> changes += AudioChange(
+                            itemId = fields[0],
+                            trackId = fields[1],
+                            name = fields[2],
+                            kind = AudioChangeKind.valueOf(fields[3]),
+                            phase = AudioChangePhase.valueOf(fields[4]),
+                            reason = fields[5].takeIf { it.isNotEmpty() },
+                            jobSeen = fields[7].toBoolean(),
+                        )
+                    }
+                }
+            }
+            // The old entry named its replacements by id only; with none, it is incomplete.
+            legacy.forEach { fields ->
+                runCatching {
+                    val required = fields[6].split(',').filter { it.isNotEmpty() }
+                        .map { URLDecoder.decode(it, "UTF-8") }
+                        .map { id ->
+                            val name = changes.firstOrNull { it.itemId == fields[0] && it.trackId == id }?.name
+                            AudioTarget(id, name.orEmpty())
+                        }
+                    replacements += AudioReplacement(fields[0], AudioTarget(fields[1], fields[2]), required)
+                }
+            }
+            return changes to replacements
         }
 
-        /** An unreadable line is dropped: the inventory and Downloads still show the truth. */
-        fun decode(stored: String?): List<AudioChange> = stored.orEmpty().lines().mapNotNull { line ->
-            runCatching {
-                val fields = line.split('\t').map { URLDecoder.decode(it, "UTF-8") }
-                AudioChange(
-                    itemId = fields[0],
-                    trackId = fields[1],
-                    name = fields[2],
-                    kind = AudioChangeKind.valueOf(fields[3]),
-                    phase = AudioChangePhase.valueOf(fields[4]),
-                    reason = fields[5].takeIf { it.isNotEmpty() },
-                    waitsFor = fields[6].split(',').filter { it.isNotEmpty() }.map { URLDecoder.decode(it, "UTF-8") },
-                    jobSeen = fields[7].toBoolean(),
-                )
-            }.getOrNull()
+        fun decodeReplacement(fields: List<String>): AudioReplacement {
+            val ids = split(fields[3])
+            val names = split(fields[4])
+            // Lists that do not match cannot be trusted to be whole.
+            val required = if (ids.size != names.size || ids.any(String::isEmpty)) {
+                emptyList()
+            } else {
+                ids.zip(names, ::AudioTarget)
+            }
+            return AudioReplacement(
+                fields[0],
+                AudioTarget(fields[1], fields[2]),
+                required,
+                fields[5].toBooleanStrictOrNull(),
+            )
         }
     }
 }
@@ -205,7 +328,7 @@ internal class AudioLanguageChanges(
 ) {
     /**
      * Downloads [additions]. [replaced] stay on this phone: they are only offered for removal,
-     * once the additions are saved. A track already under way is not asked for again.
+     * once every addition is playable. A track already under way is not asked for again.
      */
     fun add(
         itemId: String,
@@ -215,13 +338,13 @@ internal class AudioLanguageChanges(
     ): Deferred<Boolean> {
         val fresh = additions.filterNot { log.find(itemId, it.trackId)?.underway == true }
         fresh.forEach { log.put(starting(itemId, it, AudioChangeKind.Add)) }
-        replaced.forEach {
-            log.put(
-                AudioChange(
-                    itemId, it.trackId, it.name, AudioChangeKind.Remove, AudioChangePhase.Offered,
-                    waitsFor = additions.map(AudioTarget::trackId),
-                ),
-            )
+        replaced.forEach { old ->
+            // What an earlier request is still fetching for this language is waited for too.
+            val earlier = log.replacement(itemId, old.trackId)?.required.orEmpty().filter {
+                val change = log.find(itemId, it.trackId)
+                change?.underway == true || change?.phase == AudioChangePhase.NotScheduled
+            }
+            log.replace(AudioReplacement(itemId, old, (additions + earlier).distinctBy { it.trackId }))
         }
         return fetch(itemId, fresh, AudioChangeKind.Add) { trackId -> downloads?.addAudioLanguage(itemId, trackId) }
     }
@@ -249,29 +372,67 @@ internal class AudioLanguageChanges(
         }
     }
 
-    /** Only ever called for a removal the viewer has confirmed. */
+    /** Only ever called for a removal the viewer has confirmed, which depends on nothing else. */
     fun remove(
         itemId: String,
         targets: List<AudioTarget>,
         libraryRoot: String?,
         mutations: () -> AppLibraryMutationGateway?,
+    ): Deferred<Boolean> = delete(itemId, targets, libraryRoot, mutations) { gateway, root, target ->
+        val result = gateway.removeAudioLanguage(root, itemId, target.trackId, confirmed = true)
+        Removal(result.error == null && result.value == true, result.error?.let(::reasonOf))
+    }
+
+    /**
+     * The confirmed removal of a replaced language. The core checks the whole of
+     * [replacement]'s requirement again as it deletes, and deletes nothing unless it holds.
+     */
+    fun removeReplaced(
+        replacement: AudioReplacement,
+        libraryRoot: String?,
+        mutations: () -> AppLibraryMutationGateway?,
+    ): Deferred<Boolean> =
+        delete(replacement.itemId, listOf(replacement.old), libraryRoot, mutations) { gateway, root, target ->
+            val result = gateway.removeReplacedAudioLanguage(
+                root,
+                replacement.itemId,
+                target.trackId,
+                replacement.required.map { it.trackId },
+                confirmed = true,
+            )
+            val unready = result.value?.unreadyTrackIds.orEmpty()
+            val reason = if (unready.isEmpty()) {
+                result.error?.let(::reasonOf)
+            } else {
+                val names = replacement.required.filter { it.trackId in unready }
+                    .joinToString(", ") { it.name.ifBlank { UnnamedReplacement } }
+                "$names ${if (unready.size == 1) "needs" else "need"} attention"
+            }
+            Removal(result.error == null && result.value?.removed == true, reason)
+        }
+
+    private class Removal(val removed: Boolean, val reason: String?)
+
+    private fun delete(
+        itemId: String,
+        targets: List<AudioTarget>,
+        libraryRoot: String?,
+        mutations: () -> AppLibraryMutationGateway?,
+        call: (AppLibraryMutationGateway, String, AudioTarget) -> Removal,
     ): Deferred<Boolean> {
         targets.forEach { log.put(starting(itemId, it, AudioChangeKind.Remove)) }
         return scope.async {
             targets.map { target ->
                 val result = attempt {
                     val gateway = mutations()
-                    if (gateway == null || libraryRoot == null) {
-                        null
-                    } else {
-                        gateway.removeAudioLanguage(libraryRoot, itemId, target.trackId, confirmed = true)
-                    }
+                    if (gateway == null || libraryRoot == null) null else call(gateway, libraryRoot, target)
                 }
-                val removed = result != null && result.error == null && result.value == true
+                val removed = result?.removed == true
+                if (removed) log.dropReplacement(itemId, target.trackId)
                 log.put(
                     starting(itemId, target, AudioChangeKind.Remove).copy(
                         phase = if (removed) AudioChangePhase.Done else AudioChangePhase.Failed,
-                        reason = if (removed) null else result?.error?.let(::reasonOf),
+                        reason = if (removed) null else result?.reason,
                     ),
                 )
                 removed
@@ -348,8 +509,14 @@ internal class AudioLanguageChanges(
     }
 }
 
+private const val UnnamedReplacement = "the new language"
+
 /** What the page and the video's details say about the changes, one sentence each. */
-internal fun audioChangeNotices(changes: List<AudioChange>): List<String> {
+internal fun audioChangeNotices(
+    changes: List<AudioChange>,
+    replacements: List<AudioReplacement> = emptyList(),
+    inventory: List<CoreAudioInventoryTrack>? = null,
+): List<String> {
     fun named(phase: AudioChangePhase, kind: AudioChangeKind) =
         changes.filter { it.phase == phase && it.kind == kind }.map { it.name }.takeIf { it.isNotEmpty() }
             ?.joinToString(", ")
@@ -375,29 +542,126 @@ internal fun audioChangeNotices(changes: List<AudioChange>): List<String> {
         named(AudioChangePhase.Done, AudioChangeKind.Repair)?.let { "$it audio is repaired." },
         named(AudioChangePhase.Done, AudioChangeKind.Remove)?.let { "$it was removed." },
     )
-    val kept = changes.filter { it.phase == AudioChangePhase.Offered }.map { offered ->
-        val replacements = changes.filter { it.trackId in offered.waitsFor && it.phase != AudioChangePhase.Done }
+    val kept = replacements.filter { audioReplacementShown(it, inventory) }.flatMap { replacement ->
+        val old = replacement.old.name
+        val blockers = audioReplacementBlockers(replacement, inventory)
         when {
-            replacements.isEmpty() -> "${offered.name} is still on this phone."
-            replacements.all { it.underway } ->
-                "${offered.name} is kept until ${replacements.joinToString(", ") { it.name }} is saved."
-            else -> "${offered.name} was kept."
+            replacement.required.isEmpty() ->
+                listOf("$old was kept. Choose your languages again to replace it.")
+            audioReplacementReady(replacement, inventory) -> listOf("$old is still on this phone.")
+            audioReplacementComing(replacement, changes, inventory) -> {
+                val names = blockers.joinToString(", ") { replacementName(it, inventory) }
+                listOf("$old is kept until $names is saved.")
+            }
+            else -> listOf("$old was kept.") + blockers.mapNotNull { audioAttention(it, changes, inventory) }
         }
     }
     return (results + progress + kept).map(SourceMetadataPolicy::diagnostic)
 }
 
-/** What stays of one video's changes once the viewer dismisses the results. */
-private fun audioResultsKept(changes: List<AudioChange>): List<AudioChange> {
-    val underway = changes.filter { it.underway }.mapTo(mutableSetOf()) { it.trackId }
-    return changes.filter { it.underway || it.phase == AudioChangePhase.Offered && it.waitsFor.any(underway::contains) }
+private fun replacementName(target: AudioTarget, inventory: List<CoreAudioInventoryTrack>?): String =
+    target.name.ifBlank {
+        inventory?.firstOrNull { it.trackId == target.trackId }?.displayName ?: UnnamedReplacement
+    }
+
+/** What is wrong with a replacement, unless it is on its way or a failure above already says. */
+private fun audioAttention(
+    target: AudioTarget,
+    changes: List<AudioChange>,
+    inventory: List<CoreAudioInventoryTrack>?,
+): String? {
+    if (inventory == null) return null
+    val change = changes.firstOrNull { it.trackId == target.trackId }
+    if (change?.underway == true || change?.phase == AudioChangePhase.Failed) return null
+    val track = inventory.firstOrNull { it.trackId == target.trackId }
+    if (track?.downloadState?.unfinished == true) return null
+    val problem = when {
+        track == null -> "it is not saved"
+        track.fileState == CoreAudioFileState.Inaccessible -> "its file can't be checked right now"
+        track.fileState == CoreAudioFileState.UnsafePath -> "its file can't be used"
+        track.downloadState == CoreDownloadState.FAILED -> "its download failed"
+        track.downloadState == CoreDownloadState.CANCELED -> "its download was canceled"
+        track.fileState == CoreAudioFileState.Missing -> "its file is missing"
+        track.fileState == CoreAudioFileState.Damaged -> "its file is damaged"
+        else -> "it is not saved"
+    }
+    return "${replacementName(target, inventory)} needs attention: $problem."
 }
 
-internal fun audioResultsDismissable(changes: List<AudioChange>): Boolean =
-    audioResultsKept(changes).size < changes.size
+private val CoreDownloadState.unfinished: Boolean
+    get() = this != CoreDownloadState.COMPLETED && this != CoreDownloadState.FAILED &&
+        this != CoreDownloadState.CANCELED
 
-/** The removals that may be offered now: their replacements are all saved. */
-internal fun audioRemovalsReady(changes: List<AudioChange>): List<AudioChange> = changes.filter { offered ->
-    offered.phase == AudioChangePhase.Offered &&
-        changes.none { it.trackId in offered.waitsFor && it.phase != AudioChangePhase.Done }
+/**
+ * The replacements that do not count as saved: everything [replacement] requires that the
+ * video's inventory does not list with a sound file and no unfinished download. A finished
+ * download or a forgotten message says nothing. With no inventory, none counts.
+ */
+internal fun audioReplacementBlockers(
+    replacement: AudioReplacement,
+    inventory: List<CoreAudioInventoryTrack>?,
+): List<AudioTarget> = replacement.required.filterNot { required ->
+    inventory.orEmpty().any {
+        it.trackId == required.trackId && it.fileState == CoreAudioFileState.Present &&
+            it.downloadState?.unfinished != true
+    }
+}
+
+/** Whether the replaced language may be removed now. */
+internal fun audioReplacementReady(
+    replacement: AudioReplacement,
+    inventory: List<CoreAudioInventoryTrack>?,
+): Boolean = replacement.required.isNotEmpty() &&
+    inventory.orEmpty().any { it.trackId == replacement.old.trackId } &&
+    audioReplacementBlockers(replacement, inventory).isEmpty()
+
+/** Every language still missing for [replacement] is on its way. */
+private fun audioReplacementComing(
+    replacement: AudioReplacement,
+    changes: List<AudioChange>,
+    inventory: List<CoreAudioInventoryTrack>?,
+): Boolean {
+    val blockers = audioReplacementBlockers(replacement, inventory)
+    return blockers.isNotEmpty() && blockers.all { blocker ->
+        changes.firstOrNull { it.trackId == blocker.trackId }?.underway
+            ?: (inventory?.firstOrNull { it.trackId == blocker.trackId }?.downloadState?.unfinished == true)
+    }
+}
+
+private fun audioReplacementShown(
+    replacement: AudioReplacement,
+    inventory: List<CoreAudioInventoryTrack>?,
+): Boolean = replacement.dismissedReady != audioReplacementReady(replacement, inventory)
+
+/** What stays of one video's changes once the viewer dismisses the results. */
+private fun audioResultsKept(changes: List<AudioChange>): List<AudioChange> = changes.filter { it.underway }
+
+internal fun audioResultsDismissable(
+    changes: List<AudioChange>,
+    replacements: List<AudioReplacement> = emptyList(),
+    inventory: List<CoreAudioInventoryTrack>? = null,
+): Boolean = audioResultsKept(changes).size < changes.size ||
+    replacements.any {
+        audioReplacementShown(it, inventory) && !audioReplacementComing(it, changes, inventory)
+    }
+
+/** The removals that may be offered now: every replacement of each is playable. */
+internal fun audioRemovalsReady(
+    replacements: List<AudioReplacement>,
+    inventory: List<CoreAudioInventoryTrack>?,
+): List<AudioReplacement> = replacements.filter {
+    audioReplacementShown(it, inventory) && audioReplacementReady(it, inventory)
+}
+
+/** Shown in place of the question when a replacement is lost while the viewer is deciding. */
+internal fun audioRemovalBlockedWarning(
+    replacement: AudioReplacement,
+    inventory: List<CoreAudioInventoryTrack>?,
+): String {
+    val why = audioReplacementBlockers(replacement, inventory).mapNotNull {
+        audioAttention(it, emptyList(), inventory)
+            ?: "${replacementName(it, inventory)} is not saved yet."
+    }
+    return (listOf("${replacement.old.name} can't be removed now.") + why)
+        .joinToString(" ", transform = SourceMetadataPolicy::diagnostic)
 }

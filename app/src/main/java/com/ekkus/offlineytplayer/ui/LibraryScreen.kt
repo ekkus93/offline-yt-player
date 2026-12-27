@@ -124,6 +124,7 @@ internal fun LibraryScreen(
     val context = LocalContext.current
     val audioChanges = remember { AudioLanguageChanges.of(context) }
     val audioResults by audioChanges.log.changes.collectAsState()
+    val audioReplacements by audioChanges.log.replacements.collectAsState()
     val subtitleChanges = remember { SubtitleChanges.of() }
     val subtitleResults by subtitleChanges.changes.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -310,7 +311,11 @@ internal fun LibraryScreen(
                 row = opened,
                 details = details,
                 message = message ?: (
-                    audioChangeNotices(audioResults.filter { it.itemId == opened.id }) +
+                    audioChangeNotices(
+                        audioResults.filter { it.itemId == opened.id },
+                        audioReplacements.filter { it.itemId == opened.id },
+                        opened.audioInventory,
+                    ) +
                         subtitleChangeNotices(subtitleResults.filter { it.itemId == opened.id })
                     )
                     .takeIf { it.isNotEmpty() }?.joinToString(" "),

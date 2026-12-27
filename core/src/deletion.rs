@@ -1,3 +1,4 @@
+use crate::persistence::AttachmentChange;
 use crate::resume::resume_metadata_path;
 use crate::{CoreError, DownloadState, ErrorKind, LibraryItem, LibraryStore};
 use sha2::{Digest, Sha256};
@@ -50,17 +51,108 @@ pub fn delete_library_item_audio_language(
     item_id: &str,
     track_id: &str,
 ) -> Result<(), CoreError> {
-    let _publication = crate::publication::lock();
-    let item = store
-        .get(item_id)?
-        .ok_or_else(|| not_found("Library item was not found"))?;
-    if !item.completed {
+    // A language's file is never removed while one is being published.
+    let publication = crate::publication::lock();
+    store.change_attachments(|change| {
+        let item = removable_audio_item(change, item_id, track_id)?;
+        delete_audio_language(change, library_root, &item, track_id)
+    })?;
+    drop(publication);
+    after_attachment_removed(store, library_root, item_id);
+    Ok(())
+}
+
+/// What became of removing a language that others were to replace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplacedAudioRemoval {
+    Removed,
+    /// Nothing was deleted: these replacements are not all on this phone and playable.
+    NotReady(Vec<String>),
+}
+
+/// Removes an extra audio language only while every language that replaces it is stored for
+/// the same item, its file is there and sound, and no download of it is still unfinished.
+/// The check and the removal are one change to the Library: nothing else can change it in
+/// between.
+pub fn delete_replaced_library_item_audio_language(
+    store: &LibraryStore,
+    library_root: &Path,
+    item_id: &str,
+    track_id: &str,
+    replacement_track_ids: &[String],
+) -> Result<ReplacedAudioRemoval, CoreError> {
+    if replacement_track_ids.is_empty() || replacement_track_ids.iter().any(|id| id == track_id) {
         return Err(CoreError::new(
             ErrorKind::InvalidInput,
-            "audio languages can only be removed from a completed item",
+            "choose the replacement languages again",
             false,
         ));
     }
+    // Held across the check and the removal, so no publication lands between them.
+    let _publication = crate::publication::lock();
+    let outcome = store.change_attachments(|change| {
+        let item = removable_audio_item(change, item_id, track_id)?;
+        let downloads = change.download_snapshots()?;
+        let not_ready: Vec<String> = replacement_track_ids
+            .iter()
+            .filter(|replacement| {
+                let playable = item.assets.iter().any(|asset| {
+                    crate::local_audio_track_identity(asset)
+                        .is_some_and(|identity| identity.track_id == **replacement)
+                        && crate::audio_inventory::audio_file_state(library_root, &item, asset)
+                            == crate::FfiAudioFileState::Present
+                });
+                let unfinished = downloads.iter().any(|snapshot| {
+                    !matches!(
+                        snapshot.state,
+                        DownloadState::Completed | DownloadState::Failed | DownloadState::Canceled
+                    ) && is_audio_download_of(&snapshot.job_id, item_id, replacement)
+                });
+                !playable || unfinished
+            })
+            .cloned()
+            .collect();
+        if !not_ready.is_empty() {
+            return Ok(ReplacedAudioRemoval::NotReady(not_ready));
+        }
+        delete_audio_language(change, library_root, &item, track_id)?;
+        Ok(ReplacedAudioRemoval::Removed)
+    })?;
+    if outcome == ReplacedAudioRemoval::Removed {
+        after_attachment_removed(store, library_root, item_id);
+    }
+    Ok(outcome)
+}
+
+fn is_audio_download_of(job_id: &str, item_id: &str, track_id: &str) -> bool {
+    crate::parse_audio_language_job_id(job_id)
+        .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
+}
+
+fn completed_item(
+    change: &AttachmentChange<'_>,
+    item_id: &str,
+    incomplete: &str,
+) -> Result<LibraryItem, CoreError> {
+    let item = change
+        .item(item_id)?
+        .ok_or_else(|| not_found("Library item was not found"))?;
+    if !item.completed {
+        return Err(CoreError::new(ErrorKind::InvalidInput, incomplete, false));
+    }
+    Ok(item)
+}
+
+fn removable_audio_item(
+    change: &AttachmentChange<'_>,
+    item_id: &str,
+    track_id: &str,
+) -> Result<LibraryItem, CoreError> {
+    let item = completed_item(
+        change,
+        item_id,
+        "audio languages can only be removed from a completed item",
+    )?;
     let is_original = track_id == crate::ORIGINAL_AUDIO_ASSET_ID
         || item.assets.iter().any(|asset| {
             asset.asset_id == crate::ORIGINAL_AUDIO_ASSET_ID
@@ -76,21 +168,34 @@ pub fn delete_library_item_audio_language(
             false,
         ));
     }
+    Ok(item)
+}
 
+fn delete_audio_language(
+    change: &AttachmentChange<'_>,
+    library_root: &Path,
+    item: &LibraryItem,
+    track_id: &str,
+) -> Result<(), CoreError> {
     delete_added_track(
-        store,
+        change,
         library_root,
-        &item,
+        item,
         |asset| {
             crate::local_audio_track_identity(asset)
                 .is_some_and(|identity| identity.track_id == track_id)
         },
-        |job_id| {
-            crate::parse_audio_language_job_id(job_id)
-                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
-        },
+        |job_id| is_audio_download_of(job_id, &item.item_id, track_id),
         &AUDIO_REMOVAL,
     )
+}
+
+fn after_attachment_removed(store: &LibraryStore, library_root: &Path, item_id: &str) {
+    crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
+        store,
+        library_root,
+        item_id,
+    );
 }
 
 /// Removes one subtitle file from a completed item: the file, its partial and resume
@@ -102,31 +207,30 @@ pub fn delete_library_item_subtitle(
     item_id: &str,
     track_id: &str,
 ) -> Result<(), CoreError> {
-    let item = store
-        .get(item_id)?
-        .ok_or_else(|| not_found("Library item was not found"))?;
-    if !item.completed {
-        return Err(CoreError::new(
-            ErrorKind::InvalidInput,
+    store.change_attachments(|change| {
+        let item = completed_item(
+            change,
+            item_id,
             "subtitles can only be removed from a completed item",
-            false,
-        ));
-    }
-    delete_added_track(
-        store,
-        library_root,
-        &item,
-        |asset| {
-            asset.kind == crate::MediaKind::Subtitle
-                && crate::subtitle::subtitle_track_of(&asset.asset_id)
-                    .is_some_and(|(_, track)| track == track_id)
-        },
-        |job_id| {
-            crate::parse_subtitle_job_id(job_id)
-                .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
-        },
-        &SUBTITLE_REMOVAL,
-    )
+        )?;
+        delete_added_track(
+            change,
+            library_root,
+            &item,
+            |asset| {
+                asset.kind == crate::MediaKind::Subtitle
+                    && crate::subtitle::subtitle_track_of(&asset.asset_id)
+                        .is_some_and(|(_, track)| track == track_id)
+            },
+            |job_id| {
+                crate::parse_subtitle_job_id(job_id)
+                    .is_some_and(|job| job.item_id == item_id && job.track_id == track_id)
+            },
+            &SUBTITLE_REMOVAL,
+        )
+    })?;
+    after_attachment_removed(store, library_root, item_id);
+    Ok(())
 }
 
 struct RemovalWording {
@@ -148,7 +252,7 @@ const SUBTITLE_REMOVAL: RemovalWording = RemovalWording {
 };
 
 fn delete_added_track(
-    store: &LibraryStore,
+    change: &AttachmentChange<'_>,
     library_root: &Path,
     item: &crate::LibraryItem,
     is_target: impl Fn(&crate::LocalAsset) -> bool,
@@ -158,8 +262,8 @@ fn delete_added_track(
     let item_id = item.item_id.as_str();
     let busy = || CoreError::new(ErrorKind::InvalidInput, wording.busy, true);
     let (targets, kept): (Vec<_>, Vec<_>) = item.assets.iter().partition(|asset| is_target(asset));
-    let downloads: Vec<_> = store
-        .load_download_snapshots()?
+    let downloads: Vec<_> = change
+        .download_snapshots()?
         .into_iter()
         .filter(|snapshot| is_its_download(&snapshot.job_id))
         .collect();
@@ -181,7 +285,7 @@ fn delete_added_track(
         .map(|asset| asset.relative_path.clone())
         .collect();
     for snapshot in &downloads {
-        if let Some(planned) = store.planned_asset_paths(&snapshot.job_id)? {
+        if let Some(planned) = change.planned_asset_paths(&snapshot.job_id)? {
             relative_paths.extend(planned);
         }
     }
@@ -210,7 +314,7 @@ fn delete_added_track(
 
     // The queue row goes first, so no worker can claim a download whose files are going.
     for snapshot in &downloads {
-        if !store.discard_download_records_if_state(&snapshot.job_id, snapshot.state)? {
+        if !change.discard_download_records_if_state(&snapshot.job_id, snapshot.state)? {
             return Err(busy());
         }
     }
@@ -218,13 +322,8 @@ fn delete_added_track(
         remove_owned_file(library_root, &canonical_root, path)?;
     }
     for asset in targets {
-        store.delete_asset(item_id, &asset.asset_id)?;
+        change.delete_asset(item_id, &asset.asset_id)?;
     }
-    crate::startup_reconciliation::discard_asset_recovery_record_if_healthy(
-        store,
-        library_root,
-        item_id,
-    );
     Ok(())
 }
 

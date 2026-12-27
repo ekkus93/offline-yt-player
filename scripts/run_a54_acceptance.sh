@@ -101,6 +101,7 @@ required_methods() {
             aDeletedLanguageFileIsShownAsMissingAndItsStaleRecordCanBeRemoved
             aFailedReplacementKeepsTheOldLanguageAndTheFailureOutlivesTheActivity
             noKindOfFailedAdditionCostsTheViewerAStoredLanguage
+            removingAReplacedLanguageNeedsEveryReplacementOnThisPhone
             tracksWithTheReservedLookingIdsAreListedPlayedRememberedAndRemoved
             tracksWithOneNameAreToldApartAndTheOneChosenForRemovalIsRemoved" ;;
         LibrarySubtitlesRealLibraryInstrumentedTest) echo "

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod attachments;
 mod audio_selection;
 mod follow_ups;
 mod link_refresh;
@@ -13,12 +14,32 @@ mod snapshots;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use attachments::AttachmentChange;
 pub(crate) use follow_ups::{AttachOutcome, FollowUpDownload};
 pub(crate) use link_refresh::RefreshRecord;
 pub(crate) use rows::is_temporary;
 use rows::*;
 
 pub const SCHEMA_VERSION: i64 = 2;
+
+fn load_item(connection: &Connection, item_id: &str) -> Result<Option<LibraryItem>, CoreError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT item_id, provider, source_media_id, canonical_url, display_title,
+                    duration_ms, quality_label, created_at_epoch_ms,
+                    playback_position_ms, completed
+             FROM library_items WHERE item_id=?1",
+        )
+        .map_err(db_error)?;
+    let mut item = statement
+        .query_row([item_id], map_item_row)
+        .optional()
+        .map_err(db_error)?;
+    if let Some(found) = &mut item {
+        found.assets = load_assets(connection, item_id)?;
+    }
+    Ok(item)
+}
 
 fn has_playable_media_asset(item: &LibraryItem) -> bool {
     item.assets.iter().any(|asset| {
@@ -381,22 +402,7 @@ impl LibraryStore {
 
     pub fn get(&self, item_id: &str) -> Result<Option<LibraryItem>, CoreError> {
         let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT item_id, provider, source_media_id, canonical_url, display_title,
-                        duration_ms, quality_label, created_at_epoch_ms,
-                        playback_position_ms, completed
-                 FROM library_items WHERE item_id=?1",
-            )
-            .map_err(db_error)?;
-        let mut item = statement
-            .query_row([item_id], map_item_row)
-            .optional()
-            .map_err(db_error)?;
-        if let Some(found) = &mut item {
-            found.assets = load_assets(&connection, item_id)?;
-        }
-        Ok(item)
+        load_item(&connection, item_id)
     }
 
     pub fn rename(&self, item_id: &str, title: &str) -> Result<bool, CoreError> {
@@ -433,51 +439,6 @@ impl LibraryStore {
                 .map_err(db_error)?;
         }
         Ok(item)
-    }
-
-    /// Removes one asset row. Callers delete the file first, so an interruption leaves
-    /// a row that can be removed again instead of a file nothing owns. A remembered
-    /// choice of a removed language is cleared in the same transaction, so adding that
-    /// language again later does not switch to it unasked.
-    pub(crate) fn delete_asset(&self, item_id: &str, asset_id: &str) -> Result<(), CoreError> {
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(db_error)?;
-        transaction
-            .execute(
-                "DELETE FROM assets WHERE item_id=?1 AND asset_id=?2",
-                params![item_id, asset_id],
-            )
-            .map_err(db_error)?;
-        let audio = crate::extra_audio_identity(crate::domain::MediaKind::Audio, asset_id);
-        if let Some(identity) = &audio {
-            audio_selection::forget_selected_audio_track(
-                &transaction,
-                item_id,
-                &identity.track_id,
-            )?;
-        }
-        if audio.is_some() || crate::subtitle::subtitle_track_of(asset_id).is_some() {
-            // A repair queued since the removal read the queue goes with the record.
-            let job_id = crate::subtitle_job_id(item_id, asset_id);
-            let running = [
-                DownloadState::Resolving,
-                DownloadState::Downloading,
-                DownloadState::Verifying,
-            ]
-            .map(|state| serde_json::to_string(&state).map_err(json_error));
-            let [resolving, downloading, verifying] = running;
-            let dropped = transaction
-                .execute(
-                    "DELETE FROM download_jobs
-                     WHERE job_id=?1 AND state_json NOT IN (?2, ?3, ?4)",
-                    params![job_id, resolving?, downloading?, verifying?],
-                )
-                .map_err(db_error)?;
-            if dropped > 0 {
-                snapshots::delete_job_side_records(&transaction, &job_id)?;
-            }
-        }
-        transaction.commit().map_err(db_error)
     }
 
     pub fn validate_item_assets(

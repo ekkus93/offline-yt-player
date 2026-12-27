@@ -109,6 +109,13 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
                 mapOf("es.1" to AudioChangePhase.Queued, "it.1" to AudioChangePhase.Failed, "pt.1" to AudioChangePhase.Failed),
                 AudioLanguageChanges.of(context).log.of(Item).associate { it.trackId to it.phase },
             )
+            // What Italian was to replace still waits for it, and is not offered for removal.
+            assertEquals(
+                listOf(AudioReplacement(Item, German, listOf(Italian))),
+                AudioLanguageChanges.of(context).log.replacementsOf(Item),
+            )
+            awaitNotice("German was kept.")
+            compose.onNodeWithText("Remove German").assertDoesNotExist()
             assertTrue(downloads().any { it.first == SpanishJob && it.second != CoreDownloadState.COMPLETED })
 
             play("Continue at")
@@ -247,9 +254,10 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
         }
         val changes = AudioLanguageChanges.of(context)
         instrumentation.runOnMainSync {
-            listOf("es.1" to "Spanish", "pt.1" to "Portuguese", "it.1" to "Italian").forEach { (id, name) ->
+            listOf("es.1" to "Spanish", "pt.1" to "Portuguese").forEach { (id, name) ->
                 changes.add(Item, listOf(AudioTarget(id, name)), emptyList(), answers)
             }
+            changes.add(Item, listOf(Italian), listOf(German), answers)
         }
         val expected = mapOf(
             "es.1" to AudioChangePhase.Queued,
@@ -261,7 +269,7 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
         val stored = File(context.applicationInfo.dataDir, "shared_prefs/audio-language-changes.xml")
         await("the changes on disk") {
             val text = if (stored.isFile) stored.readText() else ""
-            "it.1" in text && "Starting" in text && Regex("Queued").findAll(text).count() == 2
+            "it.1" in text && "Starting" in text && "!replacement" in text && Regex("Queued").findAll(text).count() == 2
         }
     }
 
@@ -366,6 +374,8 @@ class AudioLanguagesProcessDeathInstrumentedTest : LibraryAudioLanguagesTestBase
 
     private companion object {
         const val Item = "audio-languages-process-death"
+        val Italian = AudioTarget("it.1", "Italian")
+        val German = AudioTarget("de.1", "German")
         const val SpanishJob = "audio:es:es.1@$Item"
         const val StateFile = "audio-process-death.state"
         const val Original = "audio.m4a"

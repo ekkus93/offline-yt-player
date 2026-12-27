@@ -1120,3 +1120,25 @@ fn a_failed_audio_name_migration_rolls_back_every_column() {
         .unwrap();
     assert_eq!((version, added, chosen), (1, 0, 0));
 }
+
+#[test]
+fn an_attachment_change_holds_the_write_lock_and_commits_only_on_success() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("library.sqlite3");
+    let store = LibraryStore::open(&path).unwrap();
+    let other = Connection::open(&path).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let write = || other.execute_batch("BEGIN IMMEDIATE; ROLLBACK;");
+
+    let result: Result<(), CoreError> = store.change_attachments(|change| {
+        // Nobody else can write between what decides a removal and the removal itself,
+        // not even before this change has written anything.
+        assert!(change.item("missing")?.is_none());
+        assert!(write().is_err(), "another writer got in");
+        change.delete_asset("missing", "audio:fr:fr.1")?;
+        Err(CoreError::new(ErrorKind::InvalidInput, "refused", false))
+    });
+
+    assert_eq!(result.unwrap_err().message, "refused");
+    write().unwrap();
+}

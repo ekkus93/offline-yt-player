@@ -21,6 +21,21 @@ interface AppLibraryMutationGateway : Closeable {
         error = CoreGatewayError("library_remove_audio_language", "Removing audio languages is unavailable.", false),
     )
 
+    /**
+     * Deletes [trackId] only if every language of [replacementTrackIds] is still on this phone
+     * and playable; the core checks that and deletes as one change. Fails by default, as above.
+     */
+    fun removeReplacedAudioLanguage(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        replacementTrackIds: List<String>,
+        confirmed: Boolean,
+    ): CoreGatewayResult<CoreReplacedAudioRemoval> = CoreGatewayResult(
+        value = null,
+        error = CoreGatewayError("library_remove_audio_language", "Removing audio languages is unavailable.", false),
+    )
+
     /** Deletes one subtitle file; the video and its audio stay. Fails by default, as above. */
     fun removeSubtitle(
         libraryRoot: String,
@@ -32,6 +47,9 @@ interface AppLibraryMutationGateway : Closeable {
         error = CoreGatewayError("library_remove_subtitle", "Removing subtitles is unavailable.", false),
     )
 }
+
+/** [unreadyTrackIds] are why nothing was removed: replacements that are not playable. */
+data class CoreReplacedAudioRemoval(val removed: Boolean, val unreadyTrackIds: List<String> = emptyList())
 
 class GeneratedUniffiLibraryMutationGateway private constructor(
     private val renameService: Any,
@@ -76,6 +94,35 @@ class GeneratedUniffiLibraryMutationGateway private constructor(
         val removed = readRequiredBooleanMutation(result, "removed")
         return CoreGatewayResult(
             value = removed,
+            error = errorMessage?.let { CoreGatewayError("library_remove_audio_language", it, false) },
+        )
+    }
+
+    override fun removeReplacedAudioLanguage(
+        libraryRoot: String,
+        itemId: String,
+        trackId: String,
+        replacementTrackIds: List<String>,
+        confirmed: Boolean,
+    ): CoreGatewayResult<CoreReplacedAudioRemoval> {
+        checkNotMainThread()
+        val result = call(
+            removeService,
+            "removeReplacedAudioLanguage",
+            libraryRoot,
+            itemId,
+            trackId,
+            replacementTrackIds,
+            confirmed,
+        )
+        val errorMessage = readRequiredNullableMutationError(result)
+        val unready = readNullableMutation(result, "unreadyTrackIds", "unready_track_ids") as? List<*>
+            ?: error("Missing generated property unreadyTrackIds")
+        return CoreGatewayResult(
+            value = CoreReplacedAudioRemoval(
+                removed = readRequiredBooleanMutation(result, "removed"),
+                unreadyTrackIds = unready.map { it as String },
+            ),
             error = errorMessage?.let { CoreGatewayError("library_remove_audio_language", it, false) },
         )
     }

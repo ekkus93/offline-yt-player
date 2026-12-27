@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -23,9 +24,11 @@ import com.ekkus.offlineytplayer.coregateway.AppDownloadControlGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayError
 import com.ekkus.offlineytplayer.coregateway.CoreGatewayResult
+import com.ekkus.offlineytplayer.coregateway.CoreReplacedAudioRemoval
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAnalysis
 import com.ekkus.offlineytplayer.coregateway.CoreSourceAudioTrack
 import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiDownloadControlGateway
+import com.ekkus.offlineytplayer.coregateway.GeneratedUniffiLibraryMutationGateway
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertArrayEquals
@@ -296,6 +299,134 @@ class LibraryAudioLanguagesRealLibraryInstrumentedTest : LibraryAudioLanguagesTe
             compose.onNodeWithContentDescription("Back to video details").performClick()
             playOriginalThen("French", FrenchSampleRate)
         }
+    }
+
+    /**
+     * German and Spanish replace French. The removal needs both, at the time it is offered and
+     * at the time it is confirmed, whatever was dismissed or restarted in between.
+     */
+    @Test
+    fun removingAReplacedLanguageNeedsEveryReplacementOnThisPhone() {
+        val item = "audio-languages-required"
+        offering = { url ->
+            offeringTracks(
+                url,
+                listOf(
+                    CoreSourceAudioTrack("en.1", "en", "English", true, null),
+                    CoreSourceAudioTrack("de.1", "de", "German", false, OfferedGermanBytes),
+                    CoreSourceAudioTrack("es.1", "es", "Spanish", false, null),
+                ),
+            )
+        }
+        adding = { track -> CoreGatewayResult("audio:${track.substringBefore('.')}:$track@$item", null) }
+        seedDownload(item, item, listOf(video(item), original(item), french(item)))
+
+        openApp().use {
+            awaitCompleted(item)
+            openAudioLanguages("English, French")
+            awaitRow("German")
+            scrollTo("French")
+            row("French").performClick()
+            scrollTo("German")
+            row("German").performClick()
+            scrollTo("Spanish")
+            row("Spanish").performClick()
+            compose.onNodeWithText("Use these languages").performClick()
+            compose.waitUntil(15_000) { exists(hasText("French is kept until", substring = true)) }
+        }
+        rememberChoice(item, "fr.1")
+
+        // German arrives; Spanish is still to come when the results are dismissed.
+        val germanJob = "audio:de:de.1@$item"
+        val germanFile = File(itemDirectory(item), "audio/de.1.webm")
+        seedDownload(germanJob, item, listOf(german(item)))
+        openApp().use {
+            awaitCompleted(germanJob)
+            openAudioLanguages("English, German, French")
+            compose.waitUntil(15_000) { exists(hasText("German audio is saved.", substring = true)) }
+            compose.onNodeWithText("Remove French").assertDoesNotExist()
+            compose.onNodeWithText("Dismiss").performClick()
+            compose.waitUntil(5_000) { !exists(hasText("German audio is saved.", substring = true)) }
+        }
+
+        // German is lost, then Spanish arrives, and a new process reads what is left.
+        assertTrue(germanFile.delete())
+        val spanishJob = "audio:es:es.1@$item"
+        val spanishFile = File(itemDirectory(item), "audio/es.1.webm")
+        seedDownload(
+            spanishJob,
+            item,
+            listOf(
+                planAsset(
+                    item, "audio:es:es.1", "Audio", GermanFixture, "audio/es.1.webm", "audio/webm",
+                    Triple("es", "es.1", "Spanish"),
+                ),
+            ),
+        )
+        AudioLanguageChanges.forgetProcessForTests(context)
+        openApp().use { app ->
+            awaitCompleted(spanishJob)
+            compose.waitUntil(20_000) { exists(hasText(Title)) }
+            compose.libraryAction("Details")
+            compose.waitUntil(15_000) { exists(hasText("Audio languages")) }
+            compose.onNodeWithText("Audio languages").performClick()
+            compose.waitUntil(15_000) {
+                exists(hasText("German needs attention: its file is missing.", substring = true))
+            }
+            compose.onNodeWithText("Remove French").assertDoesNotExist()
+
+            // Back again, German unblocks the removal without fetching Spanish again.
+            germanFile.writeBytes(asset(GermanFixture))
+            awaitText("Remove French")
+            compose.onNodeWithText("Remove French").performClick()
+            compose.onNodeWithText("Confirm removal").assertIsEnabled()
+
+            // Spanish is lost while the question is open.
+            assertTrue(spanishFile.delete())
+            val warning = hasText("French can't be removed now.", substring = true) and
+                hasText("Spanish needs attention: its file is missing.", substring = true)
+            compose.waitUntil(15_000) { exists(warning) }
+            compose.onNodeWithText("Confirm removal").assertIsNotEnabled()
+            app.recreate()
+            compose.waitUntil(15_000) { exists(warning) }
+            compose.onNodeWithText("Confirm removal").assertIsNotEnabled()
+            app.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(5_000) { !exists(hasText("Confirm removal")) }
+
+            // The core refuses on its own account too, and deletes nothing.
+            GeneratedUniffiLibraryMutationGateway.open(database.absolutePath).use { mutations ->
+                val refused = mutations.removeReplacedAudioLanguage(
+                    context.filesDir.absolutePath, item, "fr.1", listOf("de.1", "es.1"), true,
+                )
+                assertNull(refused.error)
+                assertEquals(CoreReplacedAudioRemoval(false, listOf("es.1")), refused.value)
+            }
+            assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/fr.1.m4a", "video.mp4")
+            assertArrayEquals(asset(FrenchFixture), File(itemDirectory(item), "audio/fr.1.m4a").readBytes())
+            val all = listOf("audio", "audio:de:de.1", "audio:es:es.1", "audio:fr:fr.1", "video")
+            assertEquals(all, assetIds(item))
+            assertEquals("fr.1", playback(item).selectedAudioTrackId)
+
+            spanishFile.writeBytes(asset(GermanFixture))
+            awaitText("Remove French")
+            compose.onNodeWithText("Remove French").performClick()
+            assertEquals(all, assetIds(item))
+            compose.onNodeWithText("Confirm removal").performClick()
+            compose.waitUntil(15_000) { assetIds(item) == all - "audio:fr:fr.1" }
+            assertFiles(item, "audio.m4a", "audio/de.1.webm", "audio/es.1.webm", "video.mp4")
+            assertNull(playback(item).selectedAudioTrackId)
+        }
+    }
+
+    /** The language the Player last chose, as the core stores it. No native call may be running. */
+    private fun rememberChoice(item: String, trackId: String) {
+        SQLiteDatabase.openDatabase(database.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL(
+                "UPDATE library_items SET selected_audio_track_id = ? WHERE item_id = ?",
+                arrayOf<Any>(trackId, item),
+            )
+        }
+        assertEquals(trackId, playback(item).selectedAudioTrackId)
     }
 
     private fun assertFrenchKept(item: String) {

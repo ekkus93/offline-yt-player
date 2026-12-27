@@ -36,12 +36,7 @@ impl LibraryStore {
         &self,
         job_id: &str,
     ) -> Result<Option<Vec<String>>, CoreError> {
-        Ok(self.persisted_plan(job_id)?.map(|plan| {
-            plan.assets
-                .into_iter()
-                .map(|asset| asset.relative_path)
-                .collect()
-        }))
+        Ok(self.persisted_plan(job_id)?.map(asset_paths))
     }
 
     /// Library-relative path of the artwork a queue row may show: the Library's own file
@@ -66,29 +61,7 @@ impl LibraryStore {
     }
 
     fn persisted_plan(&self, job_id: &str) -> Result<Option<crate::DownloadPlan>, CoreError> {
-        let connection = self.connection()?;
-        let has_work_table: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='download_work_items'",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(db_error)?;
-        if has_work_table == 0 {
-            return Ok(None);
-        }
-        let plan_json: Option<String> = connection
-            .query_row(
-                "SELECT plan_json FROM download_work_items WHERE job_id=?1",
-                [job_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(db_error)?;
-        let Some(plan_json) = plan_json else {
-            return Ok(None);
-        };
-        Ok(serde_json::from_str::<crate::DownloadPlan>(&plan_json).ok())
+        load_plan(&*self.connection()?, job_id)
     }
 
     pub(crate) fn clear_retry_budget_offset(&self, job_id: &str) -> Result<(), CoreError> {
@@ -109,19 +82,11 @@ impl LibraryStore {
         job_id: &str,
         expected: crate::DownloadState,
     ) -> Result<bool, CoreError> {
-        let expected_json = serde_json::to_string(&expected).map_err(json_error)?;
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
-        let deleted = transaction
-            .execute(
-                "DELETE FROM download_jobs WHERE job_id=?1 AND state_json=?2",
-                params![job_id, expected_json],
-            )
-            .map_err(db_error)?;
-        if deleted == 0 {
+        if !discard_records(&transaction, job_id, expected)? {
             return Ok(false);
         }
-        delete_job_side_records(&transaction, job_id)?;
         transaction.commit().map_err(db_error)?;
         Ok(true)
     }
@@ -325,54 +290,7 @@ impl LibraryStore {
     }
 
     pub fn load_download_snapshots(&self) -> Result<Vec<DurableDownloadSnapshot>, CoreError> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT job_id, state_json, bytes_downloaded, total_bytes, attempt,
-                        retry_at_epoch_ms, error_json
-                 FROM download_jobs ORDER BY job_id",
-            )
-            .map_err(db_error)?;
-        let rows = statement
-            .query_map([], |row| {
-                let state_json: String = row.get(1)?;
-                let error_json: Option<String> = row.get(6)?;
-                let state =
-                    serde_json::from_str::<DownloadState>(&state_json).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            1,
-                            rusqlite::types::Type::Text,
-                            Box::new(error),
-                        )
-                    })?;
-                let last_error = error_json
-                    .map(|value| serde_json::from_str(&value))
-                    .transpose()
-                    .map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            6,
-                            rusqlite::types::Type::Text,
-                            Box::new(error),
-                        )
-                    })?;
-                Ok(DurableDownloadSnapshot {
-                    job_id: row.get(0)?,
-                    state,
-                    bytes_downloaded: from_i64(row.get(2)?)?,
-                    total_bytes: row.get::<_, Option<i64>>(3)?.map(from_i64).transpose()?,
-                    attempt: u32::try_from(row.get::<_, i64>(4)?).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            4,
-                            rusqlite::types::Type::Integer,
-                            Box::new(error),
-                        )
-                    })?,
-                    retry_at_epoch_ms: row.get::<_, Option<i64>>(5)?.map(from_i64).transpose()?,
-                    last_error,
-                })
-            })
-            .map_err(db_error)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
+        load_snapshots(&*self.connection()?)
     }
 
     pub(crate) fn discard_staged_assets(&self, job_id: &str) -> Result<(), CoreError> {
@@ -424,4 +342,111 @@ pub(super) fn delete_job_side_records(
         }
     }
     Ok(())
+}
+
+pub(super) fn load_snapshots(
+    connection: &Connection,
+) -> Result<Vec<DurableDownloadSnapshot>, CoreError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT job_id, state_json, bytes_downloaded, total_bytes, attempt,
+                    retry_at_epoch_ms, error_json
+             FROM download_jobs ORDER BY job_id",
+        )
+        .map_err(db_error)?;
+    let rows = statement
+        .query_map([], |row| {
+            let state_json: String = row.get(1)?;
+            let error_json: Option<String> = row.get(6)?;
+            let state = serde_json::from_str::<DownloadState>(&state_json).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    1,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            let last_error = error_json
+                .map(|value| serde_json::from_str(&value))
+                .transpose()
+                .map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        6,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+            Ok(DurableDownloadSnapshot {
+                job_id: row.get(0)?,
+                state,
+                bytes_downloaded: from_i64(row.get(2)?)?,
+                total_bytes: row.get::<_, Option<i64>>(3)?.map(from_i64).transpose()?,
+                attempt: u32::try_from(row.get::<_, i64>(4)?).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        4,
+                        rusqlite::types::Type::Integer,
+                        Box::new(error),
+                    )
+                })?,
+                retry_at_epoch_ms: row.get::<_, Option<i64>>(5)?.map(from_i64).transpose()?,
+                last_error,
+            })
+        })
+        .map_err(db_error)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(db_error)
+}
+
+/// The persisted executable plan of a job, `None` when it is absent or unreadable.
+pub(super) fn load_plan(
+    connection: &Connection,
+    job_id: &str,
+) -> Result<Option<crate::DownloadPlan>, CoreError> {
+    let has_work_table: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='download_work_items'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    if has_work_table == 0 {
+        return Ok(None);
+    }
+    let plan_json: Option<String> = connection
+        .query_row(
+            "SELECT plan_json FROM download_work_items WHERE job_id=?1",
+            [job_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_error)?;
+    let Some(plan_json) = plan_json else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_str::<crate::DownloadPlan>(&plan_json).ok())
+}
+
+pub(super) fn asset_paths(plan: crate::DownloadPlan) -> Vec<String> {
+    plan.assets
+        .into_iter()
+        .map(|asset| asset.relative_path)
+        .collect()
+}
+
+/// Deletes a download's records if its queue row is still in `expected` state.
+pub(super) fn discard_records(
+    transaction: &Transaction<'_>,
+    job_id: &str,
+    expected: DownloadState,
+) -> Result<bool, CoreError> {
+    let expected_json = serde_json::to_string(&expected).map_err(json_error)?;
+    let deleted = transaction
+        .execute(
+            "DELETE FROM download_jobs WHERE job_id=?1 AND state_json=?2",
+            params![job_id, expected_json],
+        )
+        .map_err(db_error)?;
+    if deleted == 0 {
+        return Ok(false);
+    }
+    delete_job_side_records(transaction, job_id)?;
+    Ok(true)
 }

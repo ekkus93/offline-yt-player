@@ -16,6 +16,22 @@ class AppLibraryMutationGatewayMappingTest {
 
     private class RemoveRecord(val removed: Boolean, val errorMessage: String?)
 
+    private class ReplacedRecord(val removed: Boolean, val unreadyTrackIds: List<String>, val errorMessage: String?)
+
+    class FakeReplacedService(private val response: Any?) {
+        val requests = mutableListOf<List<Any>>()
+        fun removeReplacedAudioLanguage(
+            libraryRoot: String,
+            itemId: String,
+            trackId: String,
+            replacementTrackIds: List<String>,
+            confirmed: Boolean,
+        ): Any? {
+            requests += listOf(libraryRoot, itemId, trackId, replacementTrackIds, confirmed)
+            return response
+        }
+    }
+
     class FakeRemoveService(private val response: Any?) {
         val requests = mutableListOf<List<Any>>()
         fun removeAudioLanguage(libraryRoot: String, itemId: String, trackId: String, confirmed: Boolean): Any? {
@@ -84,6 +100,35 @@ class AppLibraryMutationGatewayMappingTest {
         val result = gateway.removeAudioLanguage("/root", "item-1", "es.3", true)
 
         assertEquals(false, result.value)
+        assertFalse(result.isSuccess)
+    }
+
+    @Test
+    fun removingAReplacedLanguagePassesTheDependencySetAndReportsWhatIsNotReady() {
+        val service = FakeReplacedService(ReplacedRecord(false, listOf("fr.1"), null))
+
+        val result = gateway(service).removeReplacedAudioLanguage("/root", "item-1", "de.1", listOf("fr.1", "es.1"), true)
+
+        assertEquals(CoreGatewayResult(CoreReplacedAudioRemoval(false, listOf("fr.1")), null), result)
+        assertEquals(
+            listOf(listOf<Any>("/root", "item-1", "de.1", listOf("fr.1", "es.1"), true)),
+            service.requests,
+        )
+    }
+
+    @Test
+    fun aGatewayWithoutReplacedRemovalNeverReportsRemoval() {
+        val gateway = object : AppLibraryMutationGateway {
+            override fun renameDisplayTitle(itemId: String, displayTitle: String) =
+                CoreGatewayResult<String?>(null, null)
+            override fun removeLibraryItem(libraryRoot: String, itemId: String, confirmed: Boolean) =
+                CoreGatewayResult(true, null)
+            override fun close() = Unit
+        }
+
+        val result = gateway.removeReplacedAudioLanguage("/root", "item-1", "de.1", listOf("fr.1"), true)
+
+        assertNull(result.value)
         assertFalse(result.isSuccess)
     }
 

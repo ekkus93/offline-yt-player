@@ -336,12 +336,25 @@ internal fun LibraryAudioPage(
     val mine = allChanges.filter { it.itemId == row.id }
     fun change(audio: LibraryAudioRow): AudioChange? = mine.firstOrNull { it.trackId == audio.key.trackId }
     val busy = mine.any { it.phase == AudioChangePhase.Starting }
+    val allReplacements by changes.log.replacements.collectAsState()
+    val replacements = allReplacements.filter { it.itemId == row.id }
+    val inventory = row.audioInventory
 
     // The unconfirmed draft, kept by track id so it survives recreation.
     var unwanted by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
     var wanted by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
     // The track ids the removal step is asking about; nothing is deleted until it is confirmed.
     var confirming by rememberSaveable(row.id) { mutableStateOf(arrayListOf<String>()) }
+    // Whether that removal was offered because other languages replace the one in question.
+    var confirmingReplaced by rememberSaveable(row.id) { mutableStateOf(false) }
+    val replacing = replacements.firstOrNull { confirmingReplaced && it.old.trackId in confirming }
+    // A replacement lost while the viewer decides takes the confirmation away again.
+    val blocked = replacing != null && !audioReplacementReady(replacing, inventory)
+
+    fun ask(trackIds: List<String>, replaced: Boolean = false) {
+        confirming = ArrayList(trackIds)
+        confirmingReplaced = replaced
+    }
 
     /**
      * Asked for, and the inventory does not show its download yet: not to be asked for a second
@@ -365,12 +378,14 @@ internal fun LibraryAudioPage(
 
     val checkedKeys = rows.filter(::checked).map { it.key }.toSet()
     val removing = rows.filter {
-        it.key.trackId in confirming && (audioRowRemovable(it) || audioRowStatus(it) == AudioRowStatus.Saved)
+        // A replaced language is only ever asked about while its requirement is still known.
+        (!confirmingReplaced || replacing != null) && it.key.trackId in confirming &&
+            (audioRowRemovable(it) || audioRowStatus(it) == AudioRowStatus.Saved)
     }
     val adding = rows.filter { audioRowStatus(it) == AudioRowStatus.Offered && checked(it) && !requested(it) }
     val dropping = rows.filter { audioRowStatus(it) == AudioRowStatus.Saved && !checked(it) }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = removing.isNotEmpty()) { confirming = arrayListOf() }
+    BackHandler(enabled = removing.isNotEmpty()) { ask(emptyList()) }
 
     fun target(audio: LibraryAudioRow) = AudioTarget(audio.key.trackId.orEmpty(), audio.name)
 
@@ -380,7 +395,7 @@ internal fun LibraryAudioPage(
             return
         }
         if (adding.isEmpty()) {
-            confirming = ArrayList(dropping.mapNotNull { it.key.trackId })
+            ask(dropping.mapNotNull { it.key.trackId })
             return
         }
         // Additions only. What was unchecked is kept and offered for removal once they are saved.
@@ -392,14 +407,21 @@ internal fun LibraryAudioPage(
 
     fun confirmRemoval() {
         val targets = removing.map(::target)
-        val outcome = changes.remove(row.id, targets, libraryRootPath, mutationGateway)
+        val outcome = if (confirmingReplaced) {
+            // Checked again here, and by the core as it deletes.
+            val current = replacing?.takeIf { audioReplacementReady(it, row.audioInventory) } ?: return
+            changes.removeReplaced(current, libraryRootPath, mutationGateway)
+        } else {
+            changes.remove(row.id, targets, libraryRootPath, mutationGateway)
+        }
         unwanted = ArrayList(unwanted - targets.map { it.trackId }.toSet())
-        confirming = arrayListOf()
+        ask(emptyList())
         scope.launch { if (outcome.await()) onBack() }
     }
 
-    val notices = audioChangeNotices(mine)
-    val ready = audioRemovalsReady(mine).filter { offered -> rows.any { it.key.trackId == offered.trackId } }
+    val notices = audioChangeNotices(mine, replacements, inventory)
+    val ready = audioRemovalsReady(replacements, inventory)
+        .filter { offered -> rows.any { it.key.trackId == offered.old.trackId } }
     val list = rememberLazyListState()
     // A result must not arrive above what the viewer can see.
     LaunchedEffect(notices) { if (notices.isNotEmpty()) list.animateScrollToItem(0) }
@@ -407,7 +429,7 @@ internal fun LibraryAudioPage(
     val artwork = rememberLibraryArtwork(row.thumbnailPath)
     val glow = (artwork?.color ?: libraryTint(row.id)).copy(alpha = if (isLightGround()) 0.14f else 0.28f)
     Column(Modifier.fillMaxSize().videoGlow(glow)) {
-        LibraryPageBar("Back to video details") { if (removing.isEmpty()) onBack() else confirming = arrayListOf() }
+        LibraryPageBar("Back to video details") { if (removing.isEmpty()) onBack() else ask(emptyList()) }
         Column(Modifier.padding(horizontal = ScreenMargin)) {
             LibraryTitle("Audio languages")
             if (!isLargestText()) {
@@ -429,10 +451,10 @@ internal fun LibraryAudioPage(
                 item(key = LibraryAudioResultKey) {
                     AudioResults(
                         notices,
-                        removable = ready,
-                        onRemove = { confirming = arrayListOf(it.trackId) },
-                        onDismiss = { changes.log.acknowledge(row.id) }
-                            .takeIf { audioResultsDismissable(mine) },
+                        removable = ready.map { it.old },
+                        onRemove = { ask(listOf(it.trackId), replaced = true) },
+                        onDismiss = { changes.log.acknowledge(row.id, inventory) }
+                            .takeIf { audioResultsDismissable(mine, replacements, inventory) },
                     )
                 }
             }
@@ -476,7 +498,7 @@ internal fun LibraryAudioPage(
                         removable = audioRowRemovable(audio),
                         enabled = !busy,
                         onFetch = { changes.repair(row.id, target(audio), libraryRootPath, downloadGateway) },
-                        onRemove = { confirming = arrayListOf(audio.key.trackId.orEmpty()) },
+                        onRemove = { ask(listOf(audio.key.trackId.orEmpty())) },
                     )
                 }
             }
@@ -506,18 +528,22 @@ internal fun LibraryAudioPage(
             if (removing.isNotEmpty()) {
                 // Taller than the draft's summary: every track to be deleted has to be readable.
                 AudioFooterText(
-                    libraryAudioRemovalQuestion(removing) +
-                        libraryAudioUnsavedNote(mine, removing.mapNotNull { it.key.trackId }),
+                    if (blocked && replacing != null) {
+                        audioRemovalBlockedWarning(replacing, inventory)
+                    } else {
+                        libraryAudioRemovalQuestion(removing) +
+                            libraryAudioUnsavedNote(mine, removing.mapNotNull { it.key.trackId })
+                    },
                     maxLines = 8,
                 )
                 LibraryButtonPair(
                     stacked = isLargeText(),
                     cancelLabel = "Cancel removal",
-                    onCancel = { confirming = arrayListOf() },
+                    onCancel = { ask(emptyList()) },
                     confirmLabel = "Confirm removal",
                     onConfirm = { confirmRemoval() },
                     confirmTone = GlassButtonTone.Destructive,
-                    confirmEnabled = !busy,
+                    confirmEnabled = !busy && !blocked,
                 )
             } else {
                 val replacement = libraryAudioReplacementNote(adding.map { it.name }, dropping.map { it.name })
@@ -610,8 +636,8 @@ internal fun StoredAudioProblemRow(
 @Composable
 private fun AudioResults(
     notices: List<String>,
-    removable: List<AudioChange>,
-    onRemove: (AudioChange) -> Unit,
+    removable: List<AudioTarget>,
+    onRemove: (AudioTarget) -> Unit,
     onDismiss: (() -> Unit)?,
 ) {
     Column(

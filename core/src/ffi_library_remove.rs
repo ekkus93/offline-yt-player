@@ -1,5 +1,6 @@
 use crate::{
-    CoreError, LibraryStore, delete_library_item_audio_language, delete_library_item_owned_assets,
+    CoreError, LibraryStore, ReplacedAudioRemoval, delete_library_item_audio_language,
+    delete_library_item_owned_assets, delete_replaced_library_item_audio_language,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -8,6 +9,14 @@ use std::sync::Arc;
 pub struct FfiLibraryRemoveResult {
     pub removed: bool,
     pub item_id: Option<String>,
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiReplacedAudioRemoveResult {
+    pub removed: bool,
+    /// Why nothing was deleted: these replacement languages are not all playable.
+    pub unready_track_ids: Vec<String>,
     pub error_message: Option<String>,
 }
 
@@ -97,6 +106,40 @@ impl FfiLibraryRemoveService {
                 item_id: None,
                 error_message: Some(message),
             },
+        }
+    }
+
+    /// Removes an extra audio language that others replace, only if every one of
+    /// `replacement_track_ids` is still on this phone and playable.
+    pub fn remove_replaced_audio_language(
+        &self,
+        library_root: String,
+        item_id: String,
+        track_id: String,
+        replacement_track_ids: Vec<String>,
+        confirmed: bool,
+    ) -> FfiReplacedAudioRemoveResult {
+        let outcome = if confirmed {
+            delete_replaced_library_item_audio_language(
+                &self.library,
+                Path::new(&library_root),
+                &item_id,
+                &track_id,
+                &replacement_track_ids,
+            )
+            .map_err(|error| error.message)
+        } else {
+            Err("Destructive audio language removal requires explicit confirmation".into())
+        };
+        let (removed, unready_track_ids, error_message) = match outcome {
+            Ok(ReplacedAudioRemoval::Removed) => (true, Vec::new(), None),
+            Ok(ReplacedAudioRemoval::NotReady(tracks)) => (false, tracks, None),
+            Err(message) => (false, Vec::new(), Some(message)),
+        };
+        FfiReplacedAudioRemoveResult {
+            removed,
+            unready_track_ids,
+            error_message,
         }
     }
 
