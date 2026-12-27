@@ -5,7 +5,10 @@ use super::restored::{Library, RESTORED, names};
 use super::*;
 use crate::audio_language_add::repair_audio_language;
 use crate::download::test_hooks::{on_next_publication, on_next_replacement, on_next_write};
-use crate::{FfiDownloadControlService, FfiStartupReconciliationService};
+use crate::{
+    FfiDownloadControlService, FfiStartupReconciliationService, ReplacedAudioRemoval,
+    delete_replaced_library_item_audio_language,
+};
 use std::path::Path;
 
 const DAMAGED: &[u8] = b"damaged";
@@ -708,4 +711,145 @@ fn adding_a_language_never_writes_over_an_unknown_file() {
         assert!(setup.library.staged_job_ids().unwrap().is_empty());
         assert_eq!(names(french.parent().unwrap()), ["fr.4.m4a"]);
     }
+}
+
+/// German is to be removed once French replaces it.
+fn replace_german(library: &Library) -> Result<ReplacedAudioRemoval, crate::CoreError> {
+    delete_replaced_library_item_audio_language(
+        &library.setup.library,
+        library.setup.dir.path(),
+        ITEM,
+        "de.4",
+        &["fr.4".to_owned()],
+    )
+}
+
+fn assert_german_waits(library: &Library) {
+    assert_eq!(
+        replace_german(library).unwrap(),
+        ReplacedAudioRemoval::NotReady(vec!["fr.4".into()])
+    );
+    library.assert_everything_else_kept();
+}
+
+fn assert_german_removed(library: &Library) {
+    assert_eq!(
+        replace_german(library).unwrap(),
+        ReplacedAudioRemoval::Removed
+    );
+    assert_eq!(std::fs::read(library.french()).unwrap(), BODY);
+    assert_eq!(names(&library.directory.join("audio")), ["fr.4.m4a"]);
+}
+
+/// A replacement that is only staged, or published but not yet recorded, replaces nothing.
+#[test]
+fn a_replacement_that_is_still_being_saved_keeps_the_old_language() {
+    // Transferred, not published.
+    let at_commit = Library::with_french_lost();
+    at_commit.repair(at_commit.setup.fresh_source());
+    assert_german_waits(&at_commit);
+    let seen = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (database, root, ran) = (
+        at_commit.setup.database.clone(),
+        at_commit.setup.dir.path().to_owned(),
+        std::rc::Rc::clone(&seen),
+    );
+    on_next_publication(move |_| {
+        let store = LibraryStore::open(database).unwrap();
+        let waits = delete_replaced_library_item_audio_language(
+            &store,
+            &root,
+            ITEM,
+            "de.4",
+            &["fr.4".to_owned()],
+        );
+        assert_eq!(
+            waits.unwrap(),
+            ReplacedAudioRemoval::NotReady(vec!["fr.4".into()])
+        );
+        // Nor may the language being published be removed under it.
+        let busy = delete_replaced_library_item_audio_language(
+            &store,
+            &root,
+            ITEM,
+            "fr.4",
+            &["de.4".to_owned()],
+        );
+        assert!(busy.is_err(), "{busy:?}");
+        ran.set(true);
+    });
+    assert!(at_commit.run().completed);
+    assert!(seen.get());
+    assert_german_removed(&at_commit);
+
+    // The same with a pause in between, and after a death once the copy was made: the
+    // file is then there and the right size, but its download is not finished.
+    let paused = Library::with_french_lost();
+    paused.repair(paused.setup.fresh_source());
+    paused.stop_before_commit();
+    assert_german_waits(&paused);
+    std::fs::write(paused.french(), BODY).unwrap();
+    assert_german_waits(&paused);
+    paused.die_and_restart();
+    assert_german_waits(&paused);
+    assert!(paused.run().completed);
+    assert_german_removed(&paused);
+}
+
+/// A removal asked for while the file is being written waits, then takes all of it.
+#[test]
+fn a_language_removal_waits_for_its_publication_and_then_removes_everything() {
+    let library = Library::with_french_lost();
+    library.repair(library.setup.fresh_source());
+    let (database, root) = (
+        library.setup.database.clone(),
+        library.setup.dir.path().to_owned(),
+    );
+    let removal = Arc::new(std::sync::Mutex::new(None));
+    let started = Arc::clone(&removal);
+    on_next_write(move |_| {
+        assert!(crate::publication::is_locked());
+        *started.lock().unwrap() = Some(thread::spawn(move || {
+            crate::delete_library_item_audio_language(
+                &LibraryStore::open(database).unwrap(),
+                &root,
+                ITEM,
+                "fr.4",
+            )
+        }));
+    });
+
+    assert!(library.run().completed);
+    let removed = removal.lock().unwrap().take().unwrap().join().unwrap();
+
+    removed.unwrap();
+    assert_removed_french_left_nothing(&library);
+}
+
+#[test]
+fn removing_a_paused_language_drops_what_it_had_staged() {
+    let library = Library::with_french_lost();
+    library.repair(library.setup.fresh_source());
+    library.stop_before_commit();
+
+    crate::delete_library_item_audio_language(
+        &library.setup.library,
+        library.setup.dir.path(),
+        ITEM,
+        "fr.4",
+    )
+    .unwrap();
+
+    assert!(!library.run().executed);
+    assert_removed_french_left_nothing(&library);
+}
+
+fn assert_removed_french_left_nothing(library: &Library) {
+    assert_eq!(
+        library.setup.asset_ids(),
+        ["audio", "audio:de:de.4", "video"]
+    );
+    assert_eq!(library.setup.state_of(&job("fr")), None);
+    assert_eq!(names(&library.directory.join("audio")), ["de.4.m4a"]);
+    assert!(library.setup.library.staged_job_ids().unwrap().is_empty());
 }

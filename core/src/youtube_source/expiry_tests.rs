@@ -28,6 +28,17 @@ const DUB_JOB: &str = "audio:fr:fr.4@job";
 const SPANISH: &str = "140@es.1";
 const SUBTITLE: &str = "subtitle";
 
+/// The adapter plans under the media id. Enqueueing moves a download's files into the
+/// directory of its job, which is where the worker requires an added language to be.
+fn into_job_directory(asset: &mut crate::DownloadPlanAsset) {
+    let owned = crate::deletion::owned_item_directory(JOB).unwrap();
+    let file = asset
+        .relative_path
+        .strip_prefix("items/abcdefghijk/")
+        .expect("planned under the media id");
+    asset.relative_path = owned.join(file).to_string_lossy().into_owned();
+}
+
 /// One stream the source offers: its name on the server, and how YouTube describes it.
 #[derive(Debug, Clone)]
 struct Offered {
@@ -298,10 +309,11 @@ impl App {
         let source = fixture.source();
         let media = futures::executor::block_on(source.resolve(PAGE)).unwrap();
         let languages: Vec<String> = languages.iter().map(|&id| id.to_owned()).collect();
-        let plan = futures::executor::block_on(
+        let mut plan = futures::executor::block_on(
             source.download_plan_with_audio_tracks(&media, choice, subtitle, None, &languages),
         )
         .unwrap();
+        plan.assets.iter_mut().for_each(into_job_directory);
         let app = Self {
             directory: tempfile::tempdir().unwrap(),
             fixture,
@@ -421,7 +433,7 @@ impl App {
 
     /// A file the download saved before it failed; it is not in the Library.
     fn saved(&self, file: &str) -> Vec<u8> {
-        std::fs::read(self.directory.path().join("items/abcdefghijk").join(file)).unwrap()
+        std::fs::read(self.directory.path().join("items").join(JOB).join(file)).unwrap()
     }
 
     fn assert_choose_again(&self, job: &str, message: &str) {
@@ -525,7 +537,7 @@ fn a_missing_language_format_is_not_replaced_by_another_one() {
         now.push(audio("139@fr.4", "fr.4", false, 128));
         app.expire_mid_language(status, now);
         app.assert_no_request(&["139@fr.4"]);
-        assert_eq!(app.row(DUB_JOB).state, DownloadState::Failed, "{status}");
+        app.assert_choose_again(DUB_JOB, "The source no longer offers this audio language");
         app.assert_video_untouched();
     }
 }
@@ -736,9 +748,10 @@ fn a_language_added_later_keeps_its_stream_across_an_expiry() {
         app.fixture.world().sizes.insert(FRENCH.into(), 120_000);
         let source = app.fixture.source();
         let media = futures::executor::block_on(source.resolve(PAGE)).unwrap();
-        let asset =
+        let mut asset =
             futures::executor::block_on(source.plan_extra_audio_language(&media, "fr.4", "m4a"))
                 .unwrap();
+        into_job_directory(&mut asset);
         let mut plan = app.work_of_video();
         plan.quality.choice_id = "audio-language-add".into();
         plan.assets = vec![asset];
@@ -863,4 +876,139 @@ fn an_old_language_download_asks_for_a_new_choice() {
     app.assert_choose_again(DUB_JOB, "This audio language needs to be chosen again");
     assert_eq!(app.fixture.requests_for(FRENCH), [0, 50_000]);
     app.assert_video_untouched();
+}
+
+/// The adapter as a repair asks it: the video of this test has a name of its own in the
+/// Library, so it is resolved by its page.
+struct ByPage(YouTubeSource);
+
+impl MediaSource for ByPage {
+    fn id(&self) -> &'static str {
+        self.0.id()
+    }
+
+    fn can_handle(&self, url: &str) -> bool {
+        self.0.can_handle(url)
+    }
+
+    fn resolve<'a>(&'a self, _url: &'a str) -> crate::SourceFuture<'a, MediaInfo> {
+        self.0.resolve(PAGE)
+    }
+
+    fn choices<'a>(&'a self, media: &'a MediaInfo) -> crate::SourceFuture<'a, Vec<QualityChoice>> {
+        self.0.choices(media)
+    }
+
+    fn download_plan<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        choice_id: &'a str,
+    ) -> crate::SourceFuture<'a, DownloadPlan> {
+        self.0.download_plan(media, choice_id)
+    }
+
+    fn plan_extra_audio_language<'a>(
+        &'a self,
+        media: &'a MediaInfo,
+        track_id: &'a str,
+        original_container: &'a str,
+    ) -> crate::SourceFuture<'a, DownloadPlanAsset> {
+        self.0
+            .plan_extra_audio_language(media, track_id, original_container)
+    }
+}
+
+/// A repair names the damaged file it may replace and the stream it was planned from. Both
+/// have to survive a link that expires part-way, and an explicit retry.
+#[test]
+fn a_repair_keeps_its_stream_and_its_authorization_across_an_expiry() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Then {
+        SameStream,
+        ChangedBytes,
+        OtherStream,
+    }
+    for status in [403, 410] {
+        for then in [Then::SameStream, Then::ChangedBytes, Then::OtherStream] {
+            let case = format!("{status} {then:?}");
+            let app = App::queued(selected_with_french(), "format:137", &["fr.4"]);
+            app.run(JOB, 10);
+            let root = app.directory.path();
+            let french = root.join("items").join(JOB).join("audio/fr.4.m4a");
+            std::fs::write(&french, b"damaged").unwrap();
+            let source: Arc<dyn MediaSource> = Arc::new(ByPage(app.fixture.source()));
+            let queued = crate::audio_language_add::repair_audio_language(
+                &app.library(),
+                &app.database(),
+                root,
+                JOB,
+                "fr.4",
+                |_| Ok(source),
+            );
+            assert_eq!(queued.unwrap().as_deref(), Some(DUB_JOB));
+            let identity = vec![Some("youtube:itag=140;track=fr.4".to_owned())];
+            assert_eq!(app.identities(DUB_JOB), identity);
+            let authorization = app.work(DUB_JOB).plan.quality.choice_id;
+            assert!(authorization.starts_with("audio-language-repair:7:"));
+
+            app.fixture.world().cuts.insert(FRENCH.into(), 50_000);
+            app.run(DUB_JOB, 20);
+            assert_eq!(app.row(DUB_JOB).state, DownloadState::RetryWait, "{case}");
+            app.fixture.expire(status);
+            match then {
+                Then::SameStream => {}
+                Then::ChangedBytes => {
+                    app.fixture.world().revisions.insert(FRENCH.into(), 1);
+                }
+                Then::OtherStream => {
+                    let mut now = selected();
+                    now.push(audio("139@fr.4", "fr.4", false, 128));
+                    app.fixture.offer(now);
+                }
+            }
+            app.run(DUB_JOB, LATER);
+
+            let partial = french.with_file_name(".fr.4.m4a.partial");
+            if then == Then::OtherStream {
+                let gone = "The source no longer offers this audio language";
+                app.assert_choose_again(DUB_JOB, gone);
+                assert_eq!(std::fs::read(&french).unwrap(), b"damaged");
+                assert_eq!(std::fs::read(&partial).unwrap(), app.body(FRENCH)[..50_000]);
+                let control = crate::FfiDownloadControlService::open(
+                    app.database().to_string_lossy().into_owned(),
+                )
+                .unwrap();
+                assert!(control.retry(DUB_JOB.into()).updated);
+                assert_eq!(app.identities(DUB_JOB), identity);
+                assert_eq!(app.work(DUB_JOB).plan.quality.choice_id, authorization);
+                app.run(DUB_JOB, LATER * 2);
+                app.assert_choose_again(DUB_JOB, gone);
+                app.assert_no_request(&["139@fr.4"]);
+                assert_eq!(std::fs::read(&french).unwrap(), b"damaged");
+            } else {
+                assert_eq!(app.row(DUB_JOB).state, DownloadState::Completed, "{case}");
+                assert_eq!(app.file(DUB_ASSET), app.body(FRENCH), "{case}");
+                // Saved, cut, refused; then resumed, or started over for other bytes.
+                let requests = app.fixture.requests_for(FRENCH);
+                if then == Then::SameStream {
+                    assert_eq!(requests, [0, 0, 50_000, 50_000], "{case}");
+                } else {
+                    assert_eq!(requests, [0, 0, 50_000, 50_000, 0], "{case}");
+                }
+                let item = app.library().get(JOB).unwrap().unwrap();
+                let saved = item
+                    .assets
+                    .iter()
+                    .find(|a| a.asset_id == DUB_ASSET)
+                    .unwrap();
+                assert_eq!(
+                    saved.sha256,
+                    Some(crate::download::file_digest(&french).unwrap())
+                );
+                assert!(!partial.exists(), "{case}");
+                assert!(app.library().staged_job_ids().unwrap().is_empty(), "{case}");
+            }
+            app.assert_video_untouched();
+        }
+    }
 }
