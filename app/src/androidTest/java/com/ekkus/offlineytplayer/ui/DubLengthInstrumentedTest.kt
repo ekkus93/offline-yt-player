@@ -213,10 +213,15 @@ class DubLengthInstrumentedTest {
         assertEquals(20_000L, player { duration })
     }
 
-    /** The length label; at the end the position reads the same, so that node is left out. */
+    /**
+     * The length label; at the end the position reads the same, so that node is left out. The
+     * screen reads the length from the player every 250 ms, so it can follow a ready player.
+     */
     private fun assertShownDuration() {
         val positions = androidx.compose.ui.test.hasContentDescription("Position ", substring = true)
-        compose.onNode(androidx.compose.ui.test.hasText("0:20") and !positions).assertIsDisplayed()
+        val length = androidx.compose.ui.test.hasText("0:20") and !positions
+        compose.waitUntil(5_000) { compose.onAllNodes(length).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(length).assertIsDisplayed()
     }
 
     private fun awaitShownPosition(clock: String) = compose.waitUntil(5_000) {
