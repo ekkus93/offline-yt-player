@@ -5,6 +5,9 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -105,19 +108,32 @@ abstract class LibraryAudioLanguagesTestBase {
         compose.libraryAction("Details")
         awaitSummary(summary)
         compose.onNodeWithText("Audio languages").performClick()
-        compose.waitUntil(10_000) { exists(isToggleable() and hasText("English")) }
+        awaitRow("English")
     }
 
     protected fun row(language: String) = compose.onNode(isToggleable() and hasText(language))
 
     protected fun awaitRow(language: String) =
-        compose.waitUntil(10_000) { exists(isToggleable() and hasText(language)) }
+        awaitShown("the $language row", 10_000, isToggleable() and hasText(language))
 
-    protected fun awaitText(text: String) = compose.waitUntil(15_000) { exists(hasText(text)) }
+    protected fun awaitText(text: String) = awaitShown("\"$text\"", 15_000, hasText(text))
 
     /** The Audio languages row reads out every name, also when it has room to show only a count. */
     protected fun awaitSummary(names: String) =
-        compose.waitUntil(15_000) { exists(hasContentDescription("Audio languages, $names")) }
+        awaitShown("the summary $names", 15_000, hasContentDescription("Audio languages, $names"))
+
+    /** Fails with what the screen showed instead and what was requested, which a CI log keeps. */
+    private fun awaitShown(what: String, timeoutMs: Long, matcher: SemanticsMatcher) {
+        try {
+            compose.waitUntil(timeoutMs) { exists(matcher) }
+        } catch (timeout: ComposeTimeoutException) {
+            val shown = runCatching {
+                compose.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+                    .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
+            }
+            throw AssertionError("Waited $timeoutMs ms for $what. Shown: $shown. Requested: ${server.requests}", timeout)
+        }
+    }
 
     /** False, not a failure, while a just-launched activity has not composed yet. */
     protected fun exists(matcher: SemanticsMatcher): Boolean =
