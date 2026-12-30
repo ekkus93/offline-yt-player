@@ -71,6 +71,7 @@ for base_class in \
     com.ekkus.offlineytplayer.downloads.DownloadSchedulerExtrasInstrumentedTest \
     com.ekkus.offlineytplayer.NetworkCapabilitySmokeTest \
     com.ekkus.offlineytplayer.playback.PlaybackServiceMediaButtonStartInstrumentedTest \
+    com.ekkus.offlineytplayer.export.AudioExportInstrumentedTest \
     com.ekkus.offlineytplayer.settings.AppSettingsStoreInstrumentedTest \
     com.ekkus.offlineytplayer.settings.SettingsPagesRuntimeInstrumentedTest \
     com.ekkus.offlineytplayer.ui.AddKeyboardInstrumentedTest \
