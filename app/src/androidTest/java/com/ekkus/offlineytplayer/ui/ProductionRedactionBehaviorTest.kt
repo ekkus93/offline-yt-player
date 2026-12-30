@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.platform.LocalContext
 import android.content.ContextWrapper
 import android.content.Intent
@@ -113,7 +114,15 @@ class ProductionRedactionBehaviorTest {
             }
         }
         compose.setContent {
-            CompositionLocalProvider(LocalContext provides interceptingContext) {
+            // LibraryScreen registers an activity-result launcher for audio export. The
+            // context override below replaces the host activity it would fall back to, so
+            // the owner resolved here (while LocalContext is still the activity) is carried
+            // over explicitly.
+            val registryOwner = checkNotNull(LocalActivityResultRegistryOwner.current)
+            CompositionLocalProvider(
+                LocalContext provides interceptingContext,
+                LocalActivityResultRegistryOwner provides registryOwner,
+            ) {
                 LibraryScreen(
                     onAdd = {},
                     onPlay = {},
