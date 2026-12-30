@@ -112,3 +112,5 @@ The owner asked whether the two failed CI lanes (Android smoke, Android fixture 
 Combined with the earlier local emulator reproduction of every lane on the same commit (base smoke, required smoke, fixture-source lane, unit/lint/assemblies), no failure reproduces on any device or environment. The CI error text is only the generic exit-code-1 annotation (the token here cannot download job logs), so the exact CI error remains unconfirmed; the working hypothesis stays emulator-runner flakiness. Certainty needs a "Re-run failed jobs" on runs 52823157964 and 52823158122, a log paste, or a fixed gh token on this host.
 
 Debug-profile libraries were restored after each stage and verified plain (no fixture markers); the phone keeps only com.ekkus.offlineytplayer.
+
+Update: resolved as emulator-runner flakiness. The docs-only follow-up push (6d365be) superseded the failed runs and every workflow passed on the same app code, including the two lanes that failed on 650be86: Android smoke run 52836627509 (success) and Android fixture source run 52836627706 (success). No code change was needed; the 650be86 failures were not reproducible on any device or environment.
