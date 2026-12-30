@@ -40,6 +40,7 @@ It is a dependency inventory for engineering, release, and legal review; it does
 | `core/Cargo.toml` | `dependencies` | `futures` | `0.3` |
 | `core/Cargo.toml` | `dependencies` | `reqwest` | `0.12` |
 | `core/Cargo.toml` | `dependencies` | `rusqlite` | `0.41` |
+| `core/Cargo.toml` | `dependencies` | `rusty_mp3` | `=1.8.1` |
 | `core/Cargo.toml` | `dependencies` | `serde` | `1.0` |
 | `core/Cargo.toml` | `dependencies` | `serde_json` | `1.0` |
 | `core/Cargo.toml` | `dependencies` | `sha2` | `0.10` |
@@ -49,6 +50,14 @@ It is a dependency inventory for engineering, release, and legal review; it does
 | `core/Cargo.toml` | `dev-dependencies` | `tempfile` | `3.20` |
 | `core/Cargo.toml` | `dev-dependencies` | `tiny_http` | `0.12` |
 | `tools/uniffi-bindgen/Cargo.toml` | `dependencies` | `uniffi` | `0.31` |
+
+## Rust crate licence notes
+
+Licence texts the manifest table does not carry, kept in `docs/licenses/`.
+
+| Crate | Licence | Source | Licence text |
+| --- | --- | --- | --- |
+| `rusty_mp3` | Apache-2.0 (upstream `LICENSE`); bundles `src/dmath/` copied from Rust `libm`, MIT | https://github.com/Remade-With-Rust/remade_ffmpeg_rs | `docs/licenses/rusty_mp3-libm-MIT.txt` |
 
 ## Bundled assets in `app/src/main/res`
 

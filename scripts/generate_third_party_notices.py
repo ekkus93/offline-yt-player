@@ -52,6 +52,16 @@ RUST_MANIFESTS = [
     ROOT / "core" / "Cargo.toml",
     ROOT / "tools" / "uniffi-bindgen" / "Cargo.toml",
 ]
+# Licence obligations the manifest table does not carry: crates whose bundled
+# code needs a third-party licence text kept in docs/licenses/.
+RUST_LICENSE_NOTES = (
+    (
+        "rusty_mp3",
+        "Apache-2.0 (upstream `LICENSE`); bundles `src/dmath/` copied from Rust `libm`, MIT",
+        "https://github.com/Remade-With-Rust/remade_ffmpeg_rs",
+        "docs/licenses/rusty_mp3-libm-MIT.txt",
+    ),
+)
 
 
 def load_toml(path: Path) -> dict[str, Any]:
@@ -129,13 +139,32 @@ def generate() -> str:
         "| --- | --- | --- | --- |",
     ])
 
+    rust_crates: set[str] = set()
     for manifest in RUST_MANIFESTS:
         data = load_toml(manifest)
         rel = manifest.relative_to(ROOT).as_posix()
         for scope in ("dependencies", "dev-dependencies", "build-dependencies"):
             deps = data.get(scope, {})
+            rust_crates.update(deps)
             for name in sorted(deps):
                 lines.append(f"| `{rel}` | `{scope}` | `{name}` | `{rust_version(deps[name])}` |")
+
+    lines.extend([
+        "",
+        "## Rust crate licence notes",
+        "",
+        "Licence texts the manifest table does not carry, kept in `docs/licenses/`.",
+        "",
+        "| Crate | Licence | Source | Licence text |",
+        "| --- | --- | --- | --- |",
+    ])
+    for crate, licence, source, text in RUST_LICENSE_NOTES:
+        if crate not in rust_crates:
+            raise SystemExit(
+                f"RUST_LICENSE_NOTES names crate {crate!r}, which no Rust manifest lists; "
+                "remove the note or the dependency"
+            )
+        lines.append(f"| `{crate}` | {licence} | {source} | `{text}` |")
 
     lines.extend([
         "",
