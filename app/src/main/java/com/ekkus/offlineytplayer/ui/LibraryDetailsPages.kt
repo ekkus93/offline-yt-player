@@ -1,5 +1,6 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -46,11 +52,14 @@ import com.ekkus.offlineytplayer.export.AudioExportFormat
 import com.ekkus.offlineytplayer.export.AudioExportOffer
 import com.ekkus.offlineytplayer.export.AudioExportPlan
 import com.ekkus.offlineytplayer.export.AudioExportProgress
+import com.ekkus.offlineytplayer.export.estimateRemainingMs
+import com.ekkus.offlineytplayer.export.formatDuration
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.NamedSubtitle
 import com.ekkus.offlineytplayer.playback.SubtitleNames
 import com.ekkus.offlineytplayer.playback.storedAudioLanguageName
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 // Video details, a page for the viewer, with renaming and the removal confirmation.
 
@@ -345,6 +354,7 @@ internal data class AudioExportRun(
     val format: AudioExportFormat,
     val fileName: String,
     val progress: AudioExportProgress?,
+    val startedAtMs: Long,
 )
 
 /**
@@ -402,32 +412,47 @@ internal fun LibraryExportPage(
                 message?.let { LibraryMessage(it, inset = false) }
             } else {
                 val progress = run.progress
+                // The clock ticks while the export runs, so the elapsed time keeps moving
+                // even between progress reports.
+                var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+                LaunchedEffect(run.startedAtMs) {
+                    while (true) {
+                        delay(500)
+                        nowMs = SystemClock.elapsedRealtime()
+                    }
+                }
+                val elapsedMs = (nowMs - run.startedAtMs).coerceAtLeast(0)
+                val fraction = progress?.fraction
                 Text(
                     "Saving ${run.fileName}…",
                     modifier = Modifier.padding(top = 10.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (progress?.fraction == null) {
+                if (fraction == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
-                    Text(
-                        "Working…",
-                        modifier = Modifier.padding(top = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 } else {
-                    val fraction = progress.fraction
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     )
-                    Text(
-                        "${(fraction * 100).toInt()}%",
-                        modifier = Modifier.padding(top = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+                Text(
+                    buildString {
+                        append(if (fraction != null) "${(fraction * 100).toInt()}%" else "Working…")
+                        append(" · ")
+                        append(formatDuration(elapsedMs))
+                        append(" elapsed")
+                        val remainingMs = estimateRemainingMs(elapsedMs, fraction)
+                        if (remainingMs != null) {
+                            append(" · about ")
+                            append(formatDuration(remainingMs))
+                            append(" left")
+                        }
+                    },
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         if (!running) {

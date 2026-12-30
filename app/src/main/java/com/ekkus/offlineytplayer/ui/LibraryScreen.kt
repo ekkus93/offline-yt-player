@@ -3,6 +3,7 @@ package com.ekkus.offlineytplayer.ui
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -233,7 +234,7 @@ internal fun LibraryScreen(
     var exportJob by remember { mutableStateOf<Job?>(null) }
 
     fun beginAudioExport(pending: PendingAudioExport, destination: Uri) {
-        exportRun = AudioExportRun(pending.format, pending.fileName, null)
+        exportRun = AudioExportRun(pending.format, pending.fileName, null, SystemClock.elapsedRealtime())
         exportJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
