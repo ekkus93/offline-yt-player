@@ -1,6 +1,6 @@
 # ADR 0009: Exporting a saved video's audio as a file
 
-Status: adopted; implementation started 2026-12-30. The owner decided the points under "Decision" on 2026-12-25, and the encoder, bit rate and decode approach on 2026-12-30 ("Decisions of 2026-12-30" below).
+Status: adopted; v1 built 2026-12-30 (core `4961bdd`, Android `cb07f7c`); the owner-hand phone check and the owner confirmation below are still open. The owner decided the points under "Decision" on 2026-12-25, and the encoder, bit rate and decode approach on 2026-12-30 ("Decisions of 2026-12-30" below).
 
 ## Context
 
@@ -64,10 +64,19 @@ Decoding happens on the Android side, encoding in the core:
 - The file name comes from the video title. v1 writes no ID3 tags; tagging is follow-up work.
 - Which other formats, if any, beyond MP3 and the original-format copy: not decided; v1 ships those two.
 
+## Built (2026-12-30)
+
+v1 is implemented and verified on the x86_64 emulator (`ci29`, API 29), not yet on a phone:
+
+- Core (`4961bdd`): `core/src/audio_export.rs` wrapper (11 unit tests) and `core/src/ffi_audio_export.rs` (`FfiMp3Encoder`, `ffi_mp3_default_bitrate_kbps`); `rusty_mp3 = "=1.8.1"`; notices regenerated with the libm-MIT note.
+- Android (`cb07f7c`): `export/` package (offer resolution, MediaCodec to PCM decode, export orchestration), the "Save audio" row on Video details, and the export page with progress and cancel. 7 JVM unit tests and 5 instrumented tests pass on the emulator: AAC-m4a, Opus-webm and a combined video's track all produce structurally valid MP3s (sync, Info tag, plausible size), progress reaches the end, and the original-file copy path is covered by the plan tests.
+- Not built in v1: ID3 tags, export of a combined video's audio in the original format (MP3 only), and anything beyond the Library screen's lifetime: leaving the Library tab cancels a running export.
+
 ## Open
 
 - Owner confirmation of the original-format scope above.
-- Progress, cancel and error presentation during a long export, and whether it needs the foreground service the downloads use.
+- The owner-hand phone check of the whole flow (follow-up TODO NEXT-43); the first arm64 runtime evidence will come from it.
+- Whether a long export needs the foreground service the downloads use; v1 cancels the export when the viewer leaves the Library tab.
 - ID3 tagging (title, artist) as follow-up work.
 
 ## Release
