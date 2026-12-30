@@ -64,7 +64,7 @@ class LibraryDetailsNoticeInstrumentedTest {
                         Box(Modifier.requiredSize(width.dp, height.dp)) {
                             LibraryDetailsPage(
                                 row, null, "Downloading Japanese audio. See Downloads. Spanish audio is saved.",
-                                {}, {}, {}, {}, {}, {}, {},
+                                {}, {}, {}, {}, {}, {}, {}, {},
                             )
                         }
                     }

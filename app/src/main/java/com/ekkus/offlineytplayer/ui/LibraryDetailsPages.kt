@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -41,6 +42,10 @@ import com.ekkus.offlineytplayer.R
 import com.ekkus.offlineytplayer.coregateway.CoreAudioFileState
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetails
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.export.AudioExportFormat
+import com.ekkus.offlineytplayer.export.AudioExportOffer
+import com.ekkus.offlineytplayer.export.AudioExportPlan
+import com.ekkus.offlineytplayer.export.AudioExportProgress
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.NamedSubtitle
 import com.ekkus.offlineytplayer.playback.SubtitleNames
@@ -88,6 +93,7 @@ internal fun LibraryDetailsPage(
     onPlay: (LocalPlaybackAsset) -> Unit,
     onAudioLanguages: () -> Unit,
     onSubtitles: () -> Unit,
+    onSaveAudio: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
     onManage: () -> Unit,
@@ -115,6 +121,7 @@ internal fun LibraryDetailsPage(
                 row,
                 onAudioLanguages,
                 onSubtitles,
+                onSaveAudio,
                 Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = 14.dp, bottom = 12.dp),
             )
         }
@@ -242,6 +249,7 @@ private fun LibraryDetailsRows(
     row: LibraryRowModel,
     onAudioLanguages: () -> Unit,
     onSubtitles: () -> Unit,
+    onSaveAudio: () -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -251,13 +259,19 @@ private fun LibraryDetailsRows(
             !row.storedAudio.originalLanguage.isNullOrBlank() || row.storedAudio.extraTracks.isNotEmpty() ||
                 !row.audioInventory.isNullOrEmpty()
             )
-        val languages = ownAudio && LibraryPlaybackRoute.assetFor(row) != null
-        val count = if (languages) 2 else 1
+        val exportAsset = LibraryPlaybackRoute.assetFor(row)
+        val languages = ownAudio && exportAsset != null
+        // The export row appears whenever the item has a playable asset; an offer that is
+        // unavailable (a remembered language whose file is gone) hides it, like the language row.
+        val exportOffer = exportAsset?.let(AudioExportPlan::offerFor)
+        val exportable = exportOffer != null && exportOffer !is AudioExportOffer.Unavailable
+        val count = (if (languages) 1 else 0) + 1 + (if (exportable) 1 else 0)
+        var index = 0
         if (languages) {
             LibraryValueRow(
                 "Audio languages",
                 libraryAudioSummary(row),
-                joinedShape(0, count),
+                joinedShape(index++, count),
                 onAudioLanguages,
                 shortValue = AddPresentation.audioShortValue(
                     libraryLanguageNames(row).ifEmpty { listOf(libraryAudioSummary(row)) },
@@ -267,12 +281,21 @@ private fun LibraryDetailsRows(
         LibraryValueRow(
             "Subtitles",
             librarySubtitleNames(row),
-            joinedShape(count - 1, count),
+            joinedShape(index++, count),
             onSubtitles,
             shortValue = AddPresentation.audioShortValue(
                 librarySubtitleList(row).ifEmpty { listOf("None") },
             ),
         )
+        if (exportable && exportOffer != null) {
+            LibraryValueRow(
+                "Save audio",
+                if (exportOffer is AudioExportOffer.Mp3AndOriginal) "MP3 or original file" else "MP3",
+                joinedShape(index, count),
+                onSaveAudio,
+                shortValue = "MP3",
+            )
+        }
     }
 }
 
@@ -313,6 +336,127 @@ internal fun LibraryManagePage(row: LibraryRowModel, onBack: () -> Unit, onRenam
         ) {
             ProgramTextButton("Rename", onRename, GlassButtonTone.Quiet, Modifier.fillMaxWidth(), icon = R.drawable.ic_edit)
             ProgramTextButton("Remove", onRemove, GlassButtonTone.Destructive, Modifier.fillMaxWidth(), icon = R.drawable.ic_delete)
+        }
+    }
+}
+
+/** The audio export in flight on the export page: which format, the file being written, and progress. */
+internal data class AudioExportRun(
+    val format: AudioExportFormat,
+    val fileName: String,
+    val progress: AudioExportProgress?,
+)
+
+/**
+ * Saving one video's audio as a file (ADR 0009): choose the format, then watch
+ * or cancel the export while the system file picker's destination receives it.
+ * The original-format choice appears only when the selected audio is a
+ * standalone file that can be copied unchanged.
+ */
+@Composable
+internal fun LibraryExportPage(
+    row: LibraryRowModel,
+    offer: AudioExportOffer,
+    run: AudioExportRun?,
+    message: String?,
+    onBack: () -> Unit,
+    onChooseMp3: () -> Unit,
+    onChooseOriginal: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val running = run != null
+    Column(Modifier.fillMaxSize()) {
+        LibraryPageBar(if (running) "Cancel export" else "Back to video details", if (running) onCancel else onBack)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = ScreenMargin, end = ScreenMargin, top = 12.dp),
+        ) {
+            LibraryFocusTitle(row)
+            if (run == null) {
+                Text(
+                    if (offer is AudioExportOffer.Unavailable) {
+                        offer.reason
+                    } else {
+                        "Save this video's audio as a file you can use outside the app. You choose where it goes."
+                    },
+                    modifier = Modifier.padding(top = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (offer is AudioExportOffer.Mp3AndOriginal) {
+                    Text(
+                        "MP3 re-encodes the audio; the original file is copied unchanged.",
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (offer is AudioExportOffer.Mp3Only) {
+                    Text(
+                        "This video's audio is inside its video file, so only MP3 is offered.",
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                message?.let { LibraryMessage(it, inset = false) }
+            } else {
+                val progress = run.progress
+                Text(
+                    "Saving ${run.fileName}…",
+                    modifier = Modifier.padding(top = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (progress?.fraction == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                    Text(
+                        "Working…",
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val fraction = progress.fraction
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                    Text(
+                        "${(fraction * 100).toInt()}%",
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (!running) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (offer !is AudioExportOffer.Unavailable) {
+                    ProgramTextButton(
+                        "Save as MP3", onChooseMp3, GlassButtonTone.Primary,
+                        Modifier.fillMaxWidth(), icon = R.drawable.ic_download,
+                    )
+                    if (offer is AudioExportOffer.Mp3AndOriginal) {
+                        ProgramTextButton(
+                            "Save original audio file", onChooseOriginal, GlassButtonTone.Quiet,
+                            Modifier.fillMaxWidth(), icon = R.drawable.ic_download,
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 14.dp),
+            ) {
+                ProgramTextButton(
+                    "Cancel export", onCancel, GlassButtonTone.Destructive,
+                    Modifier.fillMaxWidth(), icon = R.drawable.ic_close,
+                )
+            }
         }
     }
 }

@@ -1,6 +1,11 @@
 package com.ekkus.offlineytplayer.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +60,14 @@ import com.ekkus.offlineytplayer.coregateway.AppLibraryMutationGateway
 import com.ekkus.offlineytplayer.coregateway.AppSourceAnalysisGateway
 import com.ekkus.offlineytplayer.coregateway.CoreLibraryDetails
 import com.ekkus.offlineytplayer.coregateway.SourceMetadataPolicy
+import com.ekkus.offlineytplayer.export.AudioExportFormat
+import com.ekkus.offlineytplayer.export.AudioExportOffer
+import com.ekkus.offlineytplayer.export.AudioExportPlan
+import com.ekkus.offlineytplayer.export.AudioExportProgress
+import com.ekkus.offlineytplayer.export.AudioExporter
+import com.ekkus.offlineytplayer.export.exportFileName
+import com.ekkus.offlineytplayer.export.exportMimeType
+import com.ekkus.offlineytplayer.export.originalExportExtension
 import com.ekkus.offlineytplayer.playback.LocalPlaybackAsset
 import com.ekkus.offlineytplayer.playback.LocalPlaybackPolicy
 import com.ekkus.offlineytplayer.resilience.CorruptionRecoveryPolicy
@@ -63,6 +76,7 @@ import com.ekkus.offlineytplayer.settings.AppSettingsSnapshot
 import com.ekkus.offlineytplayer.settings.LibraryLayoutSetting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +116,16 @@ internal object LibraryPlaybackRoute {
 private const val LibraryReloadSettleMs = 2_500L
 
 /** The page open over the Library list. */
-private enum class LibraryPage { Details, Manage, Rename, Remove, Audio, Subtitles }
+private enum class LibraryPage { Details, Manage, Rename, Remove, Audio, Subtitles, Export }
+
+/** Everything [AudioExporter] needs for the export the system file picker is about to run. */
+private data class PendingAudioExport(
+    val asset: LocalPlaybackAsset,
+    val offer: AudioExportOffer,
+    val format: AudioExportFormat,
+    val fileName: String,
+    val sourcePath: String,
+)
 
 @Composable
 internal fun LibraryScreen(
@@ -203,17 +226,115 @@ internal fun LibraryScreen(
         message = null
     }
 
+    // Audio export (ADR 0009): the picker, the job and the progress the page shows.
+    // The job lives with this screen; leaving the Library tab cancels it (v1 scope).
+    var pendingAudioExport by remember { mutableStateOf<PendingAudioExport?>(null) }
+    var exportRun by remember { mutableStateOf<AudioExportRun?>(null) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+
+    fun beginAudioExport(pending: PendingAudioExport, destination: Uri) {
+        exportRun = AudioExportRun(pending.format, pending.fileName, null)
+        exportJob = scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val onProgress: (AudioExportProgress) -> Unit = { progress ->
+                        exportRun = exportRun?.copy(progress = progress)
+                    }
+                    when (pending.format) {
+                        AudioExportFormat.Mp3 -> AudioExporter.exportMp3(
+                            context, pending.asset, pending.offer, destination, onProgress,
+                        )
+                        AudioExportFormat.Original -> AudioExporter.exportOriginal(
+                            context, pending.sourcePath, destination, onProgress,
+                        )
+                    }
+                }
+                exportRun = null
+                showDetails()
+                message = "Saved ${pending.fileName}."
+            } catch (cancelled: CancellationException) {
+                exportRun = null
+                message = "Audio export cancelled."
+            } catch (error: Exception) {
+                exportRun = null
+                message = "Audio export failed: ${SourceMetadataPolicy.diagnostic(error.message ?: error.toString())}"
+            } finally {
+                exportJob = null
+            }
+        }
+    }
+
+    fun cancelAudioExport() {
+        exportJob?.cancel()
+    }
+
+    val audioExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pending = pendingAudioExport
+        pendingAudioExport = null
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val uri = result.data?.data
+        if (pending == null || uri == null) message = "Audio export needs a save location."
+        else beginAudioExport(pending, uri)
+    }
+
+    fun startAudioExport(row: LibraryRowModel) {
+        val asset = LibraryPlaybackRoute.assetFor(row)
+        if (asset == null) {
+            message = LibraryPlaybackRoute.unavailableReason(row) ?: "Audio export is unavailable."
+            return
+        }
+        val offer = AudioExportPlan.offerFor(asset)
+        if (offer is AudioExportOffer.Unavailable) {
+            message = offer.reason
+            return
+        }
+        message = null
+        page = LibraryPage.Export
+    }
+
+    fun startAudioExportPicker(format: AudioExportFormat) {
+        val row = opened ?: return
+        val asset = LibraryPlaybackRoute.assetFor(row) ?: return
+        val offer = AudioExportPlan.offerFor(asset)
+        if (offer is AudioExportOffer.Unavailable) {
+            message = offer.reason
+            page = LibraryPage.Details
+            return
+        }
+        val sourcePath = when (offer) {
+            is AudioExportOffer.Mp3AndOriginal -> offer.target.sourcePath
+            is AudioExportOffer.Mp3Only -> offer.target.sourcePath
+            is AudioExportOffer.Unavailable -> error("unreachable: guarded above")
+        }
+        val extension =
+            if (format == AudioExportFormat.Mp3) "mp3" else originalExportExtension(sourcePath)
+        val fileName = exportFileName(SourceMetadataPolicy.title(row.title), extension)
+        pendingAudioExport = PendingAudioExport(asset, offer, format, fileName, sourcePath)
+        audioExportLauncher.launch(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = exportMimeType(extension)
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            },
+        )
+    }
+
     LaunchedEffect(repositoryToken) {
         // The Audio languages page stays through a refresh, and through the first load after
         // recreation: its own changes refresh the Library, and it checks its draft against the rows.
         val row = openedId?.let { id -> readyRows.firstOrNull { it.id == id } }
         // The Subtitles page stays for the same reason.
         val keepAudio = (page == LibraryPage.Audio || page == LibraryPage.Subtitles) && (!isReady || row != null)
+        // A running export keeps its page; if the row is gone the export is cancelled below.
+        val keepExport = page == LibraryPage.Export && exportRun != null && (!isReady || row != null)
         // Confirmations and drafts never outlive the data they were shown for.
-        if (!keepAudio) page = LibraryPage.Details
+        if (!keepAudio && !keepExport) page = LibraryPage.Details
         renameTitle = ""
         message = null
-        if (!keepAudio) selectedDetails = null
+        if (!keepAudio && !keepExport) selectedDetails = null
+        if (exportRun != null && page != LibraryPage.Export) cancelAudioExport()
         if (isReady) {
             if (row != null) loadDetails(row, announce = false, keepShown = keepAudio) else openedId = null
         }
@@ -305,7 +426,13 @@ internal fun LibraryScreen(
         val details = selectedDetails?.takeIf { it.itemId == opened.id }
         val startRename = { renameTitle = SourceMetadataPolicy.title(opened.title); message = null; page = LibraryPage.Rename }
         val startRemove = { message = null; page = LibraryPage.Remove }
-        BackHandler { if (page == LibraryPage.Details) closePage() else showDetails() }
+        BackHandler {
+            when {
+                page == LibraryPage.Details -> closePage()
+                page == LibraryPage.Export && exportRun != null -> cancelAudioExport()
+                else -> showDetails()
+            }
+        }
         when (page) {
             LibraryPage.Details -> LibraryDetailsPage(
                 row = opened,
@@ -323,11 +450,25 @@ internal fun LibraryScreen(
                 onPlay = onPlay,
                 onAudioLanguages = { message = null; page = LibraryPage.Audio },
                 onSubtitles = { message = null; page = LibraryPage.Subtitles },
+                onSaveAudio = { startAudioExport(opened) },
                 onRename = startRename,
                 onRemove = startRemove,
                 onManage = { message = null; page = LibraryPage.Manage },
             )
             LibraryPage.Manage -> LibraryManagePage(opened, onBack = { showDetails() }, onRename = startRename, onRemove = startRemove)
+            LibraryPage.Export -> {
+                val exportOffer = LibraryPlaybackRoute.assetFor(opened)?.let(AudioExportPlan::offerFor)
+                LibraryExportPage(
+                    row = opened,
+                    offer = exportOffer ?: AudioExportOffer.Unavailable("This video's audio is unavailable."),
+                    run = exportRun,
+                    message = message,
+                    onBack = { showDetails() },
+                    onChooseMp3 = { startAudioExportPicker(AudioExportFormat.Mp3) },
+                    onChooseOriginal = { startAudioExportPicker(AudioExportFormat.Original) },
+                    onCancel = { cancelAudioExport() },
+                )
+            }
             LibraryPage.Rename -> LibraryRenamePage(
                 row = opened,
                 details = details,

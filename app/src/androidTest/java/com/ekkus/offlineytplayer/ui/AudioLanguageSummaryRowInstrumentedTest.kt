@@ -124,7 +124,7 @@ class AudioLanguageSummaryRowInstrumentedTest {
                 },
             ),
         )
-        show(fontScale) { LibraryDetailsPage(row, null, null, {}, {}, {}, {}, {}, {}, {}) }
+        show(fontScale) { LibraryDetailsPage(row, null, null, {}, {}, {}, {}, {}, {}, {}, {}) }
         assertRow(names, shown, oneLine = fontScale == 1.0f)
     }
 
