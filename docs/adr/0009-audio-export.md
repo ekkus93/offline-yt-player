@@ -1,6 +1,6 @@
 # ADR 0009: Exporting a saved video's audio as a file
 
-Status: adopted; v1 built 2026-12-30 (core `4961bdd`, Android `cb07f7c`); the owner-hand phone check and the owner confirmation below are still open. The owner decided the points under "Decision" on 2026-12-25, and the encoder, bit rate and decode approach on 2026-12-30 ("Decisions of 2026-12-30" below).
+Status: adopted; v1 built 2026-12-30 (core `4961bdd`, Android `cb07f7c`); the owner confirmed the v1 scope below the same day, and the owner-hand phone check is the remaining open item. The owner decided the points under "Decision" on 2026-12-25, and the encoder, bit rate and decode approach on 2026-12-30 ("Decisions of 2026-12-30" below).
 
 ## Context
 
@@ -57,9 +57,9 @@ Decoding happens on the Android side, encoding in the core:
 - There is no reliable pure-Rust Opus decoder to put in the core (symphonia has no Opus support), and Android decode code must stay out of the core anyway.
 - The core exposes a coarse-grained FFI object: construct with a fixed format (sample rate, channels, CBR bitrate), push PCM chunks, and `finish` returns the complete MP3 file bytes. PCM is streamed in chunks; v1 buffers the finished MP3 in memory (about 1.4 MB per minute of audio at 192 kbps) before the app writes it to the picked file.
 
-## v1 scope (recorded 2026-12-30; the first point awaits owner confirmation)
+## v1 scope (recorded and owner-confirmed 2026-12-30)
 
-- **Original format** export applies when the selected audio is a standalone audio file (the item's audio file or an extra-language track): the file is copied with no re-encoding. When the audio is inside a combined video file, v1 offers MP3 only. *Awaiting owner confirmation.*
+- **Original format** export applies when the selected audio is a standalone audio file (the item's audio file or an extra-language track): the file is copied with no re-encoding. When the audio is inside a combined video file, v1 offers MP3 only. The owner confirmed this scope on 2026-12-30.
 - Export is started from the video details page; the viewer picks the save location with the system file picker (decided 2026-12-25).
 - The file name comes from the video title. v1 writes no ID3 tags; tagging is follow-up work.
 - Which other formats, if any, beyond MP3 and the original-format copy: not decided; v1 ships those two.
@@ -74,8 +74,7 @@ v1 is implemented and verified on the x86_64 emulator (`ci29`, API 29), not yet 
 
 ## Open
 
-- Owner confirmation of the original-format scope above.
-- The owner-hand phone check of the whole flow (follow-up TODO NEXT-43); the first arm64 runtime evidence will come from it.
+- The owner-hand phone check of the whole flow (follow-up TODO NEXT-43); the first arm64 runtime evidence will come from it. The updated build is installed on the A54 (2026-12-30, `adb install -r`, Library preserved).
 - Whether a long export needs the foreground service the downloads use; v1 cancels the export when the viewer leaves the Library tab.
 - ID3 tagging (title, artist) as follow-up work.
 
