@@ -101,3 +101,14 @@ The first CI run of the export lane (commit `c41f7cc`) failed the Android smoke 
 ### 2026-12-30 · Release-profile Rust libraries on the A54 (one-off)
 
 The owner wanted to see export performance as a release build. Every Gradle build of this repo packages the debug-profile Rust library (`prepareRustJniLibs` hardcodes the `debug/` path), so the one-off staged release libraries: `cargo build --release -p offline-yt-core` for both Android ABIs (default release profile, NDK 30), temporarily copied over the `debug/` paths, `AudioExportInstrumentedTest` verified on the `ci29` emulator against the x86_64 release library (5/5; class runtime 7.669 s debug → 3.713 s release), `assembleRelease` built and signed with the local debug keystore (certificate `623c4b6d…`, the same key as every previous phone install), installed with `adb install -r` on `R5CW31AX4FL` (`flags=0x0`, Library preserved). The debug libraries were restored afterwards, so repository builds package debug-profile libraries again. The signed APK is kept at `tmp/a54-session-2026-12-30/real-app-release-libs-signed.apk`. This configuration is produced by no CI lane; a permanent release-library build would be a build-infrastructure change of its own.
+
+### 2026-12-30 · A54 reproduction of the 650be86 CI failures (owner-requested)
+
+The owner asked whether the two failed CI lanes (Android smoke, Android fixture source) fail on real hardware. Ran them on R5CW31AX4FL through the sanctioned .bench copy (scripts/run_instrumentation_class.py with OYP_APPLICATION_ID_SUFFIX=.bench; the real app and its Library untouched throughout; bench packages removed after each stage).
+
+- Stage 1 (default-feature libs): AudioExportInstrumentedTest 5/5 — first arm64 runtime evidence for the rusty_mp3 export pipeline on phone hardware; ProductionRedactionBehaviorTest 7/7; LibraryAudioLanguagesRealLibraryInstrumentedTest 11/11.
+- Stage 2 (fixture-sources libs): all five fixture-source classes green — LibraryAddAudioLanguageFixtureSourceInstrumentedTest 4/4, LibraryAudioReplacementFlowFixtureSourceInstrumentedTest 1/1, LibraryAddSubtitlesFixtureSourceInstrumentedTest 2/2, ChooseAgainFixtureSourceInstrumentedTest 2/2, AddRefusedLinkFixtureSourceInstrumentedTest 3/3.
+
+Combined with the earlier local emulator reproduction of every lane on the same commit (base smoke, required smoke, fixture-source lane, unit/lint/assemblies), no failure reproduces on any device or environment. The CI error text is only the generic exit-code-1 annotation (the token here cannot download job logs), so the exact CI error remains unconfirmed; the working hypothesis stays emulator-runner flakiness. Certainty needs a "Re-run failed jobs" on runs 52823157964 and 52823158122, a log paste, or a fixed gh token on this host.
+
+Debug-profile libraries were restored after each stage and verified plain (no fixture markers); the phone keeps only com.ekkus.offlineytplayer.
