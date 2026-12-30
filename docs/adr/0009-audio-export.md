@@ -1,6 +1,6 @@
 # ADR 0009: Exporting a saved video's audio as a file
 
-Status: proposed, partly decided. The owner decided the points under "Decision" on 2026-12-25. The MP3 encoder is **not** chosen. Nothing described here is built.
+Status: adopted; implementation started 2026-12-30. The owner decided the points under "Decision" on 2026-12-25, and the encoder, bit rate and decode approach on 2026-12-30 ("Decisions of 2026-12-30" below).
 
 ## Context
 
@@ -41,12 +41,34 @@ Found by the trial:
 - The project is very young (repository created 2026-06-24, 8 releases in the 9 days up to 1.8.1, essentially one maintainer), and serious encoder bugs were fixed as recently as October 2026. Pin the exact version and test again on every update.
 - It writes no ID3 tags; title and artist would be the app's job.
 
+## Decisions of 2026-12-30
+
+The owner adopted the trial's recommendation and waived the checks it was waiting on:
+
+- **Encoder: `rusty_mp3`, pinned `=1.8.1`**, behind a wrapper that closes the hazards above. The wrapper validates the sample rate, channel count and CBR bitrate up front and refuses anything illegal (the encoder itself snaps silently), refuses a change of sample rate or channel count part way through, refuses 0 or more than 2 channels instead of truncating, and returns the file with the completed LAME Info/Xing tag frame first, so output is gapless and seekable without the caller rewriting a packet.
+- **Bit rate: CBR 192 kbps default.** 192 kbps is not a legal MPEG-2/2.5 Layer III bitrate, so below 32 kHz the default is the largest legal value, 160 kbps.
+- The owner **waived the listening test**; the trial's machine estimates are the adoption basis. The trial built arm64 but never ran it, so the first arm64 runtime evidence will be the feature build on the A54.
+
+## Decode and encode approach
+
+Decoding happens on the Android side, encoding in the core:
+
+- The app decodes the selected audio track to 16-bit little-endian PCM with the platform decoder (MediaCodec through Media3), which handles both stored formats — AAC in m4a and Opus in webm — natively.
+- There is no reliable pure-Rust Opus decoder to put in the core (symphonia has no Opus support), and Android decode code must stay out of the core anyway.
+- The core exposes a coarse-grained FFI object: construct with a fixed format (sample rate, channels, CBR bitrate), push PCM chunks, and `finish` returns the complete MP3 file bytes. PCM is streamed in chunks; v1 buffers the finished MP3 in memory (about 1.4 MB per minute of audio at 192 kbps) before the app writes it to the picked file.
+
+## v1 scope (recorded 2026-12-30; the first point awaits owner confirmation)
+
+- **Original format** export applies when the selected audio is a standalone audio file (the item's audio file or an extra-language track): the file is copied with no re-encoding. When the audio is inside a combined video file, v1 offers MP3 only. *Awaiting owner confirmation.*
+- Export is started from the video details page; the viewer picks the save location with the system file picker (decided 2026-12-25).
+- The file name comes from the video title. v1 writes no ID3 tags; tagging is follow-up work.
+- Which other formats, if any, beyond MP3 and the original-format copy: not decided; v1 ships those two.
+
 ## Open
 
-- **The encoder.** It waits on the owner's own listening test and on a run on the phone's arm64 CPU.
-- MP3 bit rate, and which other formats, if any.
-- How the stored audio is decoded for MP3, and how "original format" is produced for a video whose audio is inside its video file.
-- File names, tags, progress, cancel and errors, and the screen it is started from.
+- Owner confirmation of the original-format scope above.
+- Progress, cancel and error presentation during a long export, and whether it needs the foreground service the downloads use.
+- ID3 tagging (title, artist) as follow-up work.
 
 ## Release
 
